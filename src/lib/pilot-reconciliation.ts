@@ -104,7 +104,7 @@ export type ReconRow = {
   sortWeight: number;
 };
 
-export type ReconSummary = Record<ReconStatus, number> & {
+type ReconSummary = Record<ReconStatus, number> & {
   total: number;
   /** Sum of absolute payable-day differences over rows that differ. */
   totalAbsDiffDays: number;

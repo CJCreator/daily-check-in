@@ -52,7 +52,7 @@ export function pruneBulkSelection(
   return new Set([...selected].filter((id) => eligible.has(id)));
 }
 
-export type BulkSelectionState = "none" | "some" | "all";
+type BulkSelectionState = "none" | "some" | "all";
 
 /** How much of the eligible list is selected; drives the "select all" checkbox. */
 export function bulkSelectionState(
@@ -65,7 +65,7 @@ export function bulkSelectionState(
   return picked === eligibleIds.length ? "all" : "some";
 }
 
-export interface BulkMarkCode {
+interface BulkMarkCode {
   id: string;
   short_code: string;
   label: string;
@@ -82,13 +82,13 @@ export function defaultBulkCodeId(codes: readonly BulkMarkCode[]): string {
   );
 }
 
-export interface BulkMarkSummaryRow {
+interface BulkMarkSummaryRow {
   id: string;
   name: string;
   code: string;
 }
 
-export interface BulkMarkSummary {
+interface BulkMarkSummary {
   /** Who will be written, each with the code that will be written, in roster order. */
   rows: BulkMarkSummaryRow[];
   code: BulkMarkCode | null;

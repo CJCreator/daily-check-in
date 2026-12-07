@@ -19,7 +19,7 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-export type ExpiryRunResult = { reminders: number; documents: number };
+type ExpiryRunResult = { reminders: number; documents: number };
 
 /** The two collaborators the job calls, injectable so tests need no module mocks. */
 export type ExpiryDeps = {

@@ -39,7 +39,7 @@ export type OnboardingTaskRow = {
   } | null;
 };
 
-export type OnboardingOverview = {
+type OnboardingOverview = {
   /** Whether the caller is HR: may waive, reopen, confirm and extend. */
   canManage: boolean;
   tasks: OnboardingTaskRow[];
@@ -54,7 +54,7 @@ export type ProbationRow = {
   probation_status: ProbationStatus;
 };
 
-export type ProbationOverview = { canManage: boolean; people: ProbationRow[] };
+type ProbationOverview = { canManage: boolean; people: ProbationRow[] };
 
 export type OnboardingSettingsRow = {
   probation_months: number;

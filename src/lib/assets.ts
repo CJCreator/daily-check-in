@@ -33,7 +33,7 @@ export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
   retired: "Retired",
 };
 
-export type AssignmentLike = {
+type AssignmentLike = {
   returned_on: string | null;
   recovered_on: string | null;
 };

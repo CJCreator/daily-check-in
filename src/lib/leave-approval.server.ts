@@ -20,7 +20,7 @@ import { dbError } from "@/lib/server-utils.server";
 type Db = any;
 type FlowFns = any;
 
-export type LeaveDecisionCommand = {
+type LeaveDecisionCommand = {
   requestId: string;
   action: "approve" | "reject";
   comment: string | null;
@@ -34,7 +34,7 @@ export type LeaveDecisionCommand = {
   onBehalf?: boolean | undefined;
 };
 
-export type LeaveDecisionActor = {
+type LeaveDecisionActor = {
   employeeId: string;
   /** The session's auth user id, written as the actor of audit entries. */
   userId?: string | null;
@@ -48,12 +48,12 @@ export type LeaveDecisionActor = {
   client?: Db;
 };
 
-export type LeaveDecisionResult = {
+type LeaveDecisionResult = {
   ok: true;
   visible_status: string;
 };
 
-export type LeaveDecisionBatch = {
+type LeaveDecisionBatch = {
   total: number;
   succeeded: string[];
   failed: { id: string; reason: string }[];
@@ -536,7 +536,7 @@ export async function decideBatch(
   return { total: sortedIds.length, succeeded, failed };
 }
 
-export type WithdrawOutcome = "withdrawn" | "cancellation_requested";
+type WithdrawOutcome = "withdrawn" | "cancellation_requested";
 
 /** Who may decide a cancellation: anyone who could act on a stage of the request's chain. */
 async function cancellationApproverUserIds(

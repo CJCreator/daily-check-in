@@ -319,7 +319,7 @@ export async function notifyAfterTransition(
  * Admin user except the requester, once per stage (spec §5.1, ISS-15). Returns
  * true when it escalated.
  */
-export async function escalateStuckHrStage(
+async function escalateStuckHrStage(
   db: Db,
   request: {
     id: string;
@@ -418,7 +418,7 @@ export function stageOverdue(
  * later stage with an active approver, or a final HR stage (parked for review),
  * stops the run.
  */
-export async function timeoutWouldRunOffEnd(
+async function timeoutWouldRunOffEnd(
   db: Db,
   stages: ChainStage[],
   stage: ChainStage,
@@ -450,7 +450,7 @@ const STALL_COMMENT: Record<StallReason, string> = {
  * user except the requester. Once per stage. The request stays pending; HR
  * resolves it on behalf of the stuck approver. Returns true when it escalated.
  */
-export async function escalateStalledStage(
+async function escalateStalledStage(
   db: Db,
   request: SweepRequest,
   stage: ChainStage,

@@ -28,7 +28,7 @@ export function round2(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
 }
 
-export type ClaimInput = {
+type ClaimInput = {
   categoryId: string;
   amount: number;
   expenseDate: string;
@@ -40,7 +40,7 @@ export type ClaimInput = {
 };
 
 /** The claim form's fields, in the order their errors are reported. */
-export const CLAIM_FIELDS = [
+const CLAIM_FIELDS = [
   "categoryId",
   "amount",
   "expenseDate",
@@ -64,7 +64,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const BILL_NUMBER_MAX = 60;
 /** 2-digit state code, the vendor's PAN, entity number, "Z", check character. */
-export const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 
 export function normaliseGstin(value: string | null | undefined): string {
   return String(value ?? "")

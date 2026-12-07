@@ -149,7 +149,7 @@ export function findStateRule(
 }
 
 /** A state counts as set up when it is marked "no PT" or has at least one slab. */
-export function isStateSetUp(rule: PtStateRule | undefined): boolean {
+function isStateSetUp(rule: PtStateRule | undefined): boolean {
   if (!rule) return false;
   if (rule.no_pt) return true;
   return Array.isArray(rule.slabs) && rule.slabs.length > 0;
@@ -302,7 +302,7 @@ export function matchPtSlab(
 }
 
 /** PT from a slab table for one month, applying the month override and gender exemption. */
-export function ptFromSlabs(args: {
+function ptFromSlabs(args: {
   slabs: PtSlab[];
   gross: number;
   month?: number | undefined;
@@ -331,7 +331,7 @@ export function ptFromSlabs(args: {
 }
 
 /** The company default: `pt_slabs` when set, else the flat amount at or above the threshold. */
-export function companyDefaultPt(args: {
+function companyDefaultPt(args: {
   ptSlabs: PtSlab[] | null | undefined;
   ptAmount: number;
   ptThresholdGross: number;
@@ -350,7 +350,7 @@ export function companyDefaultPt(args: {
   return args.gross >= args.ptThresholdGross ? round2(args.ptAmount) : 0;
 }
 
-export type PtResult = {
+type PtResult = {
   amount: number;
   basis: PtBasis;
   /** Standard state name the PT was worked out for; null when the company default was used. */
@@ -361,7 +361,7 @@ export type PtResult = {
   reason: string | null;
 };
 
-export const PT_REASON: Record<
+const PT_REASON: Record<
   "default_no_location" | "default_no_state" | "default_state_not_set_up",
   (state: string | null) => string
 > = {
@@ -510,7 +510,7 @@ export type PtReturnEmployee = {
   location: PtWorkLocation;
 };
 
-export type PtReturnStateFile = {
+type PtReturnStateFile = {
   state: string;
   filename: string;
   content: string;
@@ -518,7 +518,7 @@ export type PtReturnStateFile = {
   totalPt: number;
 };
 
-export type PtNeedsFixingRow = {
+type PtNeedsFixingRow = {
   employeeId: string | null;
   name: string;
   reason: string;
@@ -526,7 +526,7 @@ export type PtNeedsFixingRow = {
   ptCharged: number;
 };
 
-export type PtReturnByState = {
+type PtReturnByState = {
   files: PtReturnStateFile[];
   /** Employees whose PT used the company default because their state is missing or not set up. */
   needsFixing: PtNeedsFixingRow[];
