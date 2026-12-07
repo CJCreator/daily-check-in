@@ -14,7 +14,7 @@ export type ImportRow = {
 };
 
 /** One approved leave day on a date that has just become a holiday. */
-export type LeaveOnHoliday = { employeeName: string; date: string };
+type LeaveOnHoliday = { employeeName: string; date: string };
 
 /**
  * Plain-English message listing approved leave that falls on a holiday HR just

@@ -3,15 +3,15 @@
  * join date or after their last working day. Dates are YYYY-MM-DD, so
  * string comparison is chronological. Both bounds are inclusive.
  */
-export type PunchBounds = {
+type PunchBounds = {
   joinDate?: string | null;
   lastWorkingDay?: string | null;
 };
 
-export type PunchBoundsResult =
+type PunchBoundsResult =
   { allowed: true } | { allowed: false; message: string };
 
-export type SelfPunchInput = {
+type SelfPunchInput = {
   date: string;
   today: string;
   lastWorkingDay: string | null | undefined;

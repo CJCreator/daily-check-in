@@ -33,7 +33,7 @@ export const NEVER_RETENTION_TYPES = ["audit_logs"] as const;
 export const PURGE_CONFIRMATION_WORD = "PURGE";
 
 /** A dry run older than this cannot authorise a purge (mirrors retention_run in 0092). */
-export const DRY_RUN_FRESH_HOURS = 24;
+const DRY_RUN_FRESH_HOURS = 24;
 
 const IST_OFFSET_MINUTES = 330;
 

@@ -57,18 +57,18 @@ export type NavPath =
   | "/audit-log"
   | "/go-live";
 
-export type NavSubItem = { to: NavPath; label: string };
-export type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
+type NavSubItem = { to: NavPath; label: string };
+type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
 
 export type HubId = "team" | "people" | "payroll" | "policies" | "admin" | "me";
 
 /** Desktop content width: `wide` uses the full shell width (as the header), `narrow` a reading column. */
-export type ContentLayout = "wide" | "narrow";
+type ContentLayout = "wide" | "narrow";
 
 /** A permission at a minimum scope. */
-export type NavGrant = readonly [PermissionKey, Scope];
+type NavGrant = readonly [PermissionKey, Scope];
 
-export type NavRoute = {
+type NavRoute = {
   path: NavPath;
   /** Label in the header, hubs and drawer. */
   label: string;
@@ -460,7 +460,7 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
 };
 
 /** Hub display order in the Manage launcher, the drawer and grouped nav. */
-export const HUB_ORDER: readonly HubId[] = [
+const HUB_ORDER: readonly HubId[] = [
   "team",
   "people",
   "payroll",
@@ -468,19 +468,6 @@ export const HUB_ORDER: readonly HubId[] = [
   "admin",
   "me",
 ];
-
-export const ROLE_RANK: Record<Role, number> = {
-  employee: 0,
-  team_lead: 1,
-  manager: 2,
-  hr_admin: 3,
-  admin: 0,
-};
-
-export function primaryRole(roles: Role[]): Role {
-  if (roles.length === 0) return "employee";
-  return [...roles].sort((a, b) => ROLE_RANK[b] - ROLE_RANK[a])[0]!;
-}
 
 /** Legacy route redirects for backward-compatibility without 404s. */
 export const LEGACY_REDIRECTS: Record<string, NavPath> = {
@@ -508,10 +495,7 @@ function labelFor(route: NavRoute, opts?: NavOptions): string {
 }
 
 /** Every registry entry the person may open, in registry order (listed and unlisted). */
-export function getReachableRoutes(
-  roles: Role[],
-  opts?: NavOptions,
-): NavRoute[] {
+function getReachableRoutes(roles: Role[], opts?: NavOptions): NavRoute[] {
   return NAV_ROUTES.filter((route) => opens(route, roles, opts));
 }
 
@@ -520,7 +504,7 @@ export const ALUMNI_PATHS: readonly NavPath[] = NAV_ROUTES.filter(
   (route) => route.alumniLabel !== undefined,
 ).map((route) => route.path);
 
-export type ManageHub = {
+type ManageHub = {
   id: HubId;
   label: string;
   description: string;
@@ -618,12 +602,6 @@ export function findNavRoute(path: string): NavRoute | undefined {
 /** Pilot reconciliation and its server function need `payroll.run` at org scope. */
 export function canViewPilotReconciliation(roles: Role[]): boolean {
   return holdsAtLeast(roles, "payroll.run", "org");
-}
-
-export type HomeKind = Role;
-
-export function getHomeTitleForRole(roles: Role[]): HomeKind {
-  return primaryRole(roles);
 }
 
 /** Roles & access opens for `roles.assign` or `teams.manage` at org scope; each tab checks its own. */

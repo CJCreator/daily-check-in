@@ -3,7 +3,7 @@
 // It says "no outstanding liabilities" only when nothing is owed and no
 // clearance was waived. Pure functions, no database access.
 
-export type RelievingLetterInput = {
+type RelievingLetterInput = {
   employeeName: string;
   employeeCode?: string | null;
   companyName?: string | null | undefined;
@@ -17,7 +17,7 @@ export type RelievingLetterInput = {
   clearanceStatuses: ReadonlyArray<string | null | undefined>;
 };
 
-export type RelievingLetterText = {
+type RelievingLetterText = {
   heading: string;
   salutation: string;
   paragraphs: string[];

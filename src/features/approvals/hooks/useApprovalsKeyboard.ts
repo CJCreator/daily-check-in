@@ -9,9 +9,9 @@ import {
   type WaitingItem,
 } from "../helpers";
 
-export type ApprovalsShortcutAction = "next" | "prev" | "approve" | "reject";
+type ApprovalsShortcutAction = "next" | "prev" | "approve" | "reject";
 
-export interface ApprovalsShortcutEvent {
+interface ApprovalsShortcutEvent {
   key: string;
   ctrlKey: boolean;
   metaKey: boolean;
@@ -23,7 +23,7 @@ export interface ApprovalsShortcutEvent {
   targetIsTextEntry: boolean;
 }
 
-export interface ApprovalsShortcutContext {
+interface ApprovalsShortcutContext {
   /** True while any dialog, sheet or other modal surface is open. */
   dialogOpen: boolean;
   rowCount: number;

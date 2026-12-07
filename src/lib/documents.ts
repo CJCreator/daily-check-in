@@ -9,7 +9,7 @@ export const ALLOWED_DOCUMENT_TYPES = [
   "image/png",
   "image/jpeg",
 ] as const;
-export type AllowedDocumentType = (typeof ALLOWED_DOCUMENT_TYPES)[number];
+type AllowedDocumentType = (typeof ALLOWED_DOCUMENT_TYPES)[number];
 
 /** Documents expiring within this many days are listed for HR and shown as "Expiring soon". */
 export const EXPIRY_SOON_DAYS = 60;
@@ -88,7 +88,7 @@ export function buildDocumentPath(
   return `${employeeId}/${uuid}-${sanitizeFileName(fileName)}`;
 }
 
-export type ExpiryState = "none" | "valid" | "expiring" | "expired";
+type ExpiryState = "none" | "valid" | "expiring" | "expired";
 
 export function daysBetween(fromIso: string, toIso: string): number {
   const parse = (s: string) => {

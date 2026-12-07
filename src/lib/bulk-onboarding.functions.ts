@@ -94,7 +94,7 @@ async function loadExisting(
   };
 }
 
-export type ResolvedRow = {
+type ResolvedRow = {
   name: string;
   email: string;
   role: Role;

@@ -1,7 +1,7 @@
 import type { WorkBreak, WorkSession } from "./worktime";
 import { DEFAULT_SHIFT, deriveWorkSession } from "./worktime";
 
-export type DailyWorkSummary = {
+type DailyWorkSummary = {
   grossMinutes: number;
   breakMinutes: number;
   netMinutes: number;

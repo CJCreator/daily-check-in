@@ -3,13 +3,13 @@ import { isWeekOff, type WeekOffPattern } from "@/lib/payroll";
 import { isArchivedStatus } from "@/lib/fnf";
 import { holidaysForEmployee } from "@/lib/holidays";
 
-export interface AttendanceCodeRef {
+interface AttendanceCodeRef {
   id: string;
   short_code: string;
   payroll_treatment?: string | null | undefined;
 }
 
-export interface AttendanceEntryRef {
+interface AttendanceEntryRef {
   employee_id: string;
   code_id: string;
   approval_state?: string | null | undefined;
@@ -21,7 +21,7 @@ export interface SalaryRuleRef {
   custom_week_off_days?: number[] | null | undefined;
 }
 
-export interface HolidayRef {
+interface HolidayRef {
   date: string;
   /** Null or absent: a holiday for every location. */
   location_id?: string | null | undefined;
@@ -46,7 +46,7 @@ export function isLeaveTreatmentCode(
   );
 }
 
-export interface FilterTodayRosterOptions {
+interface FilterTodayRosterOptions {
   employees: Employee[];
   today: string;
   entries: AttendanceEntryRef[];
@@ -64,7 +64,7 @@ export interface TodayPersonStatus {
   isOnLeave: boolean;
 }
 
-export interface TodayRosterSummary {
+interface TodayRosterSummary {
   people: Employee[];
   statuses: TodayPersonStatus[];
   marked: Employee[];
