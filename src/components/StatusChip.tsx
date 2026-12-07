@@ -124,7 +124,7 @@ function getTerminalIcon(status?: string | null): React.ReactNode | null {
   }
 }
 
-export interface StatusChipProps {
+interface StatusChipProps {
   status?: VisibleStatus | string | null | undefined;
   variant?: StatusIntent | undefined;
   label?: string | null | undefined;

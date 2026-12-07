@@ -15,7 +15,7 @@ export const ROLE_KEYS = [
 ] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
-export const SCOPES = ["self", "team", "managed", "org"] as const;
+const SCOPES = ["self", "team", "managed", "org"] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /** Higher rank = wider reach. */
@@ -167,7 +167,7 @@ export function widestScope(
  * `isAnyTarget` means "no specific employee" (for example a list or a report).
  * In that case the check passes for any scope, and row filtering is left to the database.
  */
-export type ScopeRelation = {
+type ScopeRelation = {
   isSelf: boolean;
   isTeamLeadOfTarget: boolean;
   managesTargetTeam: boolean;
@@ -224,7 +224,7 @@ export function roleGrantsAtLeast(
  * (Admin, spec 4.3), "none" cannot open it. The UI uses this to hide edit controls; the server
  * and database refuse edits on their own.
  */
-export type ScreenAccess = "full" | "confirm" | "none";
+type ScreenAccess = "full" | "confirm" | "none";
 
 /** /payroll-runs: payroll.run edits, payroll.publish alone is confirm-only. */
 export function payrollScreenAccess(roles: readonly RoleKey[]): ScreenAccess {

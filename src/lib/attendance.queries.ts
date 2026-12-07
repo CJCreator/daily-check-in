@@ -100,7 +100,7 @@ export function codeUsageQuery(codeIds: string[]) {
   });
 }
 
-export type PolicyWarningThresholdRule = {
+type PolicyWarningThresholdRule = {
   code_id: string;
   team_id: string | null;
   policy_warning_threshold: number | null;
@@ -126,7 +126,7 @@ type ChainRow = {
   approval_chain_stages?: ChainStage[] | null;
 };
 
-export type ChainWithStages = {
+type ChainWithStages = {
   id: string;
   code_id: string;
   team_id: string | null;

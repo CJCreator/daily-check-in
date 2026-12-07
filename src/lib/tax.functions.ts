@@ -26,7 +26,7 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-export type TaxDeclarationView = {
+type TaxDeclarationView = {
   employeeId: string;
   employeeName: string;
   financialYear: string;
@@ -93,7 +93,7 @@ async function myEmployee(
 /* ------------------------------------------------------- regime lock and proofs */
 
 /** Default cutoff (MM-DD) when Company Profile has no tax verification cutoff date. */
-export const DEFAULT_TAX_CUTOFF = "02-15";
+const DEFAULT_TAX_CUTOFF = "02-15";
 
 const MONTHS = [
   "Jan",
@@ -111,7 +111,7 @@ const MONTHS = [
 ];
 
 /** A valid MM-DD cutoff, else the 15 Feb default. Same setting Form 16 uses. */
-export function normalizeCutoff(cutoff: string | null | undefined): string {
+function normalizeCutoff(cutoff: string | null | undefined): string {
   const value = String(cutoff ?? "").trim();
   const m = /^(\d{2})-(\d{2})$/.exec(value);
   if (!m) return DEFAULT_TAX_CUTOFF;
@@ -153,7 +153,7 @@ export function cutoffLabel(
 }
 
 /** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
-export async function loadTaxCutoff(db: AdminClient): Promise<string> {
+async function loadTaxCutoff(db: AdminClient): Promise<string> {
   try {
     const { data } = await db
       .from("company_profile")
@@ -167,7 +167,7 @@ export async function loadTaxCutoff(db: AdminClient): Promise<string> {
 }
 
 /** The current and next financial year, decided on the IST date. */
-export function openFinancialYears(todayIst: string): [string, string] {
+function openFinancialYears(todayIst: string): [string, string] {
   const current = financialYearOf(todayIst);
   const next = financialYearOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
   return [current, next];

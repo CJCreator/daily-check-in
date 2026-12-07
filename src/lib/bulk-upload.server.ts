@@ -49,13 +49,6 @@ export const BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 /** A workbook has a handful of parts; more than this is not a workbook we will unpack. */
 const MAX_ZIP_ENTRIES = 500;
 
-export const SERVER_DEFAULT_LIMITS: BulkUploadLimits = {
-  maxBytes: BULK_UPLOAD_MAX_BYTES,
-  maxRows: BULK_UPLOAD_MAX_ROWS,
-  maxEntryBytes: BULK_UPLOAD_MAX_ENTRY_BYTES,
-  maxUncompressedBytes: BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES,
-};
-
 /** A sheet wider than this is refused before its cells are read. Templates use ~10 columns. */
 const MAX_SCAN_COLUMNS = 200;
 /** Sheet rows scanned = this multiple of the row cap, to allow for formatting-only blank rows. */

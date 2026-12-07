@@ -21,7 +21,7 @@ import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
-export type OnboardingSettings = {
+type OnboardingSettings = {
   probation_months: number;
   review_reminder_days: number;
 };
@@ -141,7 +141,7 @@ export async function createOnboardingChecklist(
 
 // ------------------------------------------------------------------ reminders
 
-export type ReminderDeps = {
+type ReminderDeps = {
   notify: typeof notify;
   userIdsWithOrgPermission: typeof userIdsWithOrgPermission;
 };
@@ -217,7 +217,7 @@ async function reviewerUserIds(
   return out;
 }
 
-export type ProbationRunResult = { reminders: number; people: number };
+type ProbationRunResult = { reminders: number; people: number };
 
 /**
  * Probation review reminders. The reporting manager (else team lead, else HR) and HR hear about
@@ -317,7 +317,7 @@ export async function sendProbationReviewReminders(
   return { reminders, people: people.length };
 }
 
-export type OverdueRunResult = { recipients: number; tasks: number };
+type OverdueRunResult = { recipients: number; tasks: number };
 
 /**
  * One reminder a day to whoever owns an overdue onboarding task: the employee for their own

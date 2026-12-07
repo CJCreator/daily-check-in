@@ -27,7 +27,7 @@ type CodeRow = {
 };
 
 /** employee id -> leave code id -> days earned this year and used up to the cut-off. */
-export type LeavePools = Map<
+type LeavePools = Map<
   string,
   Map<string, { totalEarned: number; used: number }>
 >;
@@ -171,7 +171,7 @@ export function leaveAvailableForEmployee(args: {
   return leaveAvailableByCode;
 }
 
-export type DatedAttendance = {
+type DatedAttendance = {
   date: string;
   code: string;
   slot?: AttendanceSlot;

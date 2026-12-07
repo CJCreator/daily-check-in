@@ -17,7 +17,7 @@ export function isTransientAuthError(error: unknown): boolean {
   return status === 0 || status === 429 || status >= 500;
 }
 
-export type RetryOptions = {
+type RetryOptions = {
   /** Total tries including the first. */
   attempts?: number;
   /** Delay before the second try; doubles each time. */

@@ -25,7 +25,7 @@ export interface BulkMarkPerson {
   name: string;
 }
 
-export interface BulkMarkPlan {
+interface BulkMarkPlan {
   entries: { employeeId: string; date: string; codeId: string }[];
   people: BulkMarkPerson[];
 }

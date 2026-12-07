@@ -28,24 +28,20 @@ import { dbError } from "@/lib/user-message";
 
 type Db = any;
 
-export const BANK_FIELDS = [
+const BANK_FIELDS = [
   "bank_name",
   "bank_account_number",
   "bank_ifsc",
   "bank_account_holder_name",
 ] as const;
-export type BankField = (typeof BANK_FIELDS)[number];
-export type BankFields = Record<BankField, string | null>;
+type BankField = (typeof BANK_FIELDS)[number];
+type BankFields = Record<BankField, string | null>;
 
 /** Fields only a `salary.edit` holder may change through saveEmployee. */
-export const SALARY_GUARDED_FIELDS = [
-  "pan",
-  "monthly_tds",
-  ...BANK_FIELDS,
-] as const;
-export type SalaryGuardedField = (typeof SALARY_GUARDED_FIELDS)[number];
+const SALARY_GUARDED_FIELDS = ["pan", "monthly_tds", ...BANK_FIELDS] as const;
+type SalaryGuardedField = (typeof SALARY_GUARDED_FIELDS)[number];
 
-export const BANK_CHANGE_TABLE = "bank_detail_changes";
+const BANK_CHANGE_TABLE = "bank_detail_changes";
 
 export const BANK_CHANGE_UNAVAILABLE_MESSAGE =
   "Bank details can't be changed yet: the database update for bank detail approvals hasn't been applied. Other details were saved.";
@@ -57,7 +53,7 @@ export const BANK_CHANGE_OWN_ACCOUNT_MESSAGE =
   "You can't approve a change to your own bank account. Someone else with salary permission must approve it.";
 export const BANK_CHANGE_ALREADY_DECIDED_MESSAGE =
   "This bank detail change has already been approved or rejected.";
-export const BANK_CHANGE_NOT_FOUND_MESSAGE = "Bank detail change not found.";
+const BANK_CHANGE_NOT_FOUND_MESSAGE = "Bank detail change not found.";
 
 /** True when an error says the bank_detail_changes table doesn't exist (migration 0120 not applied). */
 export function isMissingTableError(error: unknown): boolean {
@@ -84,7 +80,7 @@ function isEntered(field: SalaryGuardedField, value: unknown): boolean {
   return true;
 }
 
-export type SalaryGuardPlan<P> = {
+type SalaryGuardPlan<P> = {
   /** What saveEmployee may write to public.employees. */
   payload: Omit<P, SalaryGuardedField> &
     Partial<Pick<P, Extract<keyof P, SalaryGuardedField>>>;
@@ -157,7 +153,7 @@ export function planSalaryGuardedFields<P extends Record<string, unknown>>(
   };
 }
 
-export type PendingLookup =
+type PendingLookup =
   { available: false } | { available: true; pending: { id: string } | null };
 
 /** Whether the table exists, and the employee's pending change if any. Run before any write. */
@@ -386,7 +382,7 @@ export async function rejectBankDetailChange(
   return { employeeId: change.employee_id };
 }
 
-export type BankDetailChangeView = {
+type BankDetailChangeView = {
   id: string;
   employeeId: string;
   bankName: string | null;

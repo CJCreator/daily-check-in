@@ -10,7 +10,7 @@ import type { Employee } from "@/lib/data";
 
 import type { Cell } from "./types";
 
-export interface ReportExportInput {
+interface ReportExportInput {
   rows: {
     employee: Employee;
     byDate: Map<string, Cell>;
