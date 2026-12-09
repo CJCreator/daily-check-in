@@ -107,6 +107,8 @@ export const saveThing = createServerFn({ method: "POST" })   // GET for reads, 
 
 - Tailwind v4, configured in CSS (`src/styles.css`, `@theme inline`), class-based dark mode.
 - Merge classes with `cn()` from `src/lib/utils.ts`; variants with `cva`.
+- Design tokens, component mapping and Figma → code rules: `docs/design-system/FIGMA-RULES.md`
+  (audit and plan: `docs/design-system/AUDIT.md`).
 - Accessibility is tested: announce results through `LiveAnnouncer`
   (`src/components/LiveAnnouncer.tsx`), keep touch targets and focus rings
   (`tests/unit/a11y-focus-and-touch-targets.test.ts`).

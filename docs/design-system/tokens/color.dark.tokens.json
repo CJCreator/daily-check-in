@@ -1,0 +1,753 @@
+{
+  "color": {
+    "$type": "color",
+    "background": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.02,
+          0.0359,
+          0.0681
+        ],
+        "alpha": 1,
+        "hex": "#050911"
+      },
+      "$description": "Page canvas [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.14 0.02 260)",
+          "cssVar": "--background",
+          "tailwind": "background",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "Body text [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--foreground",
+          "tailwind": "foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "card": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0516,
+          0.0782,
+          0.1217
+        ],
+        "alpha": 1,
+        "hex": "#0d141f"
+      },
+      "$description": "Raised surface: panels, cards [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.19 0.025 260)",
+          "cssVar": "--card",
+          "tailwind": "card",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "card-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "Text on card [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--card-foreground",
+          "tailwind": "card-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "popover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0516,
+          0.0782,
+          0.1217
+        ],
+        "alpha": 1,
+        "hex": "#0d141f"
+      },
+      "$description": "Menus, popovers, dialogs [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.19 0.025 260)",
+          "cssVar": "--popover",
+          "tailwind": "popover",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "popover-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "Text on popover [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--popover-foreground",
+          "tailwind": "popover-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.5336,
+          0.9495
+        ],
+        "alpha": 1,
+        "hex": "#0088f2"
+      },
+      "$description": "Main action, links, selected state (navy light / steel dark) [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.62 0.19 250)",
+          "cssVar": "--primary",
+          "tailwind": "primary",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "primary-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.02,
+          0.0359,
+          0.0681
+        ],
+        "alpha": 1,
+        "hex": "#050911"
+      },
+      "$description": "Text/icons on primary [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.14 0.02 260)",
+          "cssVar": "--primary-foreground",
+          "tailwind": "primary-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "secondary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1043,
+          0.1329,
+          0.1794
+        ],
+        "alpha": 1,
+        "hex": "#1b222e"
+      },
+      "$description": "Quiet fill [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.25 0.025 260)",
+          "cssVar": "--secondary",
+          "tailwind": "secondary",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "secondary-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "Text on secondary [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--secondary-foreground",
+          "tailwind": "secondary-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "muted": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1043,
+          0.1329,
+          0.1794
+        ],
+        "alpha": 1,
+        "hex": "#1b222e"
+      },
+      "$description": "Table headers, quiet fills [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.25 0.025 260)",
+          "cssVar": "--muted",
+          "tailwind": "muted",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "muted-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.6134,
+          0.6489,
+          0.6952
+        ],
+        "alpha": 1,
+        "hex": "#9ca5b1"
+      },
+      "$description": "Secondary text [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.72 0.02 255)",
+          "cssVar": "--muted-foreground",
+          "tailwind": "muted-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1043,
+          0.1329,
+          0.1794
+        ],
+        "alpha": 1,
+        "hex": "#1b222e"
+      },
+      "$description": "Hover rows, menu highlight [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.25 0.025 260)",
+          "cssVar": "--accent",
+          "tailwind": "accent",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "accent-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "Text on accent [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--accent-foreground",
+          "tailwind": "accent-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "destructive": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7881,
+          0,
+          0.0996
+        ],
+        "alpha": 1,
+        "hex": "#c90019"
+      },
+      "$description": "Solid destructive buttons only [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.52 0.22 25)",
+          "cssVar": "--destructive",
+          "tailwind": "destructive",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "destructive-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ],
+        "alpha": 1,
+        "hex": "#ffffff"
+      },
+      "$description": "Text on destructive [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(1 0 0)",
+          "cssVar": "--destructive-foreground",
+          "tailwind": "destructive-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "destructive-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          0.4769,
+          0.4493
+        ],
+        "alpha": 1,
+        "hex": "#ff7a73"
+      },
+      "$description": "Red text on surface or red tint [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.74 0.17 25)",
+          "cssVar": "--destructive-text",
+          "tailwind": "destructive-text",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "border": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1192,
+          0.1423,
+          0.1799
+        ],
+        "alpha": 1,
+        "hex": "#1e242e"
+      },
+      "$description": "Hairline dividers and card borders [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.26 0.02 260)",
+          "cssVar": "--border",
+          "tailwind": "border",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "input": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.3634,
+          0.3909,
+          0.4352
+        ],
+        "alpha": 1,
+        "hex": "#5d646f"
+      },
+      "$description": "Input/select/checkbox borders (3:1 non-text contrast) [CHANGED in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.5 0.02 260)",
+          "cssVar": "--input",
+          "tailwind": "input",
+          "status": "changed",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "ring": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.5336,
+          0.9495
+        ],
+        "alpha": 1,
+        "hex": "#0088f2"
+      },
+      "$description": "Focus ring [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.62 0.19 250)",
+          "cssVar": "--ring",
+          "tailwind": "ring",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "success": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.7388,
+          0.4893
+        ],
+        "alpha": 1,
+        "hex": "#00bc7d"
+      },
+      "$description": "Success base: tints (/10), borders (/30), dots [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.696 0.17 162.48)",
+          "cssVar": "--success",
+          "tailwind": "success",
+          "status": "new",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "success-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.6445,
+          0.9558,
+          0.8133
+        ],
+        "alpha": 1,
+        "hex": "#a4f4cf"
+      },
+      "$description": "Success text and meaning-carrying icons [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.905 0.093 164.15)",
+          "cssVar": "--success-text",
+          "tailwind": "success-text",
+          "status": "new",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "warning": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9943,
+          0.6021,
+          0
+        ],
+        "alpha": 1,
+        "hex": "#fe9a00"
+      },
+      "$description": "Warning base: tints, borders, dots [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.769 0.188 70.08)",
+          "cssVar": "--warning",
+          "tailwind": "warning",
+          "status": "new",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "warning-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9957,
+          0.9012,
+          0.5222
+        ],
+        "alpha": 1,
+        "hex": "#fee685"
+      },
+      "$description": "Warning text and icons [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.924 0.12 95.746)",
+          "cssVar": "--warning-text",
+          "tailwind": "warning-text",
+          "status": "new",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "info": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.6498,
+          0.9571
+        ],
+        "alpha": 1,
+        "hex": "#00a6f4"
+      },
+      "$description": "Info base: tints, borders, dots [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.685 0.169 237.323)",
+          "cssVar": "--info",
+          "tailwind": "info",
+          "status": "new",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "info-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.7219,
+          0.9027,
+          0.997
+        ],
+        "alpha": 1,
+        "hex": "#b8e6fe"
+      },
+      "$description": "Info text and icons [NEW in v2]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.901 0.058 230.902)",
+          "cssVar": "--info-text",
+          "tailwind": "info-text",
+          "status": "new",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.0516,
+          0.0782,
+          0.1217
+        ],
+        "alpha": 1,
+        "hex": "#0d141f"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.19 0.025 260)",
+          "cssVar": "--sidebar",
+          "tailwind": "sidebar",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--sidebar-foreground",
+          "tailwind": "sidebar-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-primary": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.5336,
+          0.9495
+        ],
+        "alpha": 1,
+        "hex": "#0088f2"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.62 0.19 250)",
+          "cssVar": "--sidebar-primary",
+          "tailwind": "sidebar-primary",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    },
+    "sidebar-primary-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.02,
+          0.0359,
+          0.0681
+        ],
+        "alpha": 1,
+        "hex": "#050911"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.14 0.02 260)",
+          "cssVar": "--sidebar-primary-foreground",
+          "tailwind": "sidebar-primary-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1043,
+          0.1329,
+          0.1794
+        ],
+        "alpha": 1,
+        "hex": "#1b222e"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.25 0.025 260)",
+          "cssVar": "--sidebar-accent",
+          "tailwind": "sidebar-accent",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-accent-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.9383,
+          0.9492,
+          0.9609
+        ],
+        "alpha": 1,
+        "hex": "#eff2f5"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.96 0.005 250)",
+          "cssVar": "--sidebar-accent-foreground",
+          "tailwind": "sidebar-accent-foreground",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-border": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1192,
+          0.1423,
+          0.1799
+        ],
+        "alpha": 1,
+        "hex": "#1e242e"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.26 0.02 260)",
+          "cssVar": "--sidebar-border",
+          "tailwind": "sidebar-border",
+          "status": "carried",
+          "outOfSrgbGamut": false
+        }
+      }
+    },
+    "sidebar-ring": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0,
+          0.5336,
+          0.9495
+        ],
+        "alpha": 1,
+        "hex": "#0088f2"
+      },
+      "$description": "App shell sidebar [carried over]",
+      "$extensions": {
+        "com.checkindaily": {
+          "oklch": "oklch(0.62 0.19 250)",
+          "cssVar": "--sidebar-ring",
+          "tailwind": "sidebar-ring",
+          "status": "carried",
+          "outOfSrgbGamut": true
+        }
+      }
+    }
+  }
+}

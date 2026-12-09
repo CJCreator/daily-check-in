@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CheckInDaily design system v2</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{--background:#f7fafd;--foreground:#0a121f;--card:#ffffff;--card-foreground:#0a121f;--popover:#ffffff;--popover-foreground:#0a121f;--primary:#003371;--primary-foreground:#ffffff;--secondary:#ebeff2;--secondary-foreground:#121b29;--muted:#ebeff2;--muted-foreground:#4d5969;--accent:#ebeff2;--accent-foreground:#121b29;--destructive:#db1c22;--destructive-foreground:#ffffff;--destructive-text:#b00000;--border:#dce2e8;--input:#8c9197;--ring:#003371;--success:#00bc7d;--success-text:#006045;--warning:#fe9a00;--warning-text:#973c00;--info:#00a6f4;--info-text:#00598a;--sidebar:#ffffff;--sidebar-foreground:#0a121f;--sidebar-primary:#003371;--sidebar-primary-foreground:#ffffff;--sidebar-accent:#ebeff2;--sidebar-accent-foreground:#121b29;--sidebar-border:#dce2e8;--sidebar-ring:#003371;
+  --font-sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:4px;--d-fast:150ms;--d-base:200ms;--d-slow:300ms;
+  --success-tint:color-mix(in srgb,var(--success) 10%,var(--card));
+  --warning-tint:color-mix(in srgb,var(--warning) 10%,var(--card));
+  --info-tint:color-mix(in srgb,var(--info) 10%,var(--card));
+  --danger-tint:color-mix(in srgb,var(--destructive) 10%,var(--card));
+  --success-line:color-mix(in srgb,var(--success) 30%,var(--card));
+  --warning-line:color-mix(in srgb,var(--warning) 30%,var(--card));
+  --info-line:color-mix(in srgb,var(--info) 30%,var(--card));
+  --danger-line:color-mix(in srgb,var(--destructive) 30%,var(--card));
+  --shadow-1:0 1px 2px 0 rgb(0 0 0/.05);
+  --shadow-2:0 1px 3px 0 rgb(0 0 0/.1),0 1px 2px -1px rgb(0 0 0/.1);
+  --shadow-3:0 10px 15px -3px rgb(0 0 0/.1),0 4px 6px -4px rgb(0 0 0/.1);
+  color-scheme:light}
+[data-theme=dark]{--background:#050911;--foreground:#eff2f5;--card:#0d141f;--card-foreground:#eff2f5;--popover:#0d141f;--popover-foreground:#eff2f5;--primary:#0088f2;--primary-foreground:#050911;--secondary:#1b222e;--secondary-foreground:#eff2f5;--muted:#1b222e;--muted-foreground:#9ca5b1;--accent:#1b222e;--accent-foreground:#eff2f5;--destructive:#c90019;--destructive-foreground:#ffffff;--destructive-text:#ff7a73;--border:#1e242e;--input:#5d646f;--ring:#0088f2;--success:#00bc7d;--success-text:#a4f4cf;--warning:#fe9a00;--warning-text:#fee685;--info:#00a6f4;--info-text:#b8e6fe;--sidebar:#0d141f;--sidebar-foreground:#eff2f5;--sidebar-primary:#0088f2;--sidebar-primary-foreground:#050911;--sidebar-accent:#1b222e;--sidebar-accent-foreground:#eff2f5;--sidebar-border:#1e242e;--sidebar-ring:#0088f2;color-scheme:dark;--shadow-1:0 1px 2px 0 rgb(0 0 0/.4);--shadow-2:0 1px 3px 0 rgb(0 0 0/.5);--shadow-3:0 10px 15px -3px rgb(0 0 0/.6)}
+*,*::before,*::after{box-sizing:border-box;border-color:var(--border)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--background);color:var(--foreground);font:400 14px/20px var(--font-sans);font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p,ul,ol,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+code{font:12px/16px var(--font-mono);background:var(--muted);padding:1px 4px;border-radius:2px}
+a{color:var(--primary);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.skip{position:absolute;left:8px;top:-60px;background:var(--primary);color:var(--primary-foreground);padding:8px 12px;border-radius:var(--r);z-index:10}
+.skip:focus{top:8px}
+header.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:8px 16px;flex-wrap:wrap}
+header.top .brand{font-weight:600;font-size:14px;margin-right:auto}
+header.top nav{display:flex;gap:4px;overflow-x:auto;max-width:100%}
+header.top nav a{color:var(--muted-foreground);text-decoration:none;padding:10px 8px;border-radius:var(--r);white-space:nowrap;min-height:44px;display:inline-flex;align-items:center}
+header.top nav a:hover{background:var(--accent);color:var(--accent-foreground)}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 64px}
+section{padding:32px 0;border-top:1px solid var(--border);scroll-margin-top:72px}
+section:first-of-type{border-top:0}
+h1{font-size:24px;line-height:32px;font-weight:600}
+h2{font-size:20px;line-height:28px;font-weight:600;margin-bottom:4px}
+h3{font-size:16px;line-height:24px;font-weight:600;margin:24px 0 8px}
+h4{font-size:12px;line-height:16px;font-weight:600;color:var(--muted-foreground);margin:0 0 8px;text-transform:none}
+.note{color:var(--muted-foreground);max-width:68ch;margin-bottom:16px}
+.muted{color:var(--muted-foreground)}
+.btn{font:500 14px/20px var(--font-sans);display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:8px 16px;border-radius:var(--r);border:1px solid transparent;cursor:pointer;white-space:nowrap;transition:background-color var(--d-fast),color var(--d-fast),border-color var(--d-fast)}
+@media (max-width:767px){.btn{height:44px;min-height:44px}}
+.theme{background:var(--card);color:var(--foreground);border-color:var(--input)}
+.theme:hover{background:var(--accent)}
+.btn-default{background:var(--primary);color:var(--primary-foreground)}
+.btn-default:hover,.btn-default.is-hover{background:color-mix(in srgb,var(--primary) 90%,var(--card))}
+.btn-default.is-active{background:color-mix(in srgb,var(--primary) 80%,var(--foreground))}
+.btn-secondary{background:var(--secondary);color:var(--secondary-foreground)}
+.btn-secondary:hover,.btn-secondary.is-hover{background:color-mix(in srgb,var(--secondary) 80%,var(--foreground))}
+.btn-secondary.is-active{background:color-mix(in srgb,var(--secondary) 70%,var(--foreground))}
+.btn-outline{background:var(--card);color:var(--foreground);border-color:var(--input)}
+.btn-outline:hover,.btn-outline.is-hover{background:var(--accent);color:var(--accent-foreground)}
+.btn-outline.is-active{background:color-mix(in srgb,var(--accent) 80%,var(--foreground))}
+.btn-ghost{background:transparent;color:var(--foreground)}
+.btn-ghost:hover,.btn-ghost.is-hover{background:var(--accent);color:var(--accent-foreground)}
+.btn-ghost.is-active{background:color-mix(in srgb,var(--accent) 80%,var(--foreground))}
+.btn-destructive{background:var(--destructive);color:var(--destructive-foreground)}
+.btn-destructive:hover,.btn-destructive.is-hover{background:color-mix(in srgb,var(--destructive) 90%,var(--card))}
+.btn-destructive.is-active{background:color-mix(in srgb,var(--destructive) 80%,var(--foreground))}
+.btn-link{background:transparent;color:var(--primary);padding-inline:4px}
+.btn-link:hover,.btn-link.is-hover{text-decoration:underline;text-underline-offset:4px}
+.btn-link.is-active{text-decoration:underline;opacity:.8}
+.btn.is-focus{outline:2px solid var(--ring);outline-offset:2px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.b{display:inline-block;font:600 10px/14px var(--font-sans);letter-spacing:.04em;padding:1px 5px;border-radius:2px;vertical-align:middle;border:1px solid transparent}
+.b-new{background:var(--primary);color:var(--primary-foreground)}
+.b-changed{background:var(--warning-tint);color:var(--warning-text);border-color:var(--warning-line)}
+.b-carried{background:var(--muted);color:var(--muted-foreground);border-color:var(--border)}
+.panel{background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--r);padding:16px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.principles li{padding:8px 0;border-bottom:1px solid var(--border)}
+.principles li:last-child{border:0}
+.principles strong{font-weight:600}
+.swgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:12px}
+.sw{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px}
+.sw .chip{flex:none;width:44px;height:44px;border-radius:var(--r);border:1px solid var(--input)}
+.sw .n{font-weight:500;word-break:break-word}
+.sw .m{font-size:12px;line-height:16px;color:var(--muted-foreground)}
+.sw .m b{color:var(--foreground);font-weight:500}
+[data-theme=dark] .hl,[data-theme=light] .hd{display:none}
+.tw{overflow-x:auto;border:1px solid var(--border);border-radius:var(--r);background:var(--card)}
+.tw:focus-visible{outline-offset:-2px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+thead th{background:var(--muted);color:var(--muted-foreground);font-size:12px;font-weight:500;line-height:16px}
+tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+tbody th{font-weight:500}
+td.num,th.num{text-align:right}
+.pass{color:var(--success-text);font-weight:500}
+.fail{color:var(--destructive-text);font-weight:500}
+.btnmat td,.btnmat th{white-space:nowrap}
+.scale p{display:grid;grid-template-columns:90px 1fr;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border)}
+.scale small{font-size:12px;line-height:16px;color:var(--muted-foreground)}
+.money{font-size:24px;line-height:32px;font-weight:600}
+.callout{border:1px solid var(--warning-line);background:var(--warning-tint);color:var(--warning-text);border-radius:var(--r);padding:12px 16px;display:flex;gap:8px;align-items:flex-start;margin-top:16px}
+.callout svg{flex:none;margin-top:3px}
+.sp{display:flex;align-items:center;gap:12px;margin:4px 0}
+.sp i{display:block;height:12px;background:var(--primary);border-radius:2px}
+.sp span{width:90px;flex:none;font-size:12px;color:var(--muted-foreground)}
+.demo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:16px}
+.demo > div{background:var(--card);border:1px solid var(--border);padding:16px;min-height:88px;font-size:12px}
+.demo.rad > div{background:var(--muted)}
+.demo.el > div{border:1px solid var(--border);background:var(--card)}
+.field{display:grid;gap:6px;margin-bottom:12px}
+label,.lab{font-weight:500;font-size:14px}
+.inp{font:400 14px/20px var(--font-sans);height:36px;width:100%;background:var(--card);color:var(--foreground);border:1px solid var(--input);border-radius:var(--r);padding:6px 12px;display:flex;align-items:center;justify-content:space-between}
+@media (max-width:767px){.inp{height:44px}}
+.inp::placeholder{color:var(--muted-foreground)}
+.inp.is-focus{outline:2px solid var(--ring);outline-offset:0;border-color:var(--ring)}
+.inp:disabled{opacity:.5;background:var(--muted);cursor:not-allowed}
+.inp[aria-invalid=true]{border-color:var(--destructive-text)}
+.inp[aria-invalid=true].is-focus{outline-color:var(--destructive-text)}
+.err{color:var(--destructive-text);font-size:12px;line-height:16px;display:flex;gap:4px;align-items:flex-start}
+.err svg{flex:none;margin-top:1px}
+.hint{color:var(--muted-foreground);font-size:12px;line-height:16px}
+.ctl{display:flex;gap:12px;align-items:center;min-height:44px}
+.cb{width:20px;height:20px;border:1px solid var(--input);border-radius:2px;background:var(--card);display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--primary-foreground)}
+.cb.on{background:var(--primary);border-color:var(--primary)}
+.sw-t{width:36px;height:20px;border-radius:10px;background:var(--input);border:1px solid var(--input);padding:1px;display:inline-flex;align-items:center;flex:none}
+.sw-t i{width:16px;height:16px;border-radius:50%;background:var(--card);display:block}
+.sw-t.on{background:var(--primary);border-color:var(--primary);justify-content:flex-end}
+.tabs{display:flex;border-bottom:1px solid var(--border);gap:4px;overflow-x:auto}
+.tabs span{padding:10px 12px;color:var(--muted-foreground);border-bottom:2px solid transparent;margin-bottom:-1px;min-height:44px;display:inline-flex;align-items:center;white-space:nowrap}
+.tabs span[aria-selected=true]{color:var(--foreground);border-bottom-color:var(--primary);font-weight:500}
+.sc{display:inline-flex;align-items:center;gap:4px;font:500 12px/16px var(--font-sans);padding:2px 8px;border-radius:var(--r);border:1px solid var(--border);white-space:nowrap}
+.sc svg{width:12px;height:12px}
+.sc-neutral{background:var(--muted);color:var(--muted-foreground)}
+.sc-warning{background:var(--warning-tint);border-color:var(--warning-line);color:var(--warning-text)}
+.sc-info{background:var(--info-tint);border-color:var(--info-line);color:var(--info-text)}
+.sc-success{background:var(--success-tint);border-color:var(--success-line);color:var(--success-text)}
+.sc-danger{background:var(--danger-tint);border-color:var(--danger-line);color:var(--destructive-text)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.al{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:var(--r);border:1px solid;margin-bottom:8px}
+.al svg{flex:none;margin-top:3px}
+.al p{color:inherit}
+.al b{font-weight:600}
+.al-info{background:var(--info-tint);border-color:var(--info-line);color:var(--info-text)}
+.al-warning{background:var(--warning-tint);border-color:var(--warning-line);color:var(--warning-text)}
+.al-success{background:var(--success-tint);border-color:var(--success-line);color:var(--success-text)}
+.al-destructive{background:var(--danger-tint);border-color:var(--danger-line);color:var(--destructive-text)}
+.state{text-align:center;display:grid;gap:8px;justify-items:center;padding:24px 16px}
+.state svg{color:var(--muted-foreground)}
+.skel{display:block;background:var(--muted);border-radius:var(--r);height:14px;margin:8px 0}
+.dlg{background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow-3);padding:20px;max-width:440px}
+.dlg h4{font-size:16px;line-height:24px;color:var(--foreground);margin-bottom:4px}
+.dlg .foot{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.lc{border:1px solid var(--border);border-radius:var(--r);background:var(--card);box-shadow:var(--shadow-1);padding:12px;display:grid;gap:8px}
+.lc .r{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.toast{display:flex;gap:12px;align-items:flex-start;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow-2);padding:12px 16px;max-width:360px}
+.toast svg{flex:none;margin-top:3px;color:var(--success-text)}
+.dd{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-bottom:16px}
+.dd > div{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;border-left-width:4px}
+.dd .do{border-left-color:var(--success-text)}
+.dd .dont{border-left-color:var(--destructive-text)}
+.dd h4{margin-bottom:4px}
+.do h4{color:var(--success-text)}
+.dont h4{color:var(--destructive-text)}
+.dd p{margin:4px 0}
+footer{color:var(--muted-foreground);font-size:12px;border-top:1px solid var(--border);padding-top:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.spin{animation:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <span class="brand">CheckInDaily design system v2</span>
+  <nav aria-label="Sections">
+    <a href="#intro">Intro</a><a href="#colour">Colour</a><a href="#type">Type</a><a href="#space">Spacing</a><a href="#motion">Motion</a><a href="#components">Components</a><a href="#rules">Rules</a>
+  </nav>
+  <button type="button" class="btn theme" id="theme">Dark theme</button>
+</header>
+<main id="main">
+
+<section id="intro" aria-labelledby="h-intro">
+  <h1 id="h-intro">CheckInDaily design system v2</h1>
+  <p class="note">A visual reference for the attendance, leave and payroll app. It shows what ships today, what changes, and what is new. Tokens come from the files in <code>docs/design-system/tokens</code>. v2 tokens do not exist in <code>src/styles.css</code> until they land.</p>
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:0">Principles</h3>
+      <ul class="principles">
+        <li><strong>Neutral surfaces.</strong> Pale blue-grey canvas, white cards. Colour is kept for meaning.</li>
+        <li><strong>Navy accent.</strong> One main action per view. Dark theme uses a lighter steel blue.</li>
+        <li><strong>Hairlines.</strong> 1px borders carry structure. Shadows stay minimal.</li>
+        <li><strong>4px radius.</strong> No gradients, no decoration.</li>
+        <li><strong>Tabular numbers.</strong> Money and dates line up, right-aligned in tables.</li>
+        <li><strong>Plain language.</strong> Sentence case, one product name, dates like Wed, 9 Dec 2026.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:0">Status legend</h3>
+      <p><span class="b b-new">NEW</span> Does not exist in code yet. Added by v2.</p>
+      <p style="margin-top:8px"><span class="b b-changed">CHANGED</span> Exists, but the value or behaviour changes in v2.</p>
+      <p style="margin-top:8px"><span class="b b-carried">CARRIED</span> Exists today and stays as is.</p>
+      <p class="hint" style="margin-top:12px">Badges use text as well as colour, so they read without colour.</p>
+    </div>
+  </div>
+</section>
+
+<section id="colour" aria-labelledby="h-colour">
+  <h2 id="h-colour">Colour</h2>
+  <p class="note">Always use the semantic class, never a raw palette class or hex. Hex shown below follows the theme toggle. Use <code>*-text</code> for status text and icons, and <code>destructive-text</code> for red text.</p>
+  <h3>Surfaces</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--background)" aria-hidden="true"></span><div><p class="n">background <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>background</code></p><p class="m hl"><b>Light</b> #f7fafd</p><p class="m hd"><b>Dark</b> #050911</p></div></li><li class="sw"><span class="chip" style="background:var(--card)" aria-hidden="true"></span><div><p class="n">card <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>card</code></p><p class="m hl"><b>Light</b> #ffffff</p><p class="m hd"><b>Dark</b> #0d141f</p></div></li><li class="sw"><span class="chip" style="background:var(--popover)" aria-hidden="true"></span><div><p class="n">popover <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>popover</code></p><p class="m hl"><b>Light</b> #ffffff</p><p class="m hd"><b>Dark</b> #0d141f</p></div></li><li class="sw"><span class="chip" style="background:var(--secondary)" aria-hidden="true"></span><div><p class="n">secondary <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>secondary</code></p><p class="m hl"><b>Light</b> #ebeff2</p><p class="m hd"><b>Dark</b> #1b222e</p></div></li><li class="sw"><span class="chip" style="background:var(--muted)" aria-hidden="true"></span><div><p class="n">muted <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>muted</code></p><p class="m hl"><b>Light</b> #ebeff2</p><p class="m hd"><b>Dark</b> #1b222e</p></div></li><li class="sw"><span class="chip" style="background:var(--accent)" aria-hidden="true"></span><div><p class="n">accent <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>accent</code></p><p class="m hl"><b>Light</b> #ebeff2</p><p class="m hd"><b>Dark</b> #1b222e</p></div></li></ul>
+<h3>Text</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--foreground)" aria-hidden="true"></span><div><p class="n">foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>foreground</code></p><p class="m hl"><b>Light</b> #0a121f</p><p class="m hd"><b>Dark</b> #eff2f5</p></div></li><li class="sw"><span class="chip" style="background:var(--card-foreground)" aria-hidden="true"></span><div><p class="n">card-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>card-foreground</code></p><p class="m hl"><b>Light</b> #0a121f</p><p class="m hd"><b>Dark</b> #eff2f5</p></div></li><li class="sw"><span class="chip" style="background:var(--muted-foreground)" aria-hidden="true"></span><div><p class="n">muted-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>muted-foreground</code></p><p class="m hl"><b>Light</b> #4d5969</p><p class="m hd"><b>Dark</b> #9ca5b1</p></div></li><li class="sw"><span class="chip" style="background:var(--secondary-foreground)" aria-hidden="true"></span><div><p class="n">secondary-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>secondary-foreground</code></p><p class="m hl"><b>Light</b> #121b29</p><p class="m hd"><b>Dark</b> #eff2f5</p></div></li><li class="sw"><span class="chip" style="background:var(--accent-foreground)" aria-hidden="true"></span><div><p class="n">accent-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>accent-foreground</code></p><p class="m hl"><b>Light</b> #121b29</p><p class="m hd"><b>Dark</b> #eff2f5</p></div></li><li class="sw"><span class="chip" style="background:var(--popover-foreground)" aria-hidden="true"></span><div><p class="n">popover-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>popover-foreground</code></p><p class="m hl"><b>Light</b> #0a121f</p><p class="m hd"><b>Dark</b> #eff2f5</p></div></li></ul>
+<h3>Brand</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--primary)" aria-hidden="true"></span><div><p class="n">primary <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>primary</code></p><p class="m hl"><b>Light</b> #003371</p><p class="m hd"><b>Dark</b> #0088f2</p></div></li><li class="sw"><span class="chip" style="background:var(--primary-foreground)" aria-hidden="true"></span><div><p class="n">primary-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>primary-foreground</code></p><p class="m hl"><b>Light</b> #ffffff</p><p class="m hd"><b>Dark</b> #050911</p></div></li><li class="sw"><span class="chip" style="background:var(--sidebar-primary)" aria-hidden="true"></span><div><p class="n">sidebar-primary <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>sidebar-primary</code></p><p class="m hl"><b>Light</b> #003371</p><p class="m hd"><b>Dark</b> #0088f2</p></div></li></ul>
+<h3>Status: success</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--success)" aria-hidden="true"></span><div><p class="n">success <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>success</code></p><p class="m hl"><b>Light</b> #00bc7d</p><p class="m hd"><b>Dark</b> #00bc7d</p></div></li><li class="sw"><span class="chip" style="background:var(--success-text)" aria-hidden="true"></span><div><p class="n">success-text <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>success-text</code></p><p class="m hl"><b>Light</b> #006045</p><p class="m hd"><b>Dark</b> #a4f4cf</p></div></li></ul>
+<h3>Status: warning</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--warning)" aria-hidden="true"></span><div><p class="n">warning <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>warning</code></p><p class="m hl"><b>Light</b> #fe9a00</p><p class="m hd"><b>Dark</b> #fe9a00</p></div></li><li class="sw"><span class="chip" style="background:var(--warning-text)" aria-hidden="true"></span><div><p class="n">warning-text <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>warning-text</code></p><p class="m hl"><b>Light</b> #973c00</p><p class="m hd"><b>Dark</b> #fee685</p></div></li></ul>
+<h3>Status: info</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--info)" aria-hidden="true"></span><div><p class="n">info <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>info</code></p><p class="m hl"><b>Light</b> #00a6f4</p><p class="m hd"><b>Dark</b> #00a6f4</p></div></li><li class="sw"><span class="chip" style="background:var(--info-text)" aria-hidden="true"></span><div><p class="n">info-text <span class="b b-new">NEW</span></p><p class="m">Class stem: <code>info-text</code></p><p class="m hl"><b>Light</b> #00598a</p><p class="m hd"><b>Dark</b> #b8e6fe</p></div></li></ul>
+<h3>Status: destructive</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--destructive)" aria-hidden="true"></span><div><p class="n">destructive <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>destructive</code></p><p class="m hl"><b>Light</b> #db1c22</p><p class="m hd"><b>Dark</b> #c90019</p></div></li><li class="sw"><span class="chip" style="background:var(--destructive-foreground)" aria-hidden="true"></span><div><p class="n">destructive-foreground <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>destructive-foreground</code></p><p class="m hl"><b>Light</b> #ffffff</p><p class="m hd"><b>Dark</b> #ffffff</p></div></li><li class="sw"><span class="chip" style="background:var(--destructive-text)" aria-hidden="true"></span><div><p class="n">destructive-text <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>destructive-text</code></p><p class="m hl"><b>Light</b> #b00000</p><p class="m hd"><b>Dark</b> #ff7a73</p></div></li></ul>
+<h3>Lines</h3>
+<ul class="swgrid"><li class="sw"><span class="chip" style="background:var(--border)" aria-hidden="true"></span><div><p class="n">border <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>border</code></p><p class="m hl"><b>Light</b> #dce2e8</p><p class="m hd"><b>Dark</b> #1e242e</p></div></li><li class="sw"><span class="chip" style="background:var(--input)" aria-hidden="true"></span><div><p class="n">input <span class="b b-changed">CHANGED</span></p><p class="m">Class stem: <code>input</code></p><p class="m hl"><b>Light</b> #8c9197</p><p class="m hd"><b>Dark</b> #5d646f</p></div></li><li class="sw"><span class="chip" style="background:var(--ring)" aria-hidden="true"></span><div><p class="n">ring <span class="b b-carried">CARRIED</span></p><p class="m">Class stem: <code>ring</code></p><p class="m hl"><b>Light</b> #003371</p><p class="m hd"><b>Dark</b> #0088f2</p></div></li></ul>
+  <h3>Contrast checks</h3>
+  <p class="note">Ratios are pre-computed for the token pairs. WCAG 2.2 AA needs 4.5:1 for text and 3:1 for icons and input borders.</p>
+  <div class="tw" tabindex="0" role="region" aria-label="Contrast table">
+  <table>
+    <caption class="hint" style="text-align:left;padding:8px 12px">Contrast ratio, higher is better</caption>
+    <thead><tr><th scope="col">Pair</th><th scope="col" class="num">Light</th><th scope="col" class="num">Dark</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">success-text on card</th><td class="num pass">7.58</td><td class="num pass">14.43</td></tr>
+      <tr><th scope="row">success-text on tint</th><td class="num pass">6.61</td><td class="num pass">12.53</td></tr>
+      <tr><th scope="row">warning-text on card</th><td class="num pass">7.13</td><td class="num pass">14.82</td></tr>
+      <tr><th scope="row">warning-text on tint</th><td class="num pass">6.32</td><td class="num pass">12.79</td></tr>
+      <tr><th scope="row">info-text on card</th><td class="num pass">7.52</td><td class="num pass">13.91</td></tr>
+      <tr><th scope="row">info-text on tint</th><td class="num pass">6.51</td><td class="num pass">12.16</td></tr>
+      <tr><th scope="row">input border vs card <span class="b b-changed">CHANGED</span></th><td class="num pass">3.17</td><td class="num pass">3.08</td></tr>
+      <tr><th scope="row">muted-foreground</th><td class="num pass">6.15</td><td class="num pass">6.46</td></tr>
+      <tr><th scope="row">primary-foreground on primary</th><td class="num pass">12.28</td><td class="num pass">5.51</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout" role="note"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.5v.1"/></svg><p>Base <code>success</code>, <code>warning</code> and <code>info</code> used as icons on a light card score only 2.15 to 2.71, which fails. Use the <code>*-text</code> tokens for icons that carry meaning. Base colours are for tints, borders and dots.</p></div>
+</section>
+
+<section id="type" aria-labelledby="h-type">
+  <h2 id="h-type">Typography</h2>
+  <p class="note">Inter, self-hosted in the app. Body text is 14px, dense tables use 12px. Weights: 500 for labels, 600 for headings.</p>
+  <div class="scale panel">
+    <p><small>xs · 12 / 16</small><span style="font-size:12px;line-height:16px">Leave balance updates at midnight IST</span></p>
+    <p><small>sm · 14 / 20</small><span style="font-size:14px;line-height:20px">Leave balance updates at midnight IST</span></p>
+    <p><small>base · 16 / 24</small><span style="font-size:16px;line-height:24px">Leave balance updates at midnight IST</span></p>
+    <p><small>lg · 18 / 28</small><span style="font-size:18px;line-height:28px;font-weight:500">Leave balance updates at midnight IST</span></p>
+    <p><small>xl · 20 / 28</small><span style="font-size:20px;line-height:28px;font-weight:600">Leave balance updates at midnight IST</span></p>
+    <p><small>2xl · 24 / 32</small><span style="font-size:24px;line-height:32px;font-weight:600">Leave balance updates at midnight IST</span></p>
+    <p><small>Weights</small><span><span style="font-weight:400">Regular 400</span> · <span style="font-weight:500">Medium 500</span> · <span style="font-weight:600">Semibold 600</span></span></p>
+  </div>
+  <h3>Numbers and dates</h3>
+  <div class="grid g2">
+    <div class="panel"><h4>Money, en-IN lakh grouping</h4><p class="money">₹12,34,567.00</p><p class="hint">Net pay. Always ₹, tabular, right-aligned in tables.</p></div>
+    <div class="panel"><h4>Date, IST</h4><p class="money">Wed, 9 Dec 2026</p><p class="hint">Never show raw ISO such as 2026-12-09.</p></div>
+  </div>
+  <div class="callout" role="note"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.5v.1"/></svg><p><b>Retired: 11px text.</b> About 289 legacy uses of <code>text-[11px]</code> are removed in v2. Use <code>text-xs</code> (12px) as the smallest size.</p></div>
+</section>
+
+<section id="space" aria-labelledby="h-space">
+  <h2 id="h-space">Spacing, radius and elevation</h2>
+  <p class="note">Everything snaps to a 4px grid. Depth comes from a border and a surface colour first, shadow last.</p>
+  <h3>Spacing, 4px grid</h3>
+  <div class="panel" role="img" aria-label="Bars showing spacing steps 4, 8, 12, 16, 24, 32 and 48 pixels">
+    <div class="sp"><span>1 · 4px</span><i style="width:4px"></i></div>
+    <div class="sp"><span>2 · 8px</span><i style="width:8px"></i></div>
+    <div class="sp"><span>3 · 12px</span><i style="width:12px"></i></div>
+    <div class="sp"><span>4 · 16px</span><i style="width:16px"></i></div>
+    <div class="sp"><span>6 · 24px</span><i style="width:24px"></i></div>
+    <div class="sp"><span>8 · 32px</span><i style="width:32px"></i></div>
+    <div class="sp"><span>12 · 48px</span><i style="width:48px"></i></div>
+  </div>
+  <h3>Radius</h3>
+  <div class="demo rad">
+    <div style="border-radius:2px">sm · 2px<br>Inner details</div>
+    <div style="border-radius:4px;outline:2px solid var(--primary);outline-offset:-2px">md · 4px<br>Default</div>
+    <div style="border-radius:6px">lg · 6px<br>Rare</div>
+    <div style="border-radius:8px">xl · 8px<br>Rare</div>
+  </div>
+  <p class="hint" style="margin-top:8px">Fully round is for avatars and dots only.</p>
+  <h3>Elevation</h3>
+  <div class="demo el">
+    <div style="box-shadow:none">0 · none<br>Panels</div>
+    <div style="box-shadow:var(--shadow-1)">1 · xs<br>Cards, list cards</div>
+    <div style="box-shadow:var(--shadow-2)">2 · sm<br>Menus, popovers</div>
+    <div style="box-shadow:var(--shadow-3)">3 · lg<br>Dialogs</div>
+  </div>
+</section>
+
+<section id="motion" aria-labelledby="h-motion">
+  <h2 id="h-motion">Motion</h2>
+  <p class="note">Short and quiet. All motion stops when the user asks for reduced motion.</p>
+  <div class="grid g3">
+    <div class="panel"><h4>150ms</h4><p>Colour changes: hover, focus, press.</p></div>
+    <div class="panel"><h4>200ms</h4><p>Small reveals: menus, tooltips.</p></div>
+    <div class="panel"><h4>300ms</h4><p>Largest allowed: dialogs and drawers.</p></div>
+  </div>
+  <div class="callout" role="note"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.9v.1"/></svg><p><b>No pulse for status.</b> Never use a pulsing animation to signal status. Use a chip with an icon and text. Only the loading spinner may move.</p></div>
+</section>
+
+<section id="components" aria-labelledby="h-comp">
+  <h2 id="h-comp">Components</h2>
+  <p class="note">States are drawn statically so they can be compared side by side. In the app, hover, focus and press come from the real browser state.</p>
+
+  <h3>Button <span class="b b-carried">CARRIED</span> <span class="b b-new">NEW</span> <span class="hint">loading state</span></h3>
+  <p class="note">One main (default) button per view. Loading keeps the label, shows a spinner and disables the button. Below 768px every button is 44px tall.</p>
+  <div class="tw btnmat" tabindex="0" role="region" aria-label="Button states">
+  <table>
+    <thead><tr><th scope="col">Variant</th><th scope="col">Default</th><th scope="col">Hover</th><th scope="col">Focus-visible</th><th scope="col">Active</th><th scope="col">Disabled</th><th scope="col">Loading <span class="b b-new">NEW</span></th></tr></thead>
+    <tbody>
+<tr><th scope="row">default</th><td><button type="button" class="btn btn-default">Save</button></td><td><button type="button" class="btn btn-default is-hover">Save</button></td><td><button type="button" class="btn btn-default is-focus">Save</button></td><td><button type="button" class="btn btn-default is-active">Save</button></td><td><button type="button" class="btn btn-default" disabled>Save</button></td><td><button type="button" class="btn btn-default" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+<tr><th scope="row">secondary</th><td><button type="button" class="btn btn-secondary">Save</button></td><td><button type="button" class="btn btn-secondary is-hover">Save</button></td><td><button type="button" class="btn btn-secondary is-focus">Save</button></td><td><button type="button" class="btn btn-secondary is-active">Save</button></td><td><button type="button" class="btn btn-secondary" disabled>Save</button></td><td><button type="button" class="btn btn-secondary" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+<tr><th scope="row">outline</th><td><button type="button" class="btn btn-outline">Save</button></td><td><button type="button" class="btn btn-outline is-hover">Save</button></td><td><button type="button" class="btn btn-outline is-focus">Save</button></td><td><button type="button" class="btn btn-outline is-active">Save</button></td><td><button type="button" class="btn btn-outline" disabled>Save</button></td><td><button type="button" class="btn btn-outline" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+<tr><th scope="row">ghost</th><td><button type="button" class="btn btn-ghost">Save</button></td><td><button type="button" class="btn btn-ghost is-hover">Save</button></td><td><button type="button" class="btn btn-ghost is-focus">Save</button></td><td><button type="button" class="btn btn-ghost is-active">Save</button></td><td><button type="button" class="btn btn-ghost" disabled>Save</button></td><td><button type="button" class="btn btn-ghost" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+<tr><th scope="row">destructive</th><td><button type="button" class="btn btn-destructive">Save</button></td><td><button type="button" class="btn btn-destructive is-hover">Save</button></td><td><button type="button" class="btn btn-destructive is-focus">Save</button></td><td><button type="button" class="btn btn-destructive is-active">Save</button></td><td><button type="button" class="btn btn-destructive" disabled>Save</button></td><td><button type="button" class="btn btn-destructive" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+<tr><th scope="row">link</th><td><button type="button" class="btn btn-link">Save</button></td><td><button type="button" class="btn btn-link is-hover">Save</button></td><td><button type="button" class="btn btn-link is-focus">Save</button></td><td><button type="button" class="btn btn-link is-active">Save</button></td><td><button type="button" class="btn btn-link" disabled>Save</button></td><td><button type="button" class="btn btn-link" disabled aria-busy="true"><svg class="spin" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6"/></svg>Saving</button></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Input <span class="b b-carried">CARRIED</span> <span class="b b-new">NEW</span> <span class="hint">error styling</span></h3>
+  <p class="note">The border uses the stronger <code>input</code> token (3:1). Errors set <code>aria-invalid</code>, link the message with <code>aria-describedby</code>, and show text next to the field.</p>
+  <div class="grid g3">
+    <div class="field"><label for="i1">Default</label><input class="inp" id="i1" placeholder="Employee name"></div>
+    <div class="field"><label for="i2">Focus</label><input class="inp is-focus" id="i2" placeholder="Employee name"></div>
+    <div class="field"><label for="i3">Filled</label><input class="inp" id="i3" value="Meera Iyer"></div>
+    <div class="field"><label for="i4">Disabled</label><input class="inp" id="i4" value="Meera Iyer" disabled></div>
+    <div class="field"><label for="i5">Error <span class="b b-new">NEW</span></label><input class="inp" id="i5" value="12,34,5" aria-invalid="true" aria-describedby="e5"><p class="err" id="e5"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>Enter a salary in rupees, for example 45,000.</p></div>
+  </div>
+
+  <h3>Select, checkbox, switch, tabs <span class="b b-carried">CARRIED</span></h3>
+  <div class="grid g2">
+    <div class="panel">
+      <div class="field"><span class="lab" id="sl">Department</span><div class="inp" role="combobox" aria-labelledby="sl" aria-expanded="false" tabindex="0"><span>Accounts</span><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></div></div>
+      <div class="ctl"><span class="cb on" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span><span>Send payslip by email</span></div>
+      <div class="ctl"><span class="cb" aria-hidden="true"></span><span>Include contract staff</span></div>
+      <div class="ctl"><span class="sw-t on" aria-hidden="true"><i></i></span><span>Remind me before cut-off</span></div>
+      <div class="ctl"><span class="sw-t" aria-hidden="true"><i></i></span><span>Weekly summary</span></div>
+    </div>
+    <div class="panel">
+      <div class="tabs" role="tablist" aria-label="Example tabs"><span role="tab" aria-selected="true">Attendance</span><span role="tab" aria-selected="false">Leave</span><span role="tab" aria-selected="false">Payroll</span></div>
+      <p class="muted" style="padding-top:12px">Selected tab has a navy underline and heavier text, not colour alone.</p>
+    </div>
+  </div>
+
+  <h3>StatusChip <span class="b b-changed">CHANGED</span></h3>
+  <p class="note">Always an icon plus text. Same look as today, but built from the new status tokens instead of raw amber, sky and emerald classes.</p>
+  <div class="chips">
+    <span class="sc sc-neutral"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.5V8l2.3 1.5"/></svg>Withdrawn</span>
+    <span class="sc sc-warning"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.5v.1"/></svg>Pending leave</span>
+    <span class="sc sc-info"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.9v.1"/></svg>In review</span>
+    <span class="sc sc-success"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.4"/></svg>Published</span>
+    <span class="sc sc-danger"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>Overdue</span>
+  </div>
+
+  <h3>Alert and banner <span class="b b-changed">CHANGED</span></h3>
+  <div role="group" aria-label="Alert examples">
+    <div class="al al-info"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7.2v4M8 4.9v.1"/></svg><p><b>Cut-off is 25 Dec 2026.</b> Submit attendance changes before then.</p></div>
+    <div class="al al-warning"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3M8 11.5v.1"/></svg><p><b>3 employees have no salary set.</b> They will be skipped in this run.</p></div>
+    <div class="al al-success"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.4"/></svg><p><b>Payslips published.</b> 48 employees were notified.</p></div>
+    <div class="al al-destructive"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg><p><b>Payroll could not be saved.</b> Check your connection and try again.</p></div>
+  </div>
+
+  <h3>Empty, loading and error states <span class="b b-carried">CARRIED</span></h3>
+  <p class="note">Wrap every query in the shared state component. Do not hand-roll spinners or "No data" text.</p>
+  <div class="grid g3">
+    <div class="panel state"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg><h4 style="margin:0;color:var(--foreground)">No leave requests yet</h4><p class="muted">Requests from your team will show here.</p><button type="button" class="btn btn-outline">Apply for leave</button></div>
+    <div class="panel" role="status" aria-label="Loading example"><span class="skel" style="width:60%"></span><span class="skel"></span><span class="skel"></span><span class="skel" style="width:80%"></span><p class="hint" style="margin-top:8px">Loading. Skeleton is still, not pulsing.</p></div>
+    <div class="panel state"><span style="color:var(--destructive-text)"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg></span><h4 style="margin:0;color:var(--foreground)">Could not load attendance</h4><p class="muted">Check your connection, then try again.</p><button type="button" class="btn btn-outline">Try again</button></div>
+  </div>
+
+  <h3>Confirm dialog, irreversible <span class="b b-carried">CARRIED</span></h3>
+  <p class="note">Money or data actions that cannot be undone need a typed word. The confirm button stays disabled until it matches.</p>
+  <div class="dlg" role="alertdialog" aria-labelledby="dt" aria-describedby="dd1" style="margin:0">
+    <h4 id="dt">Publish payroll for Nov 2026?</h4>
+    <p class="muted" id="dd1">Payslips go to 48 employees and the run is locked. This cannot be undone.</p>
+    <div class="field" style="margin:12px 0 0"><label for="cw">Type PUBLISH to confirm</label><input class="inp" id="cw" autocomplete="off" value="PUBLI"></div>
+    <div class="foot"><button type="button" class="btn btn-outline">Cancel</button><button type="button" class="btn btn-destructive" disabled>Publish payroll</button></div>
+  </div>
+
+  <h3>List card and table row <span class="b b-carried">CARRIED</span></h3>
+  <p class="note">Table from 768px up, stacked cards below. Same data, same order.</p>
+  <div class="grid g2">
+    <div class="tw"><table>
+      <thead><tr><th scope="col">Employee</th><th scope="col">Date</th><th scope="col">Status</th><th scope="col" class="num">Net pay</th></tr></thead>
+      <tbody><tr><th scope="row">Meera Iyer</th><td>Wed, 9 Dec 2026</td><td><span class="sc sc-success"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.4"/></svg>Approved</span></td><td class="num">₹45,000.00</td></tr></tbody>
+    </table></div>
+    <div class="lc"><div class="r"><strong>Meera Iyer</strong><span class="sc sc-success"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.4"/></svg>Approved</span></div><div class="r muted"><span>Wed, 9 Dec 2026</span><span>₹45,000.00</span></div></div>
+  </div>
+
+  <h3>Toast <span class="b b-carried">CARRIED</span></h3>
+  <p class="note">A supplement only. Also announce the result to screen readers, and show form errors inline.</p>
+  <div class="toast" role="status"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M5 8.2l2 2 4-4.4"/></svg><div><strong>Leave approved</strong><p class="muted">Meera Iyer, 10 to 12 Dec 2026.</p></div></div>
+</section>
+
+<section id="rules" aria-labelledby="h-rules">
+  <h2 id="h-rules">Do and don't</h2>
+  <p class="note">The rules that catch most review comments.</p>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Use semantic tokens: <code>bg-card</code>, <code>text-muted-foreground</code>.</p></div><div class="dont"><h4>Don't</h4><p>Use raw palette classes or hex: <code>text-amber-800</code>, <code>#b45309</code>.</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Use <code>text-destructive-text</code> for red text.</p></div><div class="dont"><h4>Don't</h4><p>Use <code>text-destructive</code> for text. It fails contrast in dark mode.</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Show errors inline next to the field, in plain words.</p></div><div class="dont"><h4>Don't</h4><p>Report a form error in a toast only.</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Make touch targets at least 44px below 768px.</p></div><div class="dont"><h4>Don't</h4><p>Shrink controls to 24 or 28px on mobile.</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Write in sentence case: "Publish payroll".</p></div><div class="dont"><h4>Don't</h4><p>Use Title Case or ALL CAPS: "Publish Payroll".</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Format dates for people: Wed, 9 Dec 2026.</p></div><div class="dont"><h4>Don't</h4><p>Show ISO dates such as 2026-12-09.</p></div></div>
+  <div class="dd"><div class="do"><h4>Do</h4><p>Use one product name: CheckInDaily.</p></div><div class="dont"><h4>Don't</h4><p>Mix names like "Check-In Daily" or "CID".</p></div></div>
+</section>
+<footer>CheckInDaily design system v2. Reference only. Source of truth for current values is <code>src/styles.css</code>.</footer>
+</main>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById("theme");
+  function set(t){root.setAttribute("data-theme",t);btn.textContent=t==="dark"?"Light theme":"Dark theme"}
+  set(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+  btn.addEventListener("click",function(){set(root.getAttribute("data-theme")==="dark"?"light":"dark")});
+})();
+</script>
+</body>
+</html>
