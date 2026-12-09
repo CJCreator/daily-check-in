@@ -407,6 +407,11 @@ function EmployeesPage() {
         open={!!viewingEmployeeId}
         onOpenChange={(open) => !open && setViewingEmployeeId(null)}
         employeeId={viewingEmployeeId}
+        baseSalary={
+          viewingEmployeeId
+            ? salaryByEmployee.get(viewingEmployeeId)
+            : undefined
+        }
         statutory={
           viewingEmployeeId ? statutoryById.get(viewingEmployeeId) : undefined
         }

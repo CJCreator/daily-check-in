@@ -19,11 +19,13 @@ import {
   type AttendanceEntry,
 } from "@/lib/attendance";
 import { type VisibleStatus } from "@/lib/approval";
+import { punchAttendance } from "@/lib/approvals.functions";
 import {
-  clearAttendanceEntry,
-  punchAttendance,
-} from "@/lib/approvals.functions";
-import { codesQuery, meQuery, monthEntriesQuery } from "@/lib/data";
+  codesQuery,
+  meQuery,
+  monthEntriesQuery,
+  myRequestsQuery,
+} from "@/lib/data";
 import { requestRegularization } from "@/lib/regularization.functions";
 import {
   currentMonthKey,
@@ -42,7 +44,10 @@ import { myWorkSessionsQuery, workBreaksQuery } from "@/lib/worktime";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { AttendanceCalendar } from "@/features/attendance/AttendanceCalendar";
 import { CorrectionDialog } from "@/features/attendance/CorrectionDialog";
-import { DayDialog } from "@/features/attendance/DayDialog";
+import {
+  DayDialog,
+  type SaveAttendanceInput,
+} from "@/features/attendance/DayDialog";
 import { SessionTimelinePanel } from "@/features/attendance/SessionTimelinePanel";
 
 export const Route = createFileRoute("/_authenticated/mark")({
@@ -127,7 +132,6 @@ function MarkPage() {
     },
   };
 
-  const clearFn = useServerFn(clearAttendanceEntry);
   const punch = useServerFn(punchAttendance);
   const requestCorrectionFn = useServerFn(requestRegularization);
 
@@ -147,6 +151,16 @@ function MarkPage() {
   );
   const activeCodes = codes.filter((c) => !c.archived);
   const today = getTodayInIst();
+
+  // Same check as Home: an approved leave today must be confirmed before marking cancels it.
+  const myRequestsResult = useQuery(myRequestsQuery(me?.employee?.id));
+  const approvedTodayLeaveIds = useMemo(
+    () =>
+      (myRequestsResult.data ?? [])
+        .filter((r) => r.date === today && r.status === "approved")
+        .map((r) => r.id),
+    [myRequestsResult.data, today],
+  );
 
   /** Only approved days count towards the month-to-date totals. */
   const summary = useMemo(
@@ -169,9 +183,22 @@ function MarkPage() {
 
   /** Self-mark a self-punchable code (P/WFH) for today. Every other day goes through the leave sheet. */
   const save = useMutation({
-    mutationFn: async ({ date, codeId }: { date: string; codeId: string }) => {
+    mutationFn: async ({
+      date,
+      codeId,
+      slot,
+      confirmCancelLeave,
+    }: SaveAttendanceInput) => {
       if (!employeeId)
         throw new Error("No employee record linked to your account");
+      // An approved leave the employee just confirmed to cancel is not a blocker; the server
+      // withdraws it. Any other leave-linked or pending entry still blocks.
+      const existing = entryByDate.get(date) ?? null;
+      const cancellingLeave =
+        !!confirmCancelLeave &&
+        !!existing?.leave_request_id &&
+        existing.approval_state === "approved" &&
+        approvedTodayLeaveIds.includes(existing.leave_request_id);
       // F17 / FE-46: the eligibility rules live in lib/punch-bounds; a database trigger
       // (migration 0036) still enforces the code rule even if this client check is bypassed.
       const eligibility = checkSelfPunchEligibility({
@@ -179,15 +206,22 @@ function MarkPage() {
         today,
         lastWorkingDay,
         isSettled,
-        existingEntry: entryByDate.get(date) ?? null,
+        existingEntry: cancellingLeave ? null : existing,
         code: codeById.get(codeId) ?? null,
       });
       if (!eligibility.allowed) throw new Error(eligibility.message);
       const mode =
         codeById.get(codeId)?.short_code === "WFH" ? "wfh" : "office";
-      await punch({ data: { codeId, mode } });
+      await punch({
+        data: {
+          codeId,
+          mode,
+          slot,
+          confirmCancelLeave: Boolean(confirmCancelLeave),
+        },
+      });
     },
-    onMutate: async ({ date, codeId }) => {
+    onMutate: async ({ date, codeId, slot }) => {
       if (!employeeId) return;
       const queryKey = ["entries", month, employeeId];
       await queryClient.cancelQueries({ queryKey });
@@ -201,6 +235,7 @@ function MarkPage() {
           updated[idx] = {
             ...updated[idx]!,
             code_id: codeId,
+            slot,
             approval_state: "approved",
           };
         } else {
@@ -211,6 +246,7 @@ function MarkPage() {
               employee_id: employeeId,
               date,
               code_id: codeId,
+              slot,
               note: null,
               approval_state: "approved",
               leave_request_id: null,
@@ -256,47 +292,6 @@ function MarkPage() {
     onError: (err: Error) => {
       toast.error(err.message);
       announce(err.message, "assertive");
-    },
-  });
-
-  const clear = useMutation({
-    mutationFn: async (date: string) => {
-      if (!employeeId)
-        throw new Error("No employee record linked to your account");
-      const entry = entryByDate.get(date);
-      if (entry?.leave_request_id) {
-        throw new Error(
-          "This day is part of a request — withdraw it from My Requests.",
-        );
-      }
-      await clearFn({ data: { date } });
-    },
-    onMutate: async (date) => {
-      if (!employeeId) return;
-      const queryKey = ["entries", month, employeeId];
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
-
-      if (previous) {
-        queryClient.setQueryData(
-          queryKey,
-          previous.filter((e) => e.date !== date),
-        );
-      }
-      setSelectedDay(null);
-      return { previous, queryKey };
-    },
-    onError: (e: Error, _, context) => {
-      if (context?.previous && context?.queryKey) {
-        queryClient.setQueryData(context.queryKey, context.previous);
-      }
-      toast.error(e.message);
-    },
-    onSuccess: () => {
-      toast.success("Entry cleared");
-    },
-    onSettled: () => {
-      refresh();
     },
   });
 
@@ -522,7 +517,7 @@ function MarkPage() {
         isOwnCalendar={isOwnCalendar}
         activeCodes={activeCodes}
         save={save}
-        clear={clear}
+        approvedTodayLeave={approvedTodayLeaveIds.length > 0}
         openLeaveSheet={openLeaveSheet}
         onRequestCorrection={(day) => {
           setCorrectionDay(day);

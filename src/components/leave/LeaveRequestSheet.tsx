@@ -215,10 +215,7 @@ export function LeaveRequestSheet({
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
 
-      const daysCount =
-        startDate === endDate && selectedSlot !== "full_day"
-          ? 0.5
-          : validation.workingDays;
+      const daysCount = effectiveRequestedDays;
       toast.success(
         `Leave request submitted for ${daysCount} working day${
           daysCount === 1 ? "" : "s"
@@ -461,7 +458,7 @@ export function LeaveRequestSheet({
                   Requested
                 </div>
                 <div className="font-bold text-xs font-mono text-primary">
-                  {validation.workingDays}d
+                  {effectiveRequestedDays}d
                 </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">

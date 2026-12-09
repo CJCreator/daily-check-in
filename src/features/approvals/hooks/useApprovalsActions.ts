@@ -21,9 +21,7 @@ export type { PendingStore } from "@/lib/pending-store";
 interface UseApprovalsActionsInput {
   nameById?: Map<string, string>;
   visibleWaiting?: WaitingItem[];
-  comment?: string;
   setOpen?: Setter<string | null>;
-  setComment?: Setter<string>;
   setHiddenIds?: Setter<Set<string>>;
   setFocusedIndex?: Setter<number>;
   setSelectedIds?: Setter<Set<string>>;
@@ -42,9 +40,7 @@ function visibleStatusOf(result: unknown): unknown {
 
 export function useApprovalsActions({
   visibleWaiting,
-  comment = "",
   setOpen,
-  setComment,
   setFocusedIndex,
   setSelectedIds,
   setBatchModalOpen,
@@ -69,7 +65,7 @@ export function useApprovalsActions({
         data: {
           requestId: input.requestId,
           action: input.action,
-          comment: input.comment ?? (comment.trim() || null),
+          comment: input.comment ?? null,
           convertToLwp: input.convertToLwp ?? false,
         },
       }),
@@ -87,7 +83,6 @@ export function useApprovalsActions({
         );
       }
       setOpen?.(null);
-      setComment?.("");
       return { previous };
     },
     onError: (e: Error, _, context) => {
@@ -123,7 +118,7 @@ export function useApprovalsActions({
         data: {
           requestId: input.requestId,
           action: input.action,
-          comment: input.comment ?? (comment.trim() || null),
+          comment: input.comment ?? null,
         },
       }),
     onMutate: async (input) => {
@@ -140,7 +135,6 @@ export function useApprovalsActions({
         );
       }
       setOpen?.(null);
-      setComment?.("");
       return { previous };
     },
     onError: (e: Error, _, context) => {

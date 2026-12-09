@@ -6,7 +6,7 @@ import { isArchivedStatus } from "@/lib/fnf";
 import { holidayDatesForEmployee } from "@/lib/holidays";
 import { primaryRole, type Role } from "@/lib/roles";
 import { isAttendanceCorrector } from "@/lib/attendance-correction";
-import { addDaysIso, getTodayInIst } from "@/lib/timezone";
+import { addDaysIso } from "@/lib/timezone";
 import {
   hasOrgPermission,
   requireOrgPermission,
@@ -2335,82 +2335,3 @@ export async function closeTodaysOpenSession(
   const { checkOutWorkSessionCore } = await import("@/lib/worktime.functions");
   await checkOutWorkSessionCore(db, { id: employeeId }, date);
 }
-
-export const clearAttendanceEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input: { date: string }) => {
-    if (!input?.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
-      throw new Error("Invalid date.");
-    }
-    return { date: input.date };
-  })
-  .handler(async ({ data, context }) => {
-    const { supabase, userId } = context;
-    const { employee } = await myContext(supabase, userId);
-    if (!employee) {
-      throw new Error("Your account isn't linked to an employee record.");
-    }
-    if (isArchivedStatus(employee.offboarding_status)) {
-      throw new Error(
-        "Account has completed settlement. Attendance is disabled.",
-      );
-    }
-
-    if (data.date !== getTodayInIst()) {
-      throw new Error(
-        "You can only clear today's attendance. Request a correction for past days from the Attendance page.",
-      );
-    }
-
-    const db = await admin();
-
-    // A day can hold two half-day rows. Only the rows the employee marked
-    // themselves are cleared; a half-day leave on the other half stays.
-    const { data: entries } = await db
-      .from("attendance_entries")
-      .select("id, leave_request_id, date, code_id, slot")
-      .eq("employee_id", employee.id)
-      .eq("date", data.date);
-    const dayRows = (entries ?? []) as {
-      id: string;
-      leave_request_id: string | null;
-    }[];
-
-    if (dayRows.length === 0) {
-      await closeTodaysOpenSession(db, employee.id, data.date);
-      return { ok: true as const };
-    }
-
-    const clearableIds = dayRows
-      .filter((row) => !row.leave_request_id)
-      .map((row) => row.id);
-    if (clearableIds.length === 0) {
-      throw new Error(
-        "This day is part of a request — withdraw it from My Requests.",
-      );
-    }
-
-    const { payrollLockState } =
-      await import("@/lib/attendance-correction.server");
-    const clearLock = await payrollLockState(db, [employee.id], [data.date]);
-    if (clearLock.locked) {
-      throw new Error(
-        "Cannot clear attendance for a finalized or published payroll period.",
-      );
-    }
-
-    const { error: delErr } = await db
-      .from("attendance_entries")
-      .delete()
-      .eq("employee_id", employee.id)
-      .in("id", clearableIds);
-    if (delErr) throw dbError(delErr, "Could not delete attendance entry.");
-
-    // A draft payroll run covering today now needs recalculating.
-    await flagDraftRunsForRecalc(db, [data.date]);
-
-    // One Work Session a day: clearing the day also closes today's open session.
-    await closeTodaysOpenSession(db, employee.id, data.date);
-
-    return { ok: true as const };
-  });
