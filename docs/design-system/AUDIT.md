@@ -39,7 +39,7 @@ including one critical settlement bug. 190 findings: 1 critical, 30 high, 89 med
 **Top 10 issues**
 
 1. EMP-01: settlement dialog crashes or shows the previous employee's figures.
-2. DAY-03: two conflicting ways to mark today's attendance.
+2. DAY-03: clearing today's attendance leaves the work clock running.
 3. AUTH-16: sign-out deletes unsynced attendance.
 4. DAY-24: one comment box shared across approvals.
 5. PAY-01 / EMP-04: irreversible payroll steps are unclear or mislabelled.
@@ -123,7 +123,7 @@ Critical and High findings are below with full detail. All 190 are in
 | ADM-01 | Codes | UX | `routes/_authenticated/codes.tsx:296` | Deleting an attendance code is one click with no confirmation | A mis-click destroys configuration | High | Confirm dialog naming the code |
 | ADM-21 | System health | A11y | `routes/_authenticated/system-health.tsx:139-180` | Hand-built tabs with no tab roles or arrow keys; a pulsing red dot is the only fault signal | Screen-reader and keyboard users miss state and faults | High | Shared `Tabs` plus a text label |
 | DAY-01 | Leave request sheet | UX | `components/leave/LeaveRequestSheet.tsx:170-173` vs `:464` | For a half day, "Requested" shows 1d while the projection uses 0.5 | The numbers don't add up, so employees lose trust | High | Show the effective requested days |
-| DAY-03 | Attendance /mark vs Home | UX | `routes/_authenticated/mark.tsx:171-189`; `features/attendance/DayDialog.tsx:128-162` vs `components/home/CockpitHome.tsx:398-405,719` | Two different ways to mark today | Double or orphaned attendance, wrong pay inputs | High | Make `/mark` read-only for today and link to Home |
+| DAY-03 | Attendance /mark vs Home | UX, data | `routes/_authenticated/mark.tsx:130,171-189`; `lib/approvals.functions.ts:2135` (`punchAttendance`), `:2339` (`clearAttendanceEntry`); `components/home/CockpitHome.tsx:719` | Both screens already use the same punch action, so marking syncs (corrected after re-check). But "Clear entry" on `/mark` deletes today's entry and leaves the work clock running. `/mark` also can't choose a half day and skips the leave-clash confirm | An orphaned running clock with no attendance; Home offers "Start day" again; wrong hours and pay inputs | High | Clearing today also handles the open session; add the half-day choice and the leave-clash confirm to `/mark` |
 | DAY-21 | Approvals | A11y, UX | `features/approvals/components/WaitingSection.tsx:123,136,189` | Approve buttons are 28px; "Approve All" is louder than per-item actions | Mis-taps on phones; whole queue approved by accident | High | 44px targets; make Approve All secondary |
 | DAY-22 | Approvals (mobile) | Responsive | `WaitingSection.tsx:343-406` | Checkbox and three actions in one row | Overflow on phones (assumption) | High | Stack the actions in a footer |
 | DAY-24 | Approvals | UX | `WaitingSection.tsx:437-443`; `routes/_authenticated/approvals.tsx:60` (verified) | One comment state is shared across all cards, with a placeholder-only label | A comment is sent with the wrong request | High | Comment per request, with a real label |
@@ -209,7 +209,7 @@ criteria, and every one can be checked.
 | 1 | UX | Fix EMP-01 (settlement null and stale data) | S | — | An e2e test opens Compute F&F first and twice in a row with no crash and the correct employee's name and figures |
 | 2 | UX | Warn on sign-out with unsynced records (AUTH-16) | S | — | Unit test: with pending records, sign-out shows a confirm and keeps the queue |
 | 3 | UX | Comment per approval card (DAY-24); fix the half-day tile (DAY-01) | S | — | A test types on card A and approves card B with an empty comment; tiles sum correctly for a half day |
-| 4 | UX | Pick one attendance-marking path (DAY-03) | M | Product decision (open question 1) | Today can be marked only through the punch flow; `/mark` shows today read-only |
+| 4 | UX | Keep both attendance-marking paths in sync (DAY-03; decided 2026-12-09). They already share `punchAttendance`; remove "Clear entry" for today on `/mark`, and add the half-day choice and leave-clash confirm there | M | — | `/mark` offers no Clear for today (UI and server both refuse); the `/mark` dialog offers half day and the leave-clash confirm; a test covers mark → Home with no "Start day" re-offer |
 | 5 | UX | Confirm dialogs for every delete and irreversible action: codes, leave rules, exit checkpoints, probation, bulk salaries, statutory rates, finalize | M | Item 14 (ConfirmDialog) | Each listed action opens a confirm that names the object; irreversible ones say so; grep finds no unconfirmed `.mutate` on deletes |
 | 6 | UX | Fix profile pay data (EMP-02/03); add "Request cancellation" (DAY-28) | M | — | The profile shows the real salary for HR (audited read); approved future leave can be cancelled |
 | 7 | Colour | Add v2 status and input tokens to `styles.css` | S | — | Tokens exist; `bun run test:a11y` passes in both themes |
@@ -237,7 +237,7 @@ criteria, and every one can be checked.
 |---|---|---|---|
 | **0: this week** | Data safety | 1, 2, 3, 6 | No crash or wrong-person settlement; no lost attendance; no misrouted comments; correct pay data in the profile |
 | **1: weeks 1–2** | Quick wins | 7, 8, 12, 14, 5, 20, 22, 23 | Status tokens live; every destructive action confirmed; copy cleaned; contrast fails gone |
-| **2: weeks 3–6** | Structural | 4, 9, 10, 11, 13, 16, 18, 19, 21 | One attendance path; tokens-only colour; one type scale; accessible forms; mobile-ready money and approval screens |
+| **2: weeks 3–6** | Structural | 4, 9, 10, 11, 13, 16, 18, 19, 21 | Synced attendance paths; tokens-only colour; one type scale; accessible forms; mobile-ready money and approval screens |
 | **3: ongoing** | Hardening | 15, 17, 24, plus a Figma library | Lint and test guardrails stop regressions; full a11y coverage; Figma library published once a Full or Dev seat is available |
 
 ---
@@ -246,11 +246,12 @@ criteria, and every one can be checked.
 
 | # | Question / assumption | Critical? |
 |---|---|---|
-| 1 | Should `/mark` allow marking *today* at all, or only past days and corrections? This decides DAY-03. | **Critical** |
-| 2 | Is payroll finalize meant to be reversible (a reopen draft), or permanently one-way? | **Critical** |
-| 3 | Who handles MFA recovery for a locked-out admin? Do you want recovery codes? | **Critical** |
-| 4 | Which product name is right, "CheckInDaily" or "Attendance Tracker"? (Assumed: CheckInDaily, from the manifest.) | Non-critical |
-| 5 | Do the compliance claims in the UI (ADM-17, PAY-20) need legal review, or can they simply be removed? (Assumed: remove.) | Non-critical |
+| 1 | ~~Should `/mark` allow marking *today*?~~ **Decided 2026-12-09:** keep both paths (the Home clock and the `/mark` dialog), kept in sync. How the sync behaves is still open; see 1a. | Resolved |
+| 1a | ~~Sync behaviour~~ **Decided 2026-12-09:** the two paths already share `punchAttendance`. Remove "Clear entry" for *today* on `/mark`; mistakes go through a correction request. Assumed (reversible): the `/mark` dialog also gets the half-day choice and the leave-clash confirm. | Resolved |
+| 2 | ~~Is payroll finalize reversible?~~ **Decided 2026-12-09:** reversible until published. Add "Reopen draft"; only Publish is permanent. | Resolved |
+| 3 | ~~Who handles MFA recovery?~~ **Decided 2026-12-09:** the screen tells users to ask their HR admin, and users get one-time backup codes when they set up two-step sign-in. | Resolved |
+| 4 | ~~Product name~~ **Decided 2026-12-09:** CheckInDaily everywhere. | Resolved |
+| 5 | ~~Compliance claims (ADM-17, PAY-20)~~ **Decided 2026-12-09:** replace with factual wording ("Supports PF, ESI and PT calculations"; "Deductions follow your company's salary rules"). | Resolved |
 | 6 | Target devices and browsers: assumed Android phones at 360px (matching the Pixel 5 Playwright project), plus Chrome and Edge desktop at 1366px and up. | Non-critical |
 | 7 | Is the navy brand colour fixed? Assumed yes; v2 keeps it. | Non-critical |
 | 8 | Statutory changes: assumed that salary-rule edits apply to runs created *after* the save (per the toast), not to drafts. | Non-critical |
