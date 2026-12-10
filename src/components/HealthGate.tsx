@@ -35,7 +35,7 @@ async function probe(): Promise<boolean> {
 }
 
 /**
- * Non-blocking HealthGate (Ticket 06)
+ * Non-blocking HealthGate
  *
  * Renders the application shell and route content immediately without blocking on the
  * health probe. If a health probe failure or outage is detected after retries,
@@ -81,21 +81,20 @@ export function HealthGate({ children }: { children: ReactNode }) {
       {status === "down" && (
         <aside
           role="alert"
-          aria-live="polite"
-          className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-950 shadow-xs backdrop-blur dark:text-amber-100"
+          className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground shadow-xs backdrop-blur"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <AlertCircle className="size-4 shrink-0 text-warning-text" />
             <span>
-              <strong>Connection Warning:</strong> The server or database health
-              probe is unreachable. Some operations may fail.
+              <strong>Can't reach the server.</strong> Some actions may not work
+              until the connection is back.
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button
               size="sm"
               variant="outline"
-              className="h-7 border-amber-500/40 bg-background/80 px-2.5 text-xs hover:bg-amber-500/20"
+              className="h-7 border-warning/40 bg-background/80 px-2.5 text-xs hover:bg-warning/10"
               onClick={() => {
                 attempts.current = 0;
                 setStatus("checking");
@@ -103,7 +102,7 @@ export function HealthGate({ children }: { children: ReactNode }) {
               }}
             >
               <RefreshCw className="mr-1.5 size-3" />
-              Retry Probe
+              Try again
             </Button>
           </div>
         </aside>

@@ -1,5 +1,6 @@
 import { QueryState } from "@/components/QueryState";
 import { isOpenAssignment } from "@/lib/assets";
+import { formatDateIst } from "@/lib/format";
 
 import { useMyAssets } from "./useAssets";
 
@@ -35,10 +36,10 @@ export function MyAssetsSection() {
                 </span>
                 <span className="text-right text-xs text-muted-foreground">
                   {isOpenAssignment(a)
-                    ? `Assigned ${a.assigned_on}`
+                    ? `Assigned ${formatDateIst(a.assigned_on)}`
                     : a.recovered_on
-                      ? `Recovered ${a.recovered_on}`
-                      : `Returned ${a.returned_on}`}
+                      ? `Recovered ${formatDateIst(a.recovered_on)}`
+                      : `Returned ${formatDateIst(a.returned_on)}`}
                 </span>
               </li>
             ))}

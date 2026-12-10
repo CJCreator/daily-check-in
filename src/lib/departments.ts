@@ -20,32 +20,27 @@ export const DEPARTMENT_METADATA: Record<
 > = {
   Engineering: {
     label: "Engineering",
-    badgeColor:
-      "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30",
+    badgeColor: "bg-info/10 text-info-text border-info/30",
     description: "Frontend, Backend Infrastructure, DevOps & QA platforms",
   },
   "Product & Design": {
     label: "Product & Design",
-    badgeColor:
-      "bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/30",
+    badgeColor: "bg-primary/10 text-foreground border-primary/30",
     description: "Product Strategy, User Experience, Interface Design",
   },
   "Human Resources": {
     label: "Human Resources",
-    badgeColor:
-      "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
+    badgeColor: "bg-success/10 text-success-text border-success/30",
     description: "People Operations, Talent Acquisition, Labor Compliance",
   },
   "Executive & Leadership": {
     label: "Executive & Leadership",
-    badgeColor:
-      "bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30",
+    badgeColor: "bg-warning/10 text-warning-text border-warning/30",
     description: "Executive Management, Strategy & Department Oversight",
   },
   "Operations & Administration": {
     label: "Operations & Administration",
-    badgeColor:
-      "bg-slate-500/10 text-slate-700 dark:text-slate-400 border-slate-500/30",
+    badgeColor: "bg-muted text-muted-foreground border-border",
     description: "Finance, Legal, Facility & Corporate IT",
   },
   General: {

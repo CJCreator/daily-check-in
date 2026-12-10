@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { formatDayShortIst } from "@/lib/format";
 import type { RequestWithEvents } from "@/lib/data";
 
 import {
@@ -68,10 +69,10 @@ export function CancellationSection({
                     {nameById.get(request.employee_id) ?? "Employee"}
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">
-                    {request.date}
+                    {formatDayShortIst(request.date)}
                   </span>
                   {codeChip(request.code_id)}
-                  <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                  <span className="inline-flex items-center rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
                     Cancellation requested
                   </span>
                   {request.cancellation_requested_by && (

@@ -33,16 +33,19 @@ export function IssueLetterPanel() {
 
   const reset = () => setPreviewText(null);
   const request = { employeeId, type, designation };
-  const ready = !!employeeId && designation.trim().length > 0;
+  const chosenEmployee = employees.data?.find((e) => e.id === employeeId);
+  const blockedReason = chosenEmployee
+    ? letterEligibilityError(type, chosenEmployee.offboarding_status)
+    : null;
+  const ready =
+    !!employeeId && designation.trim().length > 0 && blockedReason === null;
 
   return (
     <div className="space-y-4">
       <QueryState query={employees}>
         {(list) => {
           const chosen = list.find((e) => e.id === employeeId);
-          const blocked = chosen
-            ? letterEligibilityError(type, chosen.offboarding_status)
-            : null;
+          const blocked = chosen ? blockedReason : null;
           return (
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
@@ -75,7 +78,11 @@ export function IssueLetterPanel() {
                     reset();
                   }}
                 >
-                  <SelectTrigger id="letter-type">
+                  <SelectTrigger
+                    id="letter-type"
+                    aria-invalid={!!blocked}
+                    aria-describedby={blocked ? "letter-blocked" : undefined}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -101,7 +108,8 @@ export function IssueLetterPanel() {
               </div>
               {blocked && (
                 <p
-                  className="text-sm text-destructive sm:col-span-3"
+                  id="letter-blocked"
+                  className="text-sm text-destructive-text sm:col-span-3"
                   role="alert"
                 >
                   {blocked}

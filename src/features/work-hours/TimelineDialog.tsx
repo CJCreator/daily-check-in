@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { EmployeeDayRecord } from "@/lib/departments";
+import { formatDayShortIst, plural } from "@/lib/format";
 import { formatMinutes, istClock, shortTime } from "@/lib/worktime";
 
 interface TimelineDialogProps {
@@ -32,12 +33,13 @@ export function TimelineDialog({
           <DialogTitle className="flex items-center gap-2">
             <Clock className="size-4 text-primary" />
             <span>
-              {selectedTimelineEmp?.employee.name} — Activity &amp; Break Log
+              {selectedTimelineEmp?.employee.name} — activity and breaks
             </span>
           </DialogTitle>
           <DialogDescription>
             {selectedTimelineEmp?.department} ·{" "}
-            {selectedTimelineEmp?.team?.name ?? "Direct"} · {date}
+            {selectedTimelineEmp?.team?.name ?? "No team"} ·{" "}
+            {formatDayShortIst(date)}
           </DialogDescription>
         </DialogHeader>
 
@@ -46,34 +48,32 @@ export function TimelineDialog({
             {/* Daily Summary Cards */}
             <div className="grid grid-cols-4 gap-2 text-center">
               <div className="rounded border bg-muted/20 p-2">
-                <div className="text-[11px] text-muted-foreground uppercase font-medium">
-                  Gross Time
+                <div className="text-xs text-muted-foreground font-medium">
+                  Gross time
                 </div>
                 <div className="text-xs font-bold mt-0.5">
                   {formatMinutes(selectedTimelineEmp.grossMinutes)}
                 </div>
               </div>
               <div className="rounded border bg-muted/20 p-2">
-                <div className="text-[11px] text-muted-foreground uppercase font-medium">
-                  Net Worked
+                <div className="text-xs text-muted-foreground font-medium">
+                  Net worked
                 </div>
                 <div className="text-xs font-bold text-primary mt-0.5">
                   {formatMinutes(selectedTimelineEmp.workedMinutes)}
                 </div>
               </div>
-              <div className="rounded border bg-amber-500/10 border-amber-500/30 p-2">
-                <div className="text-[11px] text-amber-800 dark:text-amber-400 uppercase font-medium">
+              <div className="rounded border bg-warning/10 border-warning/30 p-2">
+                <div className="text-xs text-warning-text font-medium">
                   Breaks
                 </div>
-                <div className="text-xs font-bold text-amber-800 dark:text-amber-300 mt-0.5">
+                <div className="text-xs font-bold text-warning-text mt-0.5">
                   {formatMinutes(selectedTimelineEmp.breakMinutes)}
                 </div>
               </div>
-              <div className="rounded border bg-purple-500/10 border-purple-500/30 p-2">
-                <div className="text-[11px] text-purple-800 dark:text-purple-400 uppercase font-medium">
-                  Lunch
-                </div>
-                <div className="text-xs font-bold text-purple-700 dark:text-purple-300 mt-0.5">
+              <div className="rounded border bg-info/10 border-info/30 p-2">
+                <div className="text-xs text-info-text font-medium">Lunch</div>
+                <div className="text-xs font-bold text-info-text mt-0.5">
                   {formatMinutes(selectedTimelineEmp.lunchMinutes)}
                 </div>
               </div>
@@ -83,7 +83,7 @@ export function TimelineDialog({
             <div className="rounded border p-3 bg-muted/10 space-y-2">
               <div className="flex justify-between items-center">
                 <span className="text-muted-foreground font-medium">
-                  Scheduled Shift:
+                  Scheduled shift:
                 </span>
                 <span className="font-semibold tabular-nums">
                   {shortTime(selectedTimelineEmp.shiftStart)} –{" "}
@@ -92,7 +92,7 @@ export function TimelineDialog({
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-muted-foreground font-medium">
-                  Logged In At:
+                  Checked in at:
                 </span>
                 <span className="font-semibold tabular-nums">
                   {selectedTimelineEmp.session
@@ -102,13 +102,13 @@ export function TimelineDialog({
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-muted-foreground font-medium">
-                  Logged Out At:
+                  Checked out at:
                 </span>
                 <span className="font-semibold tabular-nums">
                   {selectedTimelineEmp.session?.check_out_at
                     ? istClock(selectedTimelineEmp.session.check_out_at)
                     : selectedTimelineEmp.session
-                      ? "Currently active"
+                      ? "Still checked in"
                       : "—"}
                 </span>
               </div>
@@ -117,9 +117,10 @@ export function TimelineDialog({
             {/* Detailed Breaks & Lunch Breakdown */}
             <div>
               <h4 className="font-semibold text-foreground mb-2 flex items-center justify-between">
-                <span>Breaks &amp; Lunch Timeline</span>
-                <span className="text-[11px] font-normal text-muted-foreground">
-                  {selectedTimelineEmp.allBreaks.length} recorded session(s)
+                <span>Breaks and lunch</span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {plural(selectedTimelineEmp.allBreaks.length, "break")}{" "}
+                  recorded
                 </span>
               </h4>
 
@@ -137,8 +138,8 @@ export function TimelineDialog({
                           <span
                             className={`p-1 rounded ${
                               isLunch
-                                ? "bg-purple-500/10 text-purple-700 dark:text-purple-400"
-                                : "bg-amber-500/10 text-amber-800 dark:text-amber-400"
+                                ? "bg-info/10 text-info-text"
+                                : "bg-warning/10 text-warning-text"
                             }`}
                           >
                             {isLunch ? (
@@ -150,15 +151,15 @@ export function TimelineDialog({
                           <div>
                             <div className="font-medium text-foreground flex items-center gap-1.5">
                               <span>
-                                {isLunch ? "Lunch Break" : "Rest Break"}
+                                {isLunch ? "Lunch break" : "Rest break"}
                               </span>
                               {isOngoing && (
-                                <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1 py-0.2 text-[11px] font-semibold motion-safe:animate-pulse">
-                                  IN PROGRESS
+                                <span className="rounded bg-warning/20 text-warning-text px-1 py-0.5 text-xs font-semibold motion-safe:animate-pulse">
+                                  In progress
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums">
+                            <div className="text-xs text-muted-foreground tabular-nums">
                               {istClock(b.started_at)} –{" "}
                               {b.ended_at ? istClock(b.ended_at) : "now"}
                               {b.note && (

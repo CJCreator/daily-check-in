@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 import { toastError } from "@/lib/friendly-error";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
@@ -197,9 +198,7 @@ function OnboardPage() {
   if (!isHr && !isManager) {
     return (
       <AppShell title="Onboard users">
-        <p className="text-sm text-muted-foreground">
-          You do not have access to onboarding.
-        </p>
+        <AccessDenied reason="Only HR and team managers can onboard new people." />
       </AppShell>
     );
   }
@@ -255,7 +254,7 @@ function OnboardPage() {
               id="on-role"
               value={role}
               onChange={(e) => setRole(e.target.value as OnboardRole)}
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
             >
               {availableRoles.map((r) => (
                 <option key={r} value={r}>
@@ -270,7 +269,7 @@ function OnboardPage() {
               id="on-team"
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
             >
               <option value="">No team assigned</option>
               {availableTeams.map((t) => (
@@ -306,7 +305,7 @@ function OnboardPage() {
                 id="on-location"
                 value={effectiveLocationId}
                 onChange={(e) => setLocationId(e.target.value)}
-                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
               >
                 {locations
                   .filter((l) => l.active)
@@ -344,7 +343,7 @@ function OnboardPage() {
                 id={field.id}
                 value={field.value}
                 onChange={(e) => field.set(e.target.value)}
-                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
               >
                 <option value="">Not set</option>
                 {employees.map((e) => (
@@ -357,12 +356,12 @@ function OnboardPage() {
           ))}
           {isHr && (
             <div className="sm:col-span-2 mt-2 rounded-md border border-border/80 bg-muted/20 p-3 space-y-3">
-              <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-                Compensation &amp; Statutory Setup (HR only)
+              <h3 className="text-xs font-semibold text-foreground">
+                Pay and statutory setup (HR only)
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="on-salary">Monthly Base Salary (₹)</Label>
+                  <Label htmlFor="on-salary">Monthly base salary (₹)</Label>
                   <Input
                     id="on-salary"
                     type="number"
@@ -372,36 +371,36 @@ function OnboardPage() {
                     value={baseSalary}
                     onChange={(e) => setBaseSalary(e.target.value)}
                   />
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Avoids missing-salary payroll blockers.
                   </p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="on-eff-date">Salary Effective Date</Label>
+                  <Label htmlFor="on-eff-date">Salary effective date</Label>
                   <Input
                     id="on-eff-date"
                     type="date"
                     value={salaryEffectiveDate}
                     onChange={(e) => setSalaryEffectiveDate(e.target.value)}
                   />
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     When this salary starts. Separate from the join date.
                   </p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="on-tax-regime">Tax Regime</Label>
+                  <Label htmlFor="on-tax-regime">Tax regime</Label>
                   <select
                     id="on-tax-regime"
                     value={taxRegime}
                     onChange={(e) =>
                       setTaxRegime(e.target.value as "new" | "old")
                     }
-                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
                   >
-                    <option value="new">New Regime (Section 115BAC)</option>
-                    <option value="old">Old Regime</option>
+                    <option value="new">New regime (Section 115BAC)</option>
+                    <option value="old">Old regime</option>
                   </select>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Initial tax election for TDS deduction.
                   </p>
                 </div>
@@ -479,7 +478,7 @@ function OnboardPage() {
                         disabled={resendMutation.isPending}
                         onClick={() => resendMutation.mutate(e.id)}
                       >
-                        Resend Invite
+                        Resend invite
                       </Button>
                     </td>
                   </tr>

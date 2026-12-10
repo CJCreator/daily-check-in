@@ -40,6 +40,7 @@ function DefaultLoadingFallback(props: {
 }) {
   return (
     <div
+      role="status"
       className={`flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground ${props.className ?? ""}`}
     >
       <span

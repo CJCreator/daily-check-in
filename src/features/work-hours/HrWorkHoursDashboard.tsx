@@ -20,7 +20,10 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
+import { ToggleGroup } from "@/components/ui/toggle-group";
+import { toastError } from "@/lib/friendly-error";
 import { setEmployeeShift } from "@/lib/shift.functions";
 import {
   buildDailyHoursDashboard,
@@ -52,6 +55,8 @@ import { TimelineDialog } from "./TimelineDialog";
 export function HrWorkHoursDashboard() {
   const queryClient = useQueryClient();
   const [date, setDate] = useState(getTodayInIst());
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState<string>("all");
   const [teamFilter, setTeamFilter] = useState<string>("all");
@@ -131,7 +136,7 @@ export function HrWorkHoursDashboard() {
       queryClient.invalidateQueries({ queryKey: ["employees"] });
       toast.success("Personal timings updated.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   function toggleCollapse(key: string) {
@@ -162,6 +167,36 @@ export function HrWorkHoursDashboard() {
     const today = getTodayInIst();
     if (iso <= today) {
       setDate(iso);
+      setDateError(null);
+    }
+  }
+
+  function changeDate(value: string) {
+    // Clearing the field would make the queries run for an empty date.
+    if (!value) {
+      setDateError("Choose a date to see hours.");
+      return;
+    }
+    if (value > getTodayInIst()) {
+      setDateError("Choose today or an earlier date.");
+      return;
+    }
+    setDateError(null);
+    setDate(value);
+  }
+
+  async function refreshLive() {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["work-sessions"] }),
+        queryClient.invalidateQueries({ queryKey: ["work-breaks"] }),
+      ]);
+      toast.success("Hours and breaks are up to date.");
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -220,10 +255,10 @@ export function HrWorkHoursDashboard() {
   const allFilteredCount = filteredFlatEmployees.length;
 
   const roleTitle = isHr
-    ? "Daily Hours & Breaks Dashboard"
+    ? "Daily hours and breaks"
     : isManager
-      ? "Management: Shift Hours & Breaks"
-      : "Team Shift Hours & Ergonomics";
+      ? "Your teams' hours and breaks"
+      : "Team hours and breaks";
 
   // Headcount, sessions and breaks drive every section below the date controls.
   // The breaks query stays idle (pending) when nobody has a session, so it only
@@ -242,22 +277,15 @@ export function HrWorkHoursDashboard() {
 
   return (
     <AppShell title={roleTitle} wide>
-      {/* Cockpit Operational Banner */}
+      {/* Time zone and standard shift */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
-          <Activity className="size-3.5 text-primary" />
-          <span className="font-semibold text-foreground">
-            {isHr
-              ? "Organization Shift Hours & Telemetry"
-              : isManager
-                ? "Departmental Shift Hours Cockpit"
-                : "Team Shift Hours & Ergonomics"}
-          </span>
-          <span>• Asia/Kolkata (IST)</span>
+          <Activity className="size-3.5 text-primary" aria-hidden="true" />
+          <span>All times are India time</span>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
-            Standard Shift: {shortTime(settings.start_time)} –{" "}
+            Standard shift: {shortTime(settings.start_time)} –{" "}
             {shortTime(settings.end_time)}
           </span>
         </div>
@@ -271,42 +299,52 @@ export function HrWorkHoursDashboard() {
             <div className="flex items-center rounded-md border bg-card p-1 shadow-xs">
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0"
+                size="icon-sm"
                 onClick={() => stepDate(-1)}
-                title="Previous Day"
+                aria-label="Previous day"
+                title="Previous day"
               >
                 <ArrowLeft className="size-3.5" />
               </Button>
               <Input
                 type="date"
                 aria-label="Dashboard date"
+                aria-invalid={dateError ? true : undefined}
+                aria-describedby={
+                  dateError ? "work-hours-date-error" : undefined
+                }
                 value={date}
                 max={getTodayInIst()}
-                onChange={(e) => setDate(e.target.value)}
-                className="h-7 w-36 border-0 bg-transparent text-xs font-semibold focus-visible:ring-0 focus-visible:ring-offset-0"
+                onChange={(e) => changeDate(e.target.value)}
+                className="h-8 w-36 border-0 bg-transparent text-xs font-semibold focus-visible:ring-0 focus-visible:ring-offset-0"
               />
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0"
+                size="icon-sm"
                 disabled={date >= getTodayInIst()}
                 onClick={() => stepDate(1)}
-                title="Next Day"
+                aria-label="Next day"
+                title="Next day"
               >
                 <ArrowRight className="size-3.5" />
               </Button>
             </div>
+            {dateError && (
+              <FieldError id="work-hours-date-error">{dateError}</FieldError>
+            )}
 
             {date !== getTodayInIst() && (
               <Button
                 variant="outline"
                 size="sm"
                 className="h-8 text-xs gap-1"
-                onClick={() => setDate(getTodayInIst())}
+                onClick={() => {
+                  setDate(getTodayInIst());
+                  setDateError(null);
+                }}
               >
                 <Calendar className="size-3.5 text-primary" />
-                Go to Today
+                Go to today
               </Button>
             )}
 
@@ -314,15 +352,12 @@ export function HrWorkHoursDashboard() {
               variant="ghost"
               size="sm"
               className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground"
-              onClick={() => {
-                queryClient.invalidateQueries({ queryKey: ["work-sessions"] });
-                queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
-                toast.success("Live attendance data refreshed");
-              }}
-              disabled={isFetchingSessions || isFetchingBreaks}
+              onClick={() => void refreshLive()}
+              disabled={refreshing || isFetchingSessions || isFetchingBreaks}
             >
               <RefreshCw
-                className={`size-3.5 ${isFetchingSessions || isFetchingBreaks ? "animate-spin" : ""}`}
+                aria-hidden="true"
+                className={`size-3.5 ${refreshing || isFetchingSessions || isFetchingBreaks ? "animate-spin" : ""}`}
               />
               Refresh
             </Button>
@@ -330,44 +365,40 @@ export function HrWorkHoursDashboard() {
 
           {/* View Mode & Grouping Toggles */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-md border bg-muted/40 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode("hierarchy")}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  viewMode === "hierarchy"
-                    ? "bg-card text-foreground shadow-xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Layers className="size-3" />
-                Dept &amp; Team
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("teams")}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  viewMode === "teams"
-                    ? "bg-card text-foreground shadow-xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Users className="size-3" />
-                By Team
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("flat")}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  viewMode === "flat"
-                    ? "bg-card text-foreground shadow-xs font-semibold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <List className="size-3" />
-                Flat List
-              </button>
-            </div>
+            <ToggleGroup
+              label="Group employees by"
+              value={viewMode}
+              onValueChange={setViewMode}
+              options={[
+                {
+                  value: "hierarchy",
+                  label: (
+                    <span className="flex items-center gap-1">
+                      <Layers className="size-3" aria-hidden="true" />
+                      Department and team
+                    </span>
+                  ),
+                },
+                {
+                  value: "teams",
+                  label: (
+                    <span className="flex items-center gap-1">
+                      <Users className="size-3" aria-hidden="true" />
+                      By team
+                    </span>
+                  ),
+                },
+                {
+                  value: "flat",
+                  label: (
+                    <span className="flex items-center gap-1">
+                      <List className="size-3" aria-hidden="true" />
+                      Flat list
+                    </span>
+                  ),
+                },
+              ]}
+            />
 
             {viewMode !== "flat" && (
               <div className="flex items-center gap-1">
@@ -376,7 +407,7 @@ export function HrWorkHoursDashboard() {
                   size="sm"
                   onClick={expandAll}
                   className="h-8 text-xs gap-1"
-                  title="Expand all groups"
+                  aria-label="Expand all groups"
                 >
                   <Maximize2 className="size-3" />
                   Expand
@@ -386,7 +417,7 @@ export function HrWorkHoursDashboard() {
                   size="sm"
                   onClick={collapseAll}
                   className="h-8 text-xs gap-1"
-                  title="Collapse all groups"
+                  aria-label="Collapse all groups"
                 >
                   <Minimize2 className="size-3" />
                   Collapse
@@ -403,7 +434,7 @@ export function HrWorkHoursDashboard() {
               >
                 <Link to="/policies" search={{ tab: "shifts" }}>
                   <Sliders className="size-3.5" />
-                  Shift Policy
+                  Shift policy
                 </Link>
               </Button>
             )}
@@ -432,20 +463,22 @@ export function HrWorkHoursDashboard() {
               />
             </div>
 
-            <DashboardGroups
-              viewMode={viewMode}
-              filteredDepartments={filteredDepartments}
-              filteredFlatEmployees={filteredFlatEmployees}
-              collapsedGroups={collapsedGroups}
-              toggleCollapse={toggleCollapse}
-              isHr={isHr}
-              setSelectedTimelineEmp={setSelectedTimelineEmp}
-              saveShift={(input) => saveEmployeeShift.mutate(input)}
-            />
-
-            {allFilteredCount === 0 && (
+            {allFilteredCount > 0 ? (
+              <DashboardGroups
+                viewMode={viewMode}
+                filteredDepartments={filteredDepartments}
+                filteredFlatEmployees={filteredFlatEmployees}
+                collapsedGroups={collapsedGroups}
+                toggleCollapse={toggleCollapse}
+                isHr={isHr}
+                setSelectedTimelineEmp={setSelectedTimelineEmp}
+                saveShift={(input) => saveEmployeeShift.mutate(input)}
+              />
+            ) : (
               <div className="rounded-md border border-dashed p-10 text-center text-xs text-muted-foreground">
-                No employees match your search or filter criteria.
+                {dashboard.totalEmployees === 0
+                  ? "No employees to show yet."
+                  : "No employees match your search or filters."}
               </div>
             )}
           </>

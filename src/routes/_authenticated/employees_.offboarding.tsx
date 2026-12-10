@@ -1,12 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { UserX } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { BackLink } from "@/components/BackLink";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,11 +27,12 @@ import { OffboardingPipeline } from "@/features/offboarding/OffboardingPipeline"
 import { SettlementDialog } from "@/features/offboarding/SettlementDialog";
 import { useOffboarding } from "@/features/offboarding/useOffboarding";
 import { meQuery } from "@/lib/data";
+import { formatDayShortIst } from "@/lib/format";
 import {
   finalizeAndSettleFnf,
   listOffboardingEmployees,
 } from "@/lib/fnf.functions";
-import { formatMoney } from "@/lib/payroll";
+import { formatMoney } from "@/features/offboarding/format";
 import { withdrawResignation } from "@/lib/rehire.functions";
 import { offboardingScreenAccess } from "@/lib/permissions";
 import { toUserMessage } from "@/lib/user-message";
@@ -38,21 +40,30 @@ import { toUserMessage } from "@/lib/user-message";
 export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
   head: () => ({
     meta: [
-      { title: "Employee Offboarding & F&F — CheckInDaily" },
+      { title: "Employee offboarding and final settlement — CheckInDaily" },
       {
         name: "description",
-        content:
-          "Manage employee departures, departmental clearances, and full & final settlement execution.",
+        content: "Manage employee departures, clearances and final settlement.",
       },
-      { property: "og:title", content: "Employee Offboarding & F&F" },
+      {
+        property: "og:title",
+        content: "Employee offboarding and final settlement",
+      },
       {
         property: "og:description",
-        content: "End-to-end offboarding and separation settlement pipeline.",
+        content: "Offboarding steps from notice to final settlement.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
+  // EMP-05: the People list links here with ?employeeId=<id> to start offboarding that person.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { employeeId?: string } => {
+    const id = search["employeeId"];
+    return typeof id === "string" && id.length > 0 ? { employeeId: id } : {};
+  },
   component: OffboardingPage,
 });
 
@@ -67,7 +78,20 @@ function OffboardingPage() {
 }
 
 function HrOffboardingPage() {
-  const o = useOffboarding();
+  const { employeeId } = Route.useSearch();
+  const navigate = useNavigate();
+  // Drop the param once it has been used, so a refresh doesn't reopen the dialog.
+  const clearEmployeeParam = useCallback(() => {
+    void navigate({
+      to: "/employees/offboarding",
+      search: {},
+      replace: true,
+    });
+  }, [navigate]);
+  const o = useOffboarding({
+    preselectEmployeeId: employeeId,
+    onPreselectHandled: clearEmployeeParam,
+  });
 
   if (!o.isHr) {
     // Rendered only for the instant before the redirect effect fires.
@@ -76,7 +100,7 @@ function HrOffboardingPage() {
 
   return (
     <AppShell
-      title="Employee Offboarding & F&F"
+      title="Employee offboarding and final settlement"
       actions={
         <div className="flex items-center gap-2">
           <BackLink to="/employees" label="Employees" />
@@ -86,7 +110,7 @@ function HrOffboardingPage() {
             className="gap-1.5"
           >
             <UserX className="size-4" />
-            Initiate Offboarding
+            Start offboarding
           </Button>
         </div>
       }
@@ -182,7 +206,8 @@ function WithdrawExitSection({ rows }: { rows: WithdrawRow[] }) {
                 {r.employee_code ? ` (${r.employee_code})` : ""}
               </p>
               <p className="text-xs text-muted-foreground">
-                Last working day {r.last_working_day ?? "not set"}
+                Last working day{" "}
+                {formatDayShortIst(r.last_working_day) || "not set"}
               </p>
             </div>
             <Button
@@ -292,7 +317,6 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
     queryKey: ["offboarding-employees"],
     queryFn: () => listFn(),
   });
-  const [pendingId, setPendingId] = useState<string | null>(null);
   const [toConfirm, setToConfirm] = useState<ConfirmRow | null>(null);
   const confirm = useMutation({
     mutationFn: (settlementId: string) =>
@@ -303,9 +327,6 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
         queryKey: ["offboarding-employees"],
       });
     },
-    onError: (e) =>
-      toast.error(toUserMessage(e, "Could not confirm this settlement.")),
-    onSettled: () => setPendingId(null),
   });
   const rows = ((listQuery.data ?? []) as unknown as ConfirmRow[]).filter((r) =>
     awaitsConfirmationBy(r, userId),
@@ -313,7 +334,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
 
   return (
     <AppShell
-      title="Employee Offboarding & F&F"
+      title="Employee offboarding and final settlement"
       actions={<BackLink to="/employees" label="Employees" />}
     >
       <p className="mb-4 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground">
@@ -342,7 +363,8 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
                       {r.employee_code ? ` (${r.employee_code})` : ""}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Last working day {r.last_working_day ?? "not set"}. Net
+                      Last working day{" "}
+                      {formatDayShortIst(r.last_working_day) || "not set"}. Net
                       settlement{" "}
                       {formatMoney(Number(r.settlement?.net_settlement ?? 0))}
                     </p>
@@ -352,9 +374,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
                     disabled={confirm.isPending}
                     onClick={() => setToConfirm(r)}
                   >
-                    {pendingId === r.settlement?.id
-                      ? "Confirming..."
-                      : "Confirm settlement"}
+                    Confirm settlement
                   </Button>
                 </li>
               ))}
@@ -363,44 +383,32 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
         }
       </QueryState>
 
-      <Dialog
+      <ConfirmDialog
         open={toConfirm !== null}
         onOpenChange={(open) => {
           if (!open) setToConfirm(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive-text">
-              Confirm full and final settlement
-            </DialogTitle>
-            <DialogDescription>
-              {toConfirm
-                ? `${toConfirm.name}: net settlement ${formatMoney(
-                    Number(toConfirm.settlement?.net_settlement ?? 0),
-                  )}. Confirming locks this settlement for good and archives the employee.`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setToConfirm(null)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={confirm.isPending}
-              onClick={() => {
-                const id = toConfirm?.settlement?.id;
-                if (!id) return;
-                setPendingId(id);
-                setToConfirm(null);
-                confirm.mutate(id);
-              }}
-            >
-              Confirm and lock
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title={
+          toConfirm
+            ? `Confirm and lock ${toConfirm.name}'s final settlement?`
+            : "Confirm final settlement?"
+        }
+        description={
+          toConfirm
+            ? `Net settlement ${formatMoney(
+                Number(toConfirm.settlement?.net_settlement ?? 0),
+              )}. Confirming archives the employee as a former employee.`
+            : ""
+        }
+        tone="destructive"
+        irreversible
+        confirmLabel="Confirm and lock"
+        onConfirm={async () => {
+          const id = toConfirm?.settlement?.id;
+          if (!id) return;
+          await confirm.mutateAsync(id);
+        }}
+      />
     </AppShell>
   );
 }

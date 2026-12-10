@@ -244,7 +244,7 @@ describe("evaluateReadiness", () => {
       );
       const c = find(s, "operations.jobs");
       expect(c.status).toBe("warn");
-      expect(c.examples[0]).toContain("Data retention");
+      expect(c.examples[0]).toContain("Old data clean-up");
     });
     it("fails for a localhost, http or missing base URL", () => {
       for (const url of [

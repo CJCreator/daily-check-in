@@ -3,6 +3,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,7 +36,7 @@ interface Props {
 }
 
 /**
- * Shows the Payment Batches (bank sheet downloads) for a payroll run, and lets HR
+ * Shows the payment batches (bank payout downloads) for a payroll run, and lets HR
  * cancel the active one with a reason so the run can be downloaded again.
  */
 export function PaymentBatchPanel({ runId }: Props) {
@@ -62,13 +64,8 @@ export function PaymentBatchPanel({ runId }: Props) {
         queryKey: paymentBatchesQueryKey(runId),
       });
     },
-    onError: (err: unknown) => {
-      toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not cancel the payment batch. Try again.",
-      );
-    },
+    onError: (err: unknown) =>
+      toastError(err, "Could not cancel the payment batch. Try again."),
   });
 
   if (isLoading) return null;
@@ -83,8 +80,8 @@ export function PaymentBatchPanel({ runId }: Props) {
   if (!data.available) {
     return (
       <p className="mb-4 rounded border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-        Bank sheet downloads are switched off until the database update for
-        payment batches (migration 0121) is applied.
+        Bank payout downloads are switched off for now. They need an update to
+        payment batches first. Contact support.
       </p>
     );
   }

@@ -16,6 +16,7 @@ import {
   listManagerTeams,
   setManagerTeam,
 } from "@/lib/access.functions";
+import { toastError } from "@/lib/friendly-error";
 import type { Role } from "@/lib/roles";
 
 import { buildMatrix, type MatrixRow } from "./matrix";
@@ -54,8 +55,7 @@ export const grantHistoryQuery = (page: number, employeeId: string | null) =>
     queryFn: () => listGrantHistory({ data: { page, employeeId } }),
   });
 
-const fail = (e: unknown) =>
-  toast.error(e instanceof Error ? e.message : "That did not work.");
+const fail = (e: unknown) => toastError(e, "That did not work.");
 
 type RoleChange = {
   employeeId: string;
@@ -81,7 +81,7 @@ export function useChangeRole(onDone?: () => void) {
       void qc.invalidateQueries({ queryKey: ["all-roles"] });
       onDone?.();
     },
-    onError: fail,
+    // No error toast here: the caller shows the error beside the action (inline or in the confirm box).
   });
 }
 

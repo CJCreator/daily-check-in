@@ -16,6 +16,7 @@ import {
   replaceEmployeeDocument,
   uploadEmployeeDocument,
 } from "@/lib/documents.functions";
+import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 
 export const documentTypesQuery = queryOptions({
@@ -54,9 +55,7 @@ export function useOpenDocument() {
       a.click();
       a.remove();
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Could not open the document.",
-      );
+      toastError(e, "Could not open the document.");
     }
   };
 }
@@ -84,8 +83,7 @@ export function useDocumentMutations() {
   const replace = useServerFn(replaceEmployeeDocument);
   const archive = useServerFn(archiveDocument);
 
-  const fail = (e: unknown) =>
-    toast.error(e instanceof Error ? e.message : "Something went wrong.");
+  const fail = (e: unknown) => toastError(e, "Something went wrong.");
 
   return {
     upload: useMutation({

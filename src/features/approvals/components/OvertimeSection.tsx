@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { OvertimeToApprove } from "@/lib/overtime-approval.server";
 import { toUserMessage } from "@/lib/user-message";
+import { formatDayShortIst } from "@/lib/format";
 
 /* ------------------------------------------------------------------ server functions */
 // The bodies live in src/lib/overtime-approval.server.ts, which checks request.approve over the
@@ -67,16 +68,6 @@ const decideOvertime = createServerFn({ method: "POST" })
 /* ------------------------------------------------------------------ helpers */
 
 const QUERY_KEY = ["approvals", "overtime"] as const;
-
-function formatIstDate(iso: string): string {
-  return new Date(`${iso}T00:00:00+05:30`).toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    weekday: "short",
-  });
-}
 
 function formatHours(hours: number): string {
   const h = hours.toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -152,7 +143,7 @@ export function OvertimeSection() {
                     {item.employee_name}
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">
-                    {formatIstDate(item.work_date)}
+                    {formatDayShortIst(item.work_date)}
                   </span>
                   <span className="text-sm font-medium tabular-nums">
                     {formatHours(item.hours)} overtime
@@ -207,7 +198,7 @@ export function OvertimeSection() {
             <DialogTitle>Reject overtime</DialogTitle>
             <DialogDescription>
               {rejecting
-                ? `${rejecting.employee_name}'s ${formatHours(rejecting.hours)} on ${formatIstDate(rejecting.work_date)} will not be paid. Your reason is kept with the decision.`
+                ? `${rejecting.employee_name}'s ${formatHours(rejecting.hours)} on ${formatDayShortIst(rejecting.work_date)} will not be paid. Your reason is kept with the decision.`
                 : ""}
             </DialogDescription>
           </DialogHeader>

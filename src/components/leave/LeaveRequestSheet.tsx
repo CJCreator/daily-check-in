@@ -16,6 +16,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FieldError } from "@/components/ui/field-error";
+import { ToggleGroup } from "@/components/ui/toggle-group";
+import { toastError } from "@/lib/friendly-error";
+import { toUserMessage } from "@/lib/user-message";
+import { formatDayShortIst } from "@/lib/format";
 import {
   codesQuery,
   holidaysQuery,
@@ -29,12 +34,13 @@ import {
   getLeavePresetDates,
   calculateProjectedBalance,
   validateLeaveApplication,
+  listLeaveSkippedDates,
   type LeavePreset,
 } from "@/lib/leave-application";
 import { weekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
 import { submitLeaveRequestRange } from "@/lib/approvals.functions";
-import type { AttendanceSlot } from "@/lib/attendance";
+import { contrastText, type AttendanceSlot } from "@/lib/attendance";
 
 type LeaveRequestSheetProps = {
   open: boolean;
@@ -166,6 +172,11 @@ export function LeaveRequestSheet({
     ],
   );
 
+  const datesError =
+    validation.errors.dates ||
+    validation.errors.rangeCap ||
+    validation.errors.workingDays;
+
   // Balance projection
   const effectiveRequestedDays =
     startDate === endDate && selectedSlot !== "full_day"
@@ -174,6 +185,22 @@ export function LeaveRequestSheet({
   const balancePreview = useMemo(
     () => calculateProjectedBalance(codeBalance, effectiveRequestedDays),
     [codeBalance, effectiveRequestedDays],
+  );
+
+  // Dates in the range that are not counted: holidays and week-offs.
+  const skippedDates = useMemo(
+    () =>
+      validation.errors.dates || validation.errors.rangeCap
+        ? []
+        : listLeaveSkippedDates(startDate, endDate, holidayList, isWeekOffDay),
+    [
+      startDate,
+      endDate,
+      holidayList,
+      isWeekOffDay,
+      validation.errors.dates,
+      validation.errors.rangeCap,
+    ],
   );
 
   const handlePresetClick = (preset: LeavePreset) => {
@@ -225,9 +252,11 @@ export function LeaveRequestSheet({
       onOpenChange(false);
       onSuccess?.();
     } catch (err) {
-      const message = (err as Error).message;
-      toast.error(message || "Failed to submit leave request");
-      announce(message || "Failed to submit leave request", "assertive");
+      toastError(err, "Could not submit your leave request.");
+      announce(
+        toUserMessage(err, "Could not submit your leave request."),
+        "assertive",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -242,72 +271,38 @@ export function LeaveRequestSheet({
         <div className="space-y-5">
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2">
-              <CalendarIcon className="size-4 text-primary" /> Apply for Leave
+              <CalendarIcon className="size-4 text-primary" /> Apply for leave
             </SheetTitle>
             <SheetDescription>
-              Select dates, leave category, and preview your live balance before
-              submission.
+              Pick your dates and leave type, and check your balance before you
+              submit.
             </SheetDescription>
           </SheetHeader>
 
-          {/* Preset Chips (1-tap selection) */}
+          {/* Preset chips (1-tap selection) */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               Quick dates
             </Label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <button
-                type="button"
-                onClick={() => handlePresetClick("today")}
-                className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                  activePreset === "today"
-                    ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                    : "border-border/80 bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePresetClick("tomorrow")}
-                className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                  activePreset === "tomorrow"
-                    ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                    : "border-border/80 bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                Tomorrow
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePresetClick("friday")}
-                className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                  activePreset === "friday"
-                    ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                    : "border-border/80 bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                This Friday
-              </button>
-              <button
-                type="button"
-                onClick={() => handlePresetClick("monday")}
-                className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                  activePreset === "monday"
-                    ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                    : "border-border/80 bg-background hover:bg-muted text-foreground"
-                }`}
-              >
-                Next Mon
-              </button>
-            </div>
+            <ToggleGroup<LeavePreset>
+              label="Quick dates"
+              value={activePreset ?? ("" as LeavePreset)}
+              onValueChange={handlePresetClick}
+              className="grid w-full grid-cols-2 sm:grid-cols-4"
+              options={[
+                { value: "today", label: "Today" },
+                { value: "tomorrow", label: "Tomorrow" },
+                { value: "friday", label: "This Friday" },
+                { value: "monday", label: "Next Monday" },
+              ]}
+            />
           </div>
 
           {/* Date Range Inputs */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="leave-start" className="text-xs">
-                Start Date
+                Start date
               </Label>
               <Input
                 id="leave-start"
@@ -316,12 +311,14 @@ export function LeaveRequestSheet({
                 max={maxDate}
                 value={startDate}
                 onChange={(e) => handleDateChange("start", e.target.value)}
+                aria-invalid={datesError ? true : undefined}
+                aria-describedby={datesError ? "leave-dates-error" : undefined}
                 className="h-8 text-xs"
               />
             </div>
             <div className="space-y-1">
               <Label htmlFor="leave-end" className="text-xs">
-                End Date
+                End date
               </Label>
               <Input
                 id="leave-end"
@@ -330,123 +327,95 @@ export function LeaveRequestSheet({
                 max={maxDate}
                 value={endDate}
                 onChange={(e) => handleDateChange("end", e.target.value)}
+                aria-invalid={datesError ? true : undefined}
+                aria-describedby={datesError ? "leave-dates-error" : undefined}
                 className="h-8 text-xs"
               />
             </div>
           </div>
 
-          {/* Inline Range Errors */}
-          {validation.errors.dates && (
-            <p className="text-xs text-destructive font-medium">
-              {validation.errors.dates}
-            </p>
-          )}
-          {validation.errors.rangeCap && (
-            <p className="text-xs text-destructive font-medium">
-              {validation.errors.rangeCap}
-            </p>
-          )}
-          {validation.errors.workingDays && (
-            <p className="text-xs text-destructive font-medium">
-              {validation.errors.workingDays}
+          {/* Inline range errors */}
+          <FieldError id="leave-dates-error">{datesError}</FieldError>
+
+          {skippedDates.length > 0 && !validation.errors.workingDays && (
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="leave-skipped-dates"
+            >
+              Not counted as leave:{" "}
+              {skippedDates
+                .map(
+                  (d) =>
+                    `${formatDayShortIst(d.date)} (${
+                      d.reason === "holiday" ? "holiday" : "week-off"
+                    })`,
+                )
+                .join(", ")}
+              .
             </p>
           )}
 
-          {/* Slot Selector for Single-Day Requests */}
+          {/* Slot selector for single-day requests */}
           {startDate === endDate && (
             <div className="space-y-1.5" data-testid="leave-slot-selector">
               <Label className="text-xs font-semibold text-foreground">
-                Day Slot
+                Part of the day
               </Label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  data-testid="leave-slot-full-day"
-                  onClick={() => setSelectedSlot("full_day")}
-                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                    selectedSlot === "full_day"
-                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                      : "border-border/80 bg-background hover:bg-muted text-foreground"
-                  }`}
-                >
-                  Full Day
-                </button>
-                <button
-                  type="button"
-                  data-testid="leave-slot-first-half"
-                  onClick={() => setSelectedSlot("first_half")}
-                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                    selectedSlot === "first_half"
-                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                      : "border-border/80 bg-background hover:bg-muted text-foreground"
-                  }`}
-                >
-                  1st Half
-                </button>
-                <button
-                  type="button"
-                  data-testid="leave-slot-second-half"
-                  onClick={() => setSelectedSlot("second_half")}
-                  className={`rounded-md border p-2 text-center text-xs transition-colors cursor-pointer ${
-                    selectedSlot === "second_half"
-                      ? "border-primary bg-primary/10 font-bold text-primary ring-1 ring-primary"
-                      : "border-border/80 bg-background hover:bg-muted text-foreground"
-                  }`}
-                >
-                  2nd Half
-                </button>
-              </div>
+              <ToggleGroup<AttendanceSlot>
+                label="Part of the day"
+                value={selectedSlot}
+                onValueChange={setSelectedSlot}
+                className="grid w-full grid-cols-3"
+                options={[
+                  { value: "full_day", label: "Full day" },
+                  { value: "first_half", label: "First half" },
+                  { value: "second_half", label: "Second half" },
+                ]}
+              />
             </div>
           )}
 
-          {/* Leave Type Selector */}
+          {/* Leave type selector */}
           <div className="space-y-2">
             <Label className="text-xs font-semibold text-foreground">
-              Leave Category
+              Leave type
             </Label>
-            <div className="grid grid-cols-2 gap-2">
-              {leaveCodes.map((code) => {
-                const isSelected = selectedCodeId === code.id;
-                return (
-                  <button
-                    key={code.id}
-                    type="button"
-                    onClick={() => setSelectedCodeId(code.id)}
-                    className={`flex items-center justify-between rounded-md border p-2.5 text-left text-xs transition-all cursor-pointer ${
-                      isSelected
-                        ? "border-primary bg-primary/10 font-bold text-foreground ring-1 ring-primary"
-                        : "border-border/80 bg-background hover:bg-muted text-foreground"
-                    }`}
-                  >
-                    <div>
-                      <div className="font-semibold">{code.label}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {code.short_code}
-                      </div>
-                    </div>
+            <ToggleGroup<string>
+              label="Leave type"
+              value={selectedCodeId}
+              onValueChange={setSelectedCodeId}
+              className="grid w-full grid-cols-2"
+              options={leaveCodes.map((code) => ({
+                value: code.id,
+                label: (
+                  <span className="flex w-full items-center justify-between gap-2 text-left text-xs">
+                    <span className="font-semibold">{code.label}</span>
                     <span
-                      className="rounded px-1.5 py-0.5 text-[11px] font-bold"
-                      style={{ backgroundColor: code.color, color: "#fff" }}
+                      className="rounded px-1.5 py-0.5 text-xs font-bold"
+                      style={{
+                        backgroundColor: code.color,
+                        color: contrastText(code.color),
+                      }}
                     >
                       {code.short_code}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
+                  </span>
+                ),
+              }))}
+            />
           </div>
 
-          {/* Live Balance Preview Card */}
+          {/* Balance preview Card */}
           <div className="rounded-md border border-border/80 bg-muted/30 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between font-semibold text-foreground">
-              <span>Live Balance Preview</span>
+              <span>Balance preview</span>
               <span className="font-mono text-primary font-bold">
                 {selectedCode?.label ?? "Leave"}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center pt-1 border-t border-border/60">
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">
+                <div className="text-xs text-muted-foreground uppercase">
                   Current
                 </div>
                 <div className="font-bold text-xs font-mono">
@@ -454,7 +423,7 @@ export function LeaveRequestSheet({
                 </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">
+                <div className="text-xs text-muted-foreground uppercase">
                   Requested
                 </div>
                 <div className="font-bold text-xs font-mono text-primary">
@@ -462,14 +431,14 @@ export function LeaveRequestSheet({
                 </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">
-                <div className="text-[11px] text-muted-foreground uppercase">
+                <div className="text-xs text-muted-foreground uppercase">
                   Projected
                 </div>
                 <div
                   className={`font-bold text-xs font-mono ${
                     balancePreview.exceedsBalance
-                      ? "text-destructive font-black"
-                      : "text-emerald-700 dark:text-emerald-400"
+                      ? "text-destructive-text font-black"
+                      : "text-success-text"
                   }`}
                 >
                   {balancePreview.projectedBalance}d
@@ -478,10 +447,15 @@ export function LeaveRequestSheet({
             </div>
 
             {balancePreview.exceedsBalance && (
-              <div className="flex items-center gap-1.5 text-xs text-destructive font-medium pt-1">
-                <AlertTriangle className="size-3.5 shrink-0" />
+              <div
+                role="alert"
+                className="flex items-start gap-1.5 text-xs text-destructive-text font-medium pt-1"
+              >
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
                 <span>
-                  Requested days exceed your current available balance.
+                  You are asking for more days than your balance. If this leave
+                  type checks balances, the request will be refused. Your
+                  approver may approve the extra days only as Loss of Pay (LOP).
                 </span>
               </div>
             )}
@@ -490,13 +464,13 @@ export function LeaveRequestSheet({
           {/* Note Input (Required for past dates) */}
           <div className="space-y-1.5">
             <Label htmlFor="leave-note" className="text-xs">
-              Reason / Explanatory Note{" "}
+              Reason{" "}
               {startDate && startDate < today ? (
-                <span className="text-destructive font-semibold">
-                  (Required for past dates)
+                <span className="text-destructive-text font-semibold">
+                  (required for past dates)
                 </span>
               ) : (
-                <span className="text-muted-foreground">(Optional)</span>
+                <span className="text-muted-foreground">(optional)</span>
               )}
             </Label>
             <Input
@@ -504,18 +478,20 @@ export function LeaveRequestSheet({
               maxLength={200}
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              aria-invalid={validation.errors.note ? true : undefined}
+              aria-describedby={
+                validation.errors.note ? "leave-note-error" : undefined
+              }
               placeholder={
                 startDate && startDate < today
-                  ? "Reason required for past-dated absence"
+                  ? "Reason for taking leave in the past"
                   : "Doctor visit, vacation, personal..."
               }
               className="h-8 text-xs"
             />
-            {validation.errors.note && (
-              <p className="text-xs text-destructive font-medium">
-                {validation.errors.note}
-              </p>
-            )}
+            <FieldError id="leave-note-error">
+              {validation.errors.note}
+            </FieldError>
           </div>
         </div>
 
@@ -531,10 +507,11 @@ export function LeaveRequestSheet({
           <Button
             size="sm"
             onClick={handleSubmit}
+            loading={submitting}
             disabled={!validation.valid || submitting}
             className="gap-1.5"
           >
-            Submit Leave Request
+            Submit leave request
           </Button>
         </SheetFooter>
       </SheetContent>

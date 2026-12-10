@@ -2,6 +2,7 @@ import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
 import { useOnboardingMutations } from "@/features/onboarding/hooks/useOnboarding";
+import { formatDateIst } from "@/lib/format";
 import { isTaskOverdue, OWNER_LABELS } from "@/lib/onboarding-checklist";
 import type { OnboardingTaskRow } from "@/lib/onboarding-checklist.functions";
 
@@ -12,13 +13,12 @@ export function TaskStatusChip({
   task: Pick<OnboardingTaskRow, "status" | "due_on">;
   today: string;
 }) {
-  if (task.status === "done")
-    return <StatusChip variant="success" label="Done" />;
+  if (task.status === "done") return <StatusChip tone="success" label="Done" />;
   if (task.status === "waived")
-    return <StatusChip variant="neutral" label="Waived" />;
+    return <StatusChip tone="neutral" label="Waived" />;
   if (isTaskOverdue(task, today))
-    return <StatusChip variant="danger" label="Overdue" />;
-  return <StatusChip variant="warning" label="Pending" />;
+    return <StatusChip tone="destructive" label="Overdue" />;
+  return <StatusChip tone="warning" label="Pending" />;
 }
 
 /** Tasks across people. HR can also waive and reopen; others can only finish tasks they are allowed to. */
@@ -63,7 +63,9 @@ export function TaskTable({
                 )}
               </td>
               <td className="px-4 py-3">{OWNER_LABELS[task.owner]}</td>
-              <td className="px-4 py-3 tabular-nums">{task.due_on}</td>
+              <td className="px-4 py-3 tabular-nums">
+                {formatDateIst(task.due_on)}
+              </td>
               <td className="px-4 py-3">
                 <TaskStatusChip task={task} today={today} />
               </td>

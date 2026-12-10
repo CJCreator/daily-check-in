@@ -12,6 +12,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
+  PURGE_CONFIRMATION_WORD,
   isDryRunFresh,
   totalCount,
   type RetentionPolicy,
@@ -92,14 +93,28 @@ export function RetentionScreen() {
                 dry run on this screen and then confirms the purge.
               </p>
               <p>
-                Statutory minimums are set in the database and cannot be lowered
-                here. They are our working assumptions, to be confirmed with the
-                company accountant: payroll runs, payslips, final settlements
-                and tax declarations (including Form 16 data) are kept for 8
-                years; attendance, work sessions and leave records for 3 years.
-                Employee records are only touched once the person is archived.
-                Anything tied to a payroll run that is not yet published is
-                kept. The audit log is never archived or purged.
+                Minimum retention periods are built in and can't be lowered
+                here. They are working figures to confirm with your company
+                accountant:
+              </p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>
+                  Payroll runs, payslips, final settlements and tax declarations
+                  (including Form 16 data): 8 years.
+                </li>
+                <li>Attendance, work sessions and leave records: 3 years.</li>
+                <li>
+                  Employee records are only touched once the person is archived.
+                </li>
+                <li>
+                  Anything tied to a payroll run that is not yet published is
+                  kept.
+                </li>
+                <li>The audit log is never archived or purged.</li>
+              </ul>
+              <p>
+                "Archive" moves records out of everyday screens and keeps a
+                copy. "Purge" deletes them for good.
               </p>
               <p>
                 Former employees' personal data (PAN, bank details, addresses,
@@ -132,7 +147,12 @@ export function RetentionScreen() {
                       key={`${policy.record_type}-${policy.updated_at}`}
                       policy={policy}
                       saving={savePolicy.isPending}
-                      onSave={(input) => savePolicy.mutate(input)}
+                      pendingCount={
+                        latestDry
+                          ? (latestDry.counts[policy.record_type] ?? 0)
+                          : undefined
+                      }
+                      onSave={(input) => savePolicy.mutateAsync(input)}
                     />
                   ))}
                 </TableBody>
@@ -143,6 +163,21 @@ export function RetentionScreen() {
               <h2 id="retention-run" className="text-sm font-medium">
                 Dry run and purge
               </h2>
+              <ol
+                id="retention-steps"
+                className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground"
+              >
+                <li>
+                  Run a dry run. It counts records past their period and removes
+                  nothing.
+                </li>
+                <li>Check the counts below.</li>
+                <li>
+                  Run purge and type {PURGE_CONFIRMATION_WORD} to confirm.
+                  Records set to archive are copied first, then removed; records
+                  set to purge are deleted for good.
+                </li>
+              </ol>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
@@ -156,6 +191,7 @@ export function RetentionScreen() {
                   size="sm"
                   variant="destructive"
                   disabled={!fresh || runPurge.isPending}
+                  aria-describedby="retention-steps"
                   onClick={() => setPurgeOpen(true)}
                 >
                   Run purge

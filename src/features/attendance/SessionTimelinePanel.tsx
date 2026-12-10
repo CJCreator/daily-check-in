@@ -1,5 +1,6 @@
 import { Clock } from "lucide-react";
 
+import { formatDayShortIst } from "@/lib/format";
 import { QueryState, type QueryLike } from "@/components/QueryState";
 import {
   deriveWorkSession,
@@ -25,11 +26,11 @@ export function SessionTimelinePanel({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Clock className="size-3.5 text-primary" />
-          <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-            Work Session Timeline ({timelineDate})
+          <span className="text-xs font-semibold text-foreground">
+            Work sessions for {formatDayShortIst(timelineDate)}
           </span>
         </div>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {timelineDate === today
             ? "Today's shift sessions"
             : "Selected day log"}
@@ -39,7 +40,7 @@ export function SessionTimelinePanel({
       <QueryState
         query={sessionsQuery}
         empty={{
-          heading: `No work clock sessions recorded for ${timelineDate}.`,
+          heading: `No work sessions recorded for ${formatDayShortIst(timelineDate)}.`,
         }}
         className="py-2"
       >
@@ -59,21 +60,21 @@ export function SessionTimelinePanel({
                     <div className="font-semibold text-foreground flex items-center gap-2">
                       <span>Session{idx > 0 ? ` ${idx + 1}` : ""}</span>
                       {s.check_out_at ? (
-                        <span className="text-[11px] font-normal text-emerald-800 dark:text-emerald-400">
-                          (Concluded)
+                        <span className="text-xs font-normal text-success-text">
+                          (Ended)
                         </span>
                       ) : (
-                        <span className="text-[11px] font-semibold text-primary">
+                        <span className="text-xs font-semibold text-primary">
                           (Active)
                         </span>
                       )}
                       {s.auto_checked_out && (
-                        <span className="text-[11px] text-amber-800 dark:text-amber-400">
-                          • Auto checked out
+                        <span className="text-xs text-warning-text">
+                          • Checked out automatically
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                       In:{" "}
                       <span className="font-mono text-foreground">
                         {istClock(s.check_in_at)}

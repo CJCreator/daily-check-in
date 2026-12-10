@@ -61,7 +61,7 @@ describe("Batch 2: Policies and Leave Rules Engine", () => {
       ];
       const res = validateChain(tlOnlyStages);
       expect(res.ok).toBe(false);
-      expect(res.message).toContain("cannot end in a Team Lead stage");
+      expect(res.message).toContain("can't end with a Team Lead");
     });
 
     it("accepts chains ending with manager or hr_admin", () => {

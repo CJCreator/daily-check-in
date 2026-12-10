@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
@@ -12,6 +13,7 @@ import {
   validateSalaryBatch,
 } from "@/lib/bulk-salaries.functions";
 import { isHrAdmin, meQuery } from "@/lib/data";
+import { formatInr, plural } from "@/lib/format";
 
 export const Route = createFileRoute(
   "/_authenticated/employees_/bulk-salaries",
@@ -59,9 +61,11 @@ function BulkSalariesPage() {
   if (!isHr) {
     return (
       <AppShell title="Bulk salary update">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can upload or change base salaries.
-        </p>
+        <AccessDenied
+          reason="Only HR admins can upload or change base salaries."
+          homeTo="/employees"
+          homeLabel="Back to People"
+        />
       </AppShell>
     );
   }
@@ -70,12 +74,12 @@ function BulkSalariesPage() {
     <AppShell
       wide
       title="Bulk salary update"
-      actions={<BackLink to="/employees" label="Employees" />}
+      actions={<BackLink to="/employees" label="People" />}
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
         Download the template, fill in each person's Employee ID or email and
         their new base salary, then upload it. Nothing changes until you review
-        the rows and choose to apply them — rows with problems can be fixed here
+        the rows and choose to apply them. Rows with problems can be fixed here
         and re-checked. New amounts only affect payroll runs created afterwards.
       </p>
 
@@ -84,10 +88,66 @@ function BulkSalariesPage() {
         notes={SALARY_TEMPLATE_NOTES}
         onValidate={(args) => validate({ data: args })}
         onCommit={(args) => commit({ data: args })}
-        commitLabel={(n) => `Update ${n} ${n === 1 ? "salary" : "salaries"}`}
-        committedLabel={(n) =>
-          `${n} ${n === 1 ? "salary" : "salaries"} updated`
-        }
+        commitLabel={(n) => `Update ${plural(n, "salary", "salaries")}`}
+        committedLabel={(n) => `${plural(n, "salary", "salaries")} updated`}
+        changeLabel="Current → new (monthly)"
+        renderChange={(row) => {
+          const next = Number(
+            (row.data["base_salary"] ?? "").replace(/[, ]/g, ""),
+          );
+          if (row.status !== "valid" || !Number.isFinite(next))
+            return <span className="text-muted-foreground">—</span>;
+          return (
+            <>
+              <span className="text-muted-foreground">
+                {formatInr(row.currentSalary, {
+                  decimals: "auto",
+                  fallback: "Not set",
+                })}
+              </span>
+              {" → "}
+              <span className="font-medium">
+                {formatInr(next, { decimals: "auto" })}
+              </span>
+            </>
+          );
+        }}
+        confirmCommit={(ready) => {
+          const changes = ready.map((row) => {
+            const next = Number(
+              (row.data["base_salary"] ?? "").replace(/[, ]/g, ""),
+            );
+            return { next, current: row.currentSalary ?? 0 };
+          });
+          const total = changes.reduce(
+            (sum, c) => sum + (c.next - c.current),
+            0,
+          );
+          const noCurrent = ready.filter((r) => r.currentSalary == null).length;
+          return {
+            title: `Update ${plural(ready.length, "salary", "salaries")}?`,
+            confirmLabel: `Update ${plural(ready.length, "salary", "salaries")}`,
+            description:
+              "This replaces each person's base salary. It does not change payroll runs that already exist. The old and new amounts are saved in the audit log.",
+            body: (
+              <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm">
+                <p>
+                  Total monthly change:{" "}
+                  <strong className="tabular-nums">
+                    {total > 0 ? "+" : total < 0 ? "−" : ""}
+                    {formatInr(Math.abs(total), { decimals: "auto" })}
+                  </strong>
+                </p>
+                {noCurrent > 0 && (
+                  <p className="text-muted-foreground">
+                    {plural(noCurrent, "person")} had no salary set, so their
+                    full new amount counts as the change.
+                  </p>
+                )}
+              </div>
+            ),
+          };
+        }}
         onCommitted={(updated) => {
           if (!updated.length) return;
           queryClient.invalidateQueries({ queryKey: ["employees"] });

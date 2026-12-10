@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { formatDayShortIst } from "@/lib/format";
 import { Textarea } from "@/components/ui/textarea";
 
 import {
@@ -62,8 +63,8 @@ export function RejectDialog({
         <DialogHeader>
           <DialogTitle className="text-destructive-text">
             {rejectDialogTarget?.isCancellation
-              ? "Reject Cancellation Request"
-              : "Reject Leave Request"}
+              ? "Reject cancellation request"
+              : "Reject leave request"}
           </DialogTitle>
           <DialogDescription id="reject-dialog-description">
             Select a reason for rejecting the request for{" "}
@@ -72,7 +73,9 @@ export function RejectDialog({
             </span>{" "}
             on{" "}
             <span className="font-semibold text-foreground">
-              {rejectDialogTarget?.date}
+              {rejectDialogTarget?.date
+                ? formatDayShortIst(rejectDialogTarget.date)
+                : ""}
             </span>
             . A preset reason is required.
           </DialogDescription>
@@ -81,7 +84,7 @@ export function RejectDialog({
         <div className="space-y-3 py-2 text-xs">
           <div className="space-y-1.5">
             <Label className="text-xs font-medium">
-              Preset Reason (required)
+              Preset reason (required)
             </Label>
             <div className="space-y-1 rounded border p-2 bg-muted/20">
               {REJECTION_PRESET_REASONS.map((reason) => (
@@ -106,8 +109,8 @@ export function RejectDialog({
           <div className="space-y-1">
             <Label htmlFor="single-reject-reason" className="text-xs">
               {isReasonMandatory
-                ? "Specific Reason (required)"
-                : "Additional Note (optional)"}
+                ? "Specific reason (required)"
+                : "Additional note (optional)"}
             </Label>
             <Textarea
               id="single-reject-reason"
@@ -126,7 +129,7 @@ export function RejectDialog({
             />
             <p
               id="single-reject-reason-helper"
-              className="text-[11px] text-muted-foreground"
+              className="text-xs text-muted-foreground"
             >
               {isReasonMandatory
                 ? "A specific reason is required to explain this rejection to the employee."
@@ -191,7 +194,7 @@ export function RejectDialog({
               setSingleRejectReason("");
             }}
           >
-            Confirm Rejection
+            Confirm rejection
           </Button>
         </DialogFooter>
       </DialogContent>

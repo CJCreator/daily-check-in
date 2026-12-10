@@ -1,11 +1,11 @@
-import { StatusChip, type StatusIntent } from "@/components/StatusChip";
+import { StatusChip, type StatusTone } from "@/components/StatusChip";
 import { expiryChipLabel, expiryStatus } from "@/lib/documents";
 
-const INTENT: Record<string, StatusIntent> = {
+const TONE: Record<string, StatusTone> = {
   none: "neutral",
   valid: "success",
   expiring: "warning",
-  expired: "danger",
+  expired: "destructive",
 };
 
 export function ExpiryChip({
@@ -17,9 +17,6 @@ export function ExpiryChip({
 }) {
   const { state, daysLeft } = expiryStatus(expiresOn, today);
   return (
-    <StatusChip
-      variant={INTENT[state]}
-      label={expiryChipLabel(state, daysLeft)}
-    />
+    <StatusChip tone={TONE[state]} label={expiryChipLabel(state, daysLeft)} />
   );
 }

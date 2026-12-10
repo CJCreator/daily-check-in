@@ -23,27 +23,10 @@ import {
   getEmployeeSalaryHistory,
   getSalaryAsOf,
 } from "@/lib/employee.functions";
+import { formatDateIst, formatInr } from "@/lib/format";
 import { getTodayInIst } from "@/lib/timezone";
 
 export type SalaryDraft = { id: string; name: string; amount: string };
-
-const inr = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-/** "1 Sep 2026" for a YYYY-MM-DD calendar date. */
-function formatDay(iso: string | null | undefined): string {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return "";
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
-}
 
 type HistoryRow = {
   id: string;
@@ -151,7 +134,7 @@ export function SalaryRevisionDialog({
               />
               <p className="text-xs text-muted-foreground">
                 {asOf.data
-                  ? `Salary on ${formatDay(effectiveFrom)} before this change: ${inr.format(asOf.data.baseSalary)}. `
+                  ? `Salary on ${formatDateIst(effectiveFrom)} before this change: ${formatInr(asOf.data.baseSalary, { decimals: "auto" })}. `
                   : ""}
                 {validDate && effectiveFrom > today
                   ? "This is a future date. Don't calculate a payroll run for an earlier month after saving it: a month with no mid-month change is paid at the latest salary."
@@ -178,7 +161,7 @@ export function SalaryRevisionDialog({
               {history.isLoading ? (
                 <p className="text-xs text-muted-foreground">Loading…</p>
               ) : history.isError ? (
-                <p className="text-xs text-destructive">
+                <p className="text-xs text-destructive-text">
                   Could not load past revisions.
                 </p>
               ) : (history.data ?? []).length === 0 ? (
@@ -194,13 +177,15 @@ export function SalaryRevisionDialog({
                       className="flex flex-wrap justify-between gap-x-3 border-b py-1 last:border-0"
                     >
                       <span className="tabular-nums">
-                        {formatDay(row.effective_from)}
+                        {formatDateIst(row.effective_from)}
                         {row.effective_to
-                          ? ` to ${formatDay(row.effective_to)}`
+                          ? ` to ${formatDateIst(row.effective_to)}`
                           : " onwards"}
                       </span>
                       <span className="font-medium tabular-nums">
-                        {inr.format(Number(row.base_salary))}
+                        {formatInr(Number(row.base_salary), {
+                          decimals: "auto",
+                        })}
                       </span>
                       <span className="w-full text-muted-foreground">
                         {row.reason}

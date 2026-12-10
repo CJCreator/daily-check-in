@@ -1,4 +1,4 @@
-import { formatDateIst } from "@/lib/format";
+import { formatDateIst, plural } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QueryState } from "@/components/QueryState";
 import { useServerFn } from "@tanstack/react-start";
@@ -6,6 +6,7 @@ import { Edit2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { useDraftChanged, useReportDirty } from "@/components/policies/dirty";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,14 +16,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { toastError } from "@/lib/friendly-error";
 import { employeesQuery, leaveBalancesQuery } from "@/lib/data";
 import { updateLeaveBalance } from "@/lib/leave-balance.functions";
 import { getCurrentYearInIst } from "@/lib/timezone";
 
 /** Leave balance adjustments (moved from System Health, behavior unchanged: a reason is required). */
-export function LeaveBalancesPanel() {
+export function LeaveBalancesPanel({
+  onDirtyChange,
+}: {
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const [selectedYear, setSelectedYear] = useState<number>(
     getCurrentYearInIst(),
@@ -47,6 +54,8 @@ export function LeaveBalancesPanel() {
     reason: string;
   } | null>(null);
 
+  useReportDirty(useDraftChanged(editBalance), onDirtyChange);
+
   const updateBalanceServer = useServerFn(updateLeaveBalance);
   const saveBalance = useMutation({
     mutationFn: async (data: {
@@ -61,10 +70,18 @@ export function LeaveBalancesPanel() {
       setEditBalance(null);
       toast.success("Leave balance updated successfully.");
     },
-    onError: (err: Error) => {
-      toast.error(`Failed to update balance: ${err.message}`);
-    },
+    onError: (err) => toastError(err, "Could not update the leave balance."),
   });
+
+  const [reasonTouched, setReasonTouched] = useState(false);
+  const reasonMissing =
+    reasonTouched && !!editBalance && !editBalance.reason.trim();
+  const closingNegative =
+    !!editBalance &&
+    editBalance.carriedForwardDays +
+      editBalance.accruedDays -
+      editBalance.usedDays <
+      0;
 
   const filteredBalances = useMemo(() => {
     return balances.filter((b) => b.year === selectedYear);
@@ -85,7 +102,7 @@ export function LeaveBalancesPanel() {
               htmlFor="year-select"
               className="text-xs text-muted-foreground"
             >
-              Calendar Year:
+              Calendar year:
             </Label>
             <select
               id="year-select"
@@ -102,8 +119,8 @@ export function LeaveBalancesPanel() {
           </div>
 
           <div className="text-xs text-muted-foreground">
-            Showing balances for {filteredBalances.length} employee(s) in{" "}
-            {selectedYear}
+            Showing balances for {plural(filteredBalances.length, "employee")}{" "}
+            in {selectedYear}
           </div>
         </div>
 
@@ -122,7 +139,7 @@ export function LeaveBalancesPanel() {
               <div
                 tabIndex={0}
                 role="region"
-                aria-label={`Leave balances for ${filteredBalances.length} employee(s) in ${selectedYear}`}
+                aria-label={`Leave balances for ${plural(filteredBalances.length, "employee")} in ${selectedYear}`}
                 className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <table className="w-full text-xs">
@@ -132,17 +149,17 @@ export function LeaveBalancesPanel() {
                         Employee
                       </th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Carried Forward
+                        Carried forward
                       </th>
                       <th className="px-3 py-2 text-right font-medium">
                         Accrued
                       </th>
                       <th className="px-3 py-2 text-right font-medium">Used</th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Closing Balance
+                        Closing balance
                       </th>
                       <th className="px-3 py-2 text-left font-medium">
-                        Last Updated
+                        Last updated
                       </th>
                       <th className="px-3 py-2 text-right font-medium">
                         Action
@@ -169,7 +186,9 @@ export function LeaveBalancesPanel() {
                           <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
                             {b.used_days}
                           </td>
-                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
+                          <td
+                            className={`px-3 py-2 text-right font-semibold tabular-nums ${closing < 0 ? "text-destructive-text" : "text-success-text"}`}
+                          >
                             {closing.toFixed(1)}
                           </td>
                           <td className="px-3 py-2 text-muted-foreground">
@@ -179,7 +198,8 @@ export function LeaveBalancesPanel() {
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={() =>
+                              onClick={() => {
+                                setReasonTouched(false);
                                 setEditBalance({
                                   id: b.id,
                                   employeeName: empName,
@@ -190,8 +210,8 @@ export function LeaveBalancesPanel() {
                                   ),
                                   accruedDays: Number(b.accrued_days),
                                   usedDays: Number(b.used_days),
-                                })
-                              }
+                                });
+                              }}
                               className="h-7 gap-1 px-2 text-xs"
                             >
                               <Edit2 className="size-3" />
@@ -216,9 +236,9 @@ export function LeaveBalancesPanel() {
       >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Edit Leave Balance</DialogTitle>
+            <DialogTitle>Edit leave balance</DialogTitle>
             <DialogDescription>
-              Adjust {editBalance?.employeeName}&apos;s leave balance ledger for{" "}
+              Adjust {editBalance?.employeeName}&apos;s leave balance for{" "}
               {editBalance?.year}.
             </DialogDescription>
           </DialogHeader>
@@ -226,7 +246,7 @@ export function LeaveBalancesPanel() {
             <div className="space-y-3 py-2 text-xs">
               <div className="space-y-1">
                 <Label htmlFor="cf-days">
-                  Carried Forward (from prev year)
+                  Carried forward (from last year)
                 </Label>
                 <Input
                   id="cf-days"
@@ -245,9 +265,7 @@ export function LeaveBalancesPanel() {
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="acc-days">
-                  Accrued Days (earned this year)
-                </Label>
+                <Label htmlFor="acc-days">Earned days (this year)</Label>
                 <Input
                   id="acc-days"
                   type="number"
@@ -265,7 +283,7 @@ export function LeaveBalancesPanel() {
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="used-days">Used Days (consumed leaves)</Label>
+                <Label htmlFor="used-days">Used days</Label>
                 <Input
                   id="used-days"
                   type="number"
@@ -284,25 +302,41 @@ export function LeaveBalancesPanel() {
 
               <div className="space-y-1">
                 <Label htmlFor="balance-reason" className="text-xs">
-                  Reason (required, recorded in the audit log)
+                  Reason{" "}
+                  <span aria-hidden="true" className="text-destructive-text">
+                    *
+                  </span>{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (recorded in the audit log)
+                  </span>
                 </Label>
                 <Input
                   id="balance-reason"
                   value={editBalance.reason}
                   maxLength={500}
+                  required
+                  aria-required="true"
+                  aria-describedby="balance-reason-err"
+                  aria-invalid={reasonMissing}
                   onChange={(e) =>
                     setEditBalance({
                       ...editBalance,
                       reason: e.target.value,
                     })
                   }
+                  onBlur={() => setReasonTouched(true)}
                   className="h-8 text-xs"
                 />
+                <FieldError id="balance-reason-err">
+                  {reasonMissing ? "Enter a reason for this change." : null}
+                </FieldError>
               </div>
 
               <div className="rounded border bg-muted/30 p-2.5 text-right font-medium">
-                Closing Balance:{" "}
-                <span className="font-bold text-emerald-800 dark:text-emerald-400">
+                Closing balance:{" "}
+                <span
+                  className={`font-bold ${closingNegative ? "text-destructive-text" : "text-success-text"}`}
+                >
                   {(
                     editBalance.carriedForwardDays +
                     editBalance.accruedDays -
@@ -311,6 +345,15 @@ export function LeaveBalancesPanel() {
                   days
                 </span>
               </div>
+              {closingNegative && (
+                <p
+                  role="status"
+                  className="rounded border border-warning/30 bg-warning/10 p-2.5 text-warning-text"
+                >
+                  This leaves a negative balance. The person will show as having
+                  used more leave than they have earned.
+                </p>
+              )}
             </div>
           )}
           <DialogFooter>
@@ -322,10 +365,14 @@ export function LeaveBalancesPanel() {
               Cancel
             </Button>
             <Button
-              onClick={() => editBalance && saveBalance.mutate(editBalance)}
+              onClick={() => {
+                setReasonTouched(true);
+                if (editBalance) saveBalance.mutate(editBalance);
+              }}
+              loading={saveBalance.isPending}
               disabled={saveBalance.isPending || !editBalance?.reason.trim()}
             >
-              {saveBalance.isPending ? "Saving..." : "Save Adjustments"}
+              Save adjustments
             </Button>
           </DialogFooter>
         </DialogContent>

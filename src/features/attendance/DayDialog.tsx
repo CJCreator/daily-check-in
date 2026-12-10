@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { UseMutationResult } from "@tanstack/react-query";
+import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { StatusChip } from "@/components/StatusChip";
@@ -18,6 +19,7 @@ import {
   type AttendanceSlot,
 } from "@/lib/attendance";
 import type { VisibleStatus } from "@/lib/approval";
+import { formatDayShortIst } from "@/lib/format";
 import { addDaysIso } from "@/lib/timezone";
 import { SlotSelector } from "@/features/attendance/SlotSelector";
 import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
@@ -92,21 +94,21 @@ export function DayDialog({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {selectedDay}
+              {selectedDay ? formatDayShortIst(selectedDay) : null}
               {selectedState && <StatusChip status={selectedState} />}
             </DialogTitle>
             <DialogDescription>
               {selectedDay && selectedDay < today
-                ? "Past days are locked."
-                : "Mark your attendance for today."}
+                ? "This day has already passed."
+                : "Check in for today."}
             </DialogDescription>
           </DialogHeader>
           {selectedDay && selectedDay < today ? (
             <div className="space-y-3">
-              <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
-                <strong>Locked:</strong> Past attendance cannot be marked or
-                modified directly. Unmarked days count as Loss of Pay until a
-                correction is approved.
+              <div className="rounded border bg-muted/40 p-3 text-xs text-muted-foreground">
+                {selectedEntry
+                  ? "This day is already recorded. To change it, ask your approver or HR."
+                  : "You can't check in for a past day directly. If you missed it, ask for a correction. Until your approver approves it, the day counts as Loss of Pay (LOP)."}
               </div>
               {!selectedEntry &&
                 isOwnCalendar &&
@@ -142,7 +144,7 @@ export function DayDialog({
                   </p>
                 ))}
               {selectedEntry && (
-                <div className="text-xs text-muted-foreground pt-1">
+                <div className="pt-1 text-xs text-muted-foreground">
                   Recorded status:{" "}
                   <strong className="text-foreground">
                     {activeCodes.find((c) => c.id === selectedEntry.code_id)
@@ -164,32 +166,38 @@ export function DayDialog({
           ) : (
             <>
               <SlotSelector selected={slot} onSelect={setSlot} />
-              <div className="grid grid-cols-3 gap-2">
+              <div
+                role="group"
+                aria-label="Check in as"
+                className="grid grid-cols-3 gap-2"
+              >
                 {activeCodes
                   .filter((c) => c.self_punchable && !c.requires_approval)
                   .map((c) => {
                     const active = selectedEntry?.code_id === c.id;
+                    const approved = active && selectedState === "approved";
                     return (
                       <button
                         key={c.id}
                         type="button"
                         disabled={save.isPending}
+                        aria-pressed={active}
                         onClick={() => handleMark(c.id)}
                         style={{
                           borderColor: c.color,
-                          backgroundColor:
-                            active && selectedState === "approved"
-                              ? c.color
-                              : undefined,
-                          color:
-                            active && selectedState === "approved"
-                              ? contrastText(c.color)
-                              : undefined,
+                          backgroundColor: approved ? c.color : undefined,
+                          color: approved ? contrastText(c.color) : undefined,
                         }}
-                        className="rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent"
+                        className="min-h-11 rounded-md border-2 px-2 py-2 text-xs font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
                       >
                         <div className="font-semibold">{c.short_code}</div>
-                        <div className="text-[11px] opacity-80">{c.label}</div>
+                        <div className="text-xs">{c.label}</div>
+                        {active && (
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold">
+                            <Check className="size-3" aria-hidden="true" />
+                            {approved ? "Marked" : "Waiting for approval"}
+                          </div>
+                        )}
                       </button>
                     );
                   })}
@@ -208,7 +216,7 @@ export function DayDialog({
                 </Button>
                 {selectedEntry?.leave_request_id ? (
                   <Link to="/requests" className="text-xs underline">
-                    Manage this request in My Requests
+                    Manage this request in your requests
                   </Link>
                 ) : (
                   selectedEntry && (

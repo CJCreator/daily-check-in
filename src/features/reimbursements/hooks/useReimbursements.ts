@@ -6,6 +6,8 @@ import {
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
+
 import { DECISION_MESSAGE } from "@/lib/reimbursements";
 import {
   claimReceiptUrl,
@@ -42,8 +44,7 @@ export function useSaveClaimRules() {
         queryKey: queryKeys.reimbursements.categories(),
       });
     },
-    onError: (e: unknown) =>
-      toast.error(e instanceof Error ? e.message : "Something went wrong."),
+    onError: (e: unknown) => toastError(e),
   });
 }
 
@@ -85,9 +86,7 @@ export function useOpenReceipt() {
       a.click();
       a.remove();
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Could not open the receipt.",
-      );
+      toastError(e, "Could not open the receipt.");
     }
   };
 }
@@ -97,8 +96,7 @@ export function useClaimMutations() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: queryKeys.reimbursements.all() });
   };
-  const fail = (e: unknown) =>
-    toast.error(e instanceof Error ? e.message : "Something went wrong.");
+  const fail = (e: unknown) => toastError(e);
 
   const submit = useServerFn(submitClaim);
   const decide = useServerFn(decideClaim);

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, Upload } from "lucide-react";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
   assertUploadSize,
@@ -13,8 +14,23 @@ import {
   type BulkSpec,
 } from "@/lib/bulk-upload";
 import { parseBulkUploadFile } from "@/lib/bulk-upload.functions";
+import { plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
+import { toUserMessage } from "@/lib/user-message";
 import { cn } from "@/lib/utils";
 import { StatusChip } from "@/components/StatusChip";
+
+/** A checked row. Salary uploads also carry the person's current salary. */
+export type FlowRow = BulkRowResult & { currentSalary?: number | null };
+
+/** What to show in the "are you sure" step before applying changes. */
+export type CommitConfirm = {
+  title: string;
+  description?: React.ReactNode;
+  confirmLabel?: string;
+  irreversible?: boolean;
+  body?: React.ReactNode;
+};
 
 type Props = {
   spec: BulkSpec;
@@ -24,7 +40,7 @@ type Props = {
     filename: string;
     batchId: string | null;
     rows: Record<string, string>[];
-  }) => Promise<{ batchId: string; rows: BulkRowResult[] }>;
+  }) => Promise<{ batchId: string; rows: FlowRow[] }>;
   /** Commits the chosen rows; returns what was created and what failed. */
   onCommit: (args: { batchId: string; rowNumbers: number[] }) => Promise<{
     created: {
@@ -39,6 +55,11 @@ type Props = {
   onCommitted?: (created: { employeeId: string; name: string }[]) => void;
   /** Optional per-row fix-it control, e.g. "create this team". */
   renderRowAction?: (row: BulkRowResult) => React.ReactNode;
+  /** Extra column showing what changes for a row, e.g. "Current → New". */
+  changeLabel?: string;
+  renderChange?: (row: FlowRow) => React.ReactNode;
+  /** When set, applying rows first opens a confirm step built from the ready rows. */
+  confirmCommit?: (readyRows: FlowRow[]) => CommitConfirm;
   /** Wording for the commit button and its success toast. */
   commitLabel?: (count: number) => string;
   committedLabel?: (count: number) => string;
@@ -51,20 +72,31 @@ export function BulkUploadFlow({
   onCommit,
   onCommitted,
   renderRowAction,
-  commitLabel = (n) => `Add ${n} ${n === 1 ? "person" : "people"}`,
-  committedLabel = (n) => `${n} accounts created`,
+  changeLabel,
+  renderChange,
+  confirmCommit,
+  commitLabel = (n) => `Add ${plural(n, "person", "people")}`,
+  committedLabel = (n) => `${plural(n, "account")} created`,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [filename, setFilename] = useState("");
   const [batchId, setBatchId] = useState<string | null>(null);
-  const [rows, setRows] = useState<BulkRowResult[]>([]);
+  const [rows, setRows] = useState<FlowRow[]>([]);
   const [committed, setCommitted] = useState<Set<number>>(new Set());
+  const [failed, setFailed] = useState<Map<number, string>>(new Map());
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
 
-  const validCount = rows.filter(
-    (r) => r.status === "valid" && !committed.has(r.row_number),
-  ).length;
+  // Rows that failed on save stay out of the count until they are edited.
+  const readyRows = rows.filter(
+    (r) =>
+      r.status === "valid" &&
+      !committed.has(r.row_number) &&
+      !failed.has(r.row_number),
+  );
+  const validCount = readyRows.length;
   const invalidCount = rows.filter((r) => r.status === "invalid").length;
 
   async function runValidate(
@@ -81,6 +113,8 @@ export function BulkUploadFlow({
       });
       setBatchId(result.batchId);
       setRows(result.rows);
+      setFailed(new Map());
+      setCommitError(null);
       setDirty(false);
       const bad = result.rows.filter((r) => r.status === "invalid").length;
       toast.success(
@@ -89,7 +123,7 @@ export function BulkUploadFlow({
           : `All ${result.rows.length} rows look good`,
       );
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "Could not check the rows. Try again.");
     } finally {
       setBusy(false);
     }
@@ -108,7 +142,7 @@ export function BulkUploadFlow({
       setCommitted(new Set());
       await runValidate(parsed, file.name, null);
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "Could not read that file. Check that it is the template.");
     }
   }
 
@@ -120,6 +154,13 @@ export function BulkUploadFlow({
           : r,
       ),
     );
+    // An edited row gets a fresh chance: it counts again after the next re-check.
+    setFailed((prev) => {
+      if (!prev.has(rowNumber)) return prev;
+      const next = new Map(prev);
+      next.delete(rowNumber);
+      return next;
+    });
     setDirty(true);
   }
 
@@ -127,9 +168,8 @@ export function BulkUploadFlow({
     if (!batchId) return;
     setBusy(true);
     try {
-      const rowNumbers = rows
-        .filter((r) => r.status === "valid" && !committed.has(r.row_number))
-        .map((r) => r.row_number);
+      setCommitError(null);
+      const rowNumbers = readyRows.map((r) => r.row_number);
       const result = await onCommit({ batchId, rowNumbers });
       setCommitted(
         (prev) =>
@@ -137,9 +177,16 @@ export function BulkUploadFlow({
       );
       if (result.created.length)
         toast.success(committedLabel(result.created.length));
-      result.failed.forEach((f) =>
-        toast.error(`Row ${f.row_number}: ${f.error}`),
-      );
+      if (result.failed.length) {
+        setFailed((prev) => {
+          const next = new Map(prev);
+          result.failed.forEach((f) => next.set(f.row_number, f.error));
+          return next;
+        });
+        toast.error(
+          `${plural(result.failed.length, "row")} could not be saved. The reasons are shown in the table.`,
+        );
+      }
       result.created
         .filter((c) => c.checklistWarning)
         .forEach((c) => toast.warning(`${c.name}: ${c.checklistWarning}`));
@@ -147,11 +194,16 @@ export function BulkUploadFlow({
         result.created.map((c) => ({ employeeId: c.employeeId, name: c.name })),
       );
     } catch (e) {
-      toast.error((e as Error).message);
+      const message = toUserMessage(e, "Could not save the rows. Try again.");
+      setCommitError(message);
+      toast.error(message);
     } finally {
       setBusy(false);
     }
   }
+
+  const confirm =
+    confirmOpen && confirmCommit ? confirmCommit(readyRows) : null;
 
   return (
     <div className="space-y-5">
@@ -167,6 +219,7 @@ export function BulkUploadFlow({
           type="file"
           accept=".xlsx,.csv"
           className="hidden"
+          aria-label="Choose a filled file"
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void onFile(file);
@@ -204,8 +257,11 @@ export function BulkUploadFlow({
             </span>
             <span className="text-muted-foreground">/</span>
             <span className="tabular-nums text-muted-foreground">
-              <strong className="text-foreground">{committed.size}</strong>{" "}
-              added
+              <strong className="text-foreground">{failed.size}</strong> failed
+            </span>
+            <span className="text-muted-foreground">/</span>
+            <span className="tabular-nums text-muted-foreground">
+              <strong className="text-foreground">{committed.size}</strong> done
             </span>
             <div className="ml-auto flex gap-2">
               <Button
@@ -222,7 +278,9 @@ export function BulkUploadFlow({
                 Re-check rows
               </Button>
               <Button
-                onClick={commit}
+                onClick={() =>
+                  confirmCommit ? setConfirmOpen(true) : commit()
+                }
                 disabled={busy || dirty || validCount === 0}
               >
                 {dirty ? "Re-check first" : commitLabel(validCount)}
@@ -230,16 +288,30 @@ export function BulkUploadFlow({
             </div>
           </div>
 
+          {(failed.size > 0 || commitError) && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive-text"
+            >
+              {commitError ??
+                `${plural(failed.size, "row")} could not be saved and ${failed.size === 1 ? "was" : "were"} not counted. Change the row, then re-check to try again.`}
+            </div>
+          )}
+
           <div className="overflow-auto rounded-md border bg-card">
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead className="bg-muted/60">
                 <tr>
-                  <th className="sticky left-0 z-10 border-b bg-muted/60 px-2.5 py-2 text-left font-medium">
+                  <th
+                    scope="col"
+                    className="sticky left-0 z-10 border-b bg-muted/60 px-2.5 py-2 text-left font-medium"
+                  >
                     #
                   </th>
                   {spec.columns.map((column) => (
                     <th
                       key={column.key}
+                      scope="col"
                       className="whitespace-nowrap border-b px-2.5 py-2 text-left font-medium"
                     >
                       {column.label}
@@ -248,7 +320,18 @@ export function BulkUploadFlow({
                       )}
                     </th>
                   ))}
-                  <th className="border-b px-2.5 py-2 text-left font-medium">
+                  {renderChange && (
+                    <th
+                      scope="col"
+                      className="whitespace-nowrap border-b px-2.5 py-2 text-left font-medium"
+                    >
+                      {changeLabel ?? "Change"}
+                    </th>
+                  )}
+                  <th
+                    scope="col"
+                    className="border-b px-2.5 py-2 text-left font-medium"
+                  >
                     Status
                   </th>
                 </tr>
@@ -256,6 +339,7 @@ export function BulkUploadFlow({
               <tbody>
                 {rows.map((row) => {
                   const done = committed.has(row.row_number);
+                  const failReason = failed.get(row.row_number);
                   return (
                     <tr
                       key={row.row_number}
@@ -264,11 +348,15 @@ export function BulkUploadFlow({
                         done && "opacity-60",
                       )}
                     >
-                      <td className="sticky left-0 z-10 border-b bg-card px-2.5 py-1.5 tabular-nums text-muted-foreground">
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 border-b bg-card px-2.5 py-1.5 text-left font-normal tabular-nums text-muted-foreground"
+                      >
                         {row.row_number}
-                      </td>
+                      </th>
                       {spec.columns.map((column) => {
                         const error = row.errors[column.key];
+                        const errorId = `bulk-err-${row.row_number}-${column.key}`;
                         return (
                           <td
                             key={column.key}
@@ -284,7 +372,9 @@ export function BulkUploadFlow({
                                   e.target.value,
                                 )
                               }
-                              title={error ?? undefined}
+                              aria-label={`${column.label}, row ${row.row_number}`}
+                              aria-invalid={error ? true : undefined}
+                              aria-describedby={error ? errorId : undefined}
                               className={cn(
                                 "h-8 w-full min-w-28 bg-transparent px-2.5 outline-none focus:bg-accent/40 font-mono text-xs",
                                 error &&
@@ -292,21 +382,39 @@ export function BulkUploadFlow({
                               )}
                             />
                             {error && (
-                              <div className="px-2.5 pb-1 text-[11px] text-destructive-text">
+                              <div
+                                id={errorId}
+                                className="px-2.5 pb-1 text-xs text-destructive-text"
+                              >
                                 {error}
                               </div>
                             )}
                           </td>
                         );
                       })}
-                      <td className="whitespace-nowrap border-b px-2.5 py-1.5">
+                      {renderChange && (
+                        <td className="whitespace-nowrap border-b px-2.5 py-1.5 tabular-nums">
+                          {renderChange(row)}
+                        </td>
+                      )}
+                      <td className="border-b px-2.5 py-1.5">
                         {done ? (
-                          <StatusChip variant="neutral" label="Added" />
+                          <StatusChip tone="neutral" label="Done" />
+                        ) : failReason ? (
+                          <div className="space-y-1">
+                            <StatusChip tone="destructive" label="Failed" />
+                            <div className="max-w-56 whitespace-normal text-xs text-destructive-text">
+                              {failReason}
+                            </div>
+                          </div>
                         ) : row.status === "valid" ? (
-                          <StatusChip variant="success" label="Ready" />
+                          <StatusChip tone="success" label="Ready" />
                         ) : (
-                          <div className="flex items-center gap-2">
-                            <StatusChip variant="danger" label="Needs fixing" />
+                          <div className="flex items-center gap-2 whitespace-nowrap">
+                            <StatusChip
+                              tone="destructive"
+                              label="Needs fixing"
+                            />
                             {renderRowAction?.(row)}
                           </div>
                         )}
@@ -318,6 +426,20 @@ export function BulkUploadFlow({
             </table>
           </div>
         </>
+      )}
+
+      {confirm && (
+        <ConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          title={confirm.title}
+          description={confirm.description}
+          confirmLabel={confirm.confirmLabel}
+          irreversible={confirm.irreversible}
+          onConfirm={commit}
+        >
+          {confirm.body}
+        </ConfirmDialog>
       )}
     </div>
   );

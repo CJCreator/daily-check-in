@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { employeesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
   approveNoticeBuyout,
@@ -12,6 +13,7 @@ import {
   finalizeAndSettleFnf,
   getFnfSettings,
   initiateOffboarding,
+  lastWorkingDayError,
   listOffboardingEmployees,
   renderFnfStatementPdf,
   renderNoDuesCertificatePdf,
@@ -49,7 +51,27 @@ function storedCalculation(s: FnfSettlement) {
   };
 }
 
-export function useOffboarding() {
+function blankInitDraft() {
+  // F67: derive "today" and "+60 days" in IST, not server/browser-local UTC
+  // (was off by one before 05:30 IST).
+  return {
+    employee_id: "",
+    resignation_date: getTodayInIst(),
+    last_working_day: addDaysIso(getTodayInIst(), 60),
+    notice_period_days: 60,
+    exit_reason: "",
+  };
+}
+
+/**
+ * `preselectEmployeeId` comes from the People list ("Offboard…" link, ?employeeId=). Once the
+ * people list has loaded, that person is picked and the start dialog opens. `onPreselectHandled`
+ * lets the page clear the search param so a refresh doesn't reopen the dialog.
+ */
+export function useOffboarding(options?: {
+  preselectEmployeeId?: string | undefined;
+  onPreselectHandled?: () => void;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data: me } = useQuery(meQuery);
@@ -85,10 +107,15 @@ export function useOffboarding() {
   });
   const employees = useMemo(() => listQuery.data ?? [], [listQuery.data]);
 
-  const { data: _fnfSettings } = useQuery({
+  const { data: fnfSettings } = useQuery({
     queryKey: ["fnf-settings"],
     queryFn: () => fetchSettings(),
   });
+  // EMP-04: the alumni window set in F&F settings. Null while unknown, so the copy stays generic.
+  const alumniPortalDays: number | null =
+    fnfSettings?.alumni_portal_days != null
+      ? Number(fnfSettings.alumni_portal_days)
+      : null;
 
   const allEmployeesQuery = useQuery(employeesQuery);
   const allEmployees = useMemo(
@@ -125,22 +152,58 @@ export function useOffboarding() {
   }, [candidateEmployees, pickerSearch, teamNameById]);
 
   // Modal States
-  const [initiateModalOpen, setInitiateModalOpen] = useState(false);
-  const [initDraft, setInitDraft] = useState<{
-    employee_id: string;
-    resignation_date: string;
-    last_working_day: string;
-    notice_period_days: number;
-    exit_reason: string;
-  }>({
-    employee_id: "",
-    // F67: derive "today" and "+60 days" in IST, not server/browser-local UTC
-    // (was off by one before 05:30 IST).
-    resignation_date: getTodayInIst(),
-    last_working_day: addDaysIso(getTodayInIst(), 60),
-    notice_period_days: 60,
-    exit_reason: "",
-  });
+  const [initiateModalOpen, setInitiateModalOpenRaw] = useState(false);
+  const [initDraft, setInitDraft] = useState(blankInitDraft);
+  // EMP-06: closing or finishing the dialog always clears the draft and the search box.
+  const setInitiateModalOpen = (open: boolean) => {
+    if (!open) {
+      setInitDraft(blankInitDraft());
+      setPickerSearch("");
+    }
+    setInitiateModalOpenRaw(open);
+  };
+
+  // EMP-05: open the dialog for the person named in the link, once the people list is ready.
+  const preselectDone = useRef(false);
+  const preselectId = options?.preselectEmployeeId;
+  const onPreselectHandled = options?.onPreselectHandled;
+  useEffect(() => {
+    if (!preselectId || preselectDone.current) return;
+    if (!isHr || !allEmployeesQuery.isSuccess || !listQuery.isSuccess) return;
+    preselectDone.current = true;
+    const person = candidateEmployees.find((e) => e.id === preselectId);
+    if (person) {
+      setInitDraft({ ...blankInitDraft(), employee_id: person.id });
+    } else {
+      toastError(
+        null,
+        "That person can't be offboarded here. They may already be a former employee.",
+      );
+    }
+    setInitiateModalOpenRaw(true);
+    onPreselectHandled?.();
+  }, [
+    preselectId,
+    isHr,
+    allEmployeesQuery.isSuccess,
+    listQuery.isSuccess,
+    candidateEmployees,
+    onPreselectHandled,
+  ]);
+
+  // EMP-06: who is already in the pipeline (not settled), so the picker can say so.
+  const inProgressStatusById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const e of employees) {
+      if (e.offboarding_status && !isArchivedStatus(e.offboarding_status))
+        m.set(e.id, e.offboarding_status);
+    }
+    return m;
+  }, [employees]);
+  const initiateDateError = lastWorkingDayError(
+    initDraft.resignation_date,
+    initDraft.last_working_day,
+  );
 
   const [clearanceModalOpen, setClearanceModalOpen] = useState(false);
   const [selectedSettlementId, setSelectedSettlementId] = useState<
@@ -177,14 +240,19 @@ export function useOffboarding() {
   const initiateMutation = useMutation({
     mutationFn: async () => {
       if (!initDraft.employee_id) throw new Error("Select an employee.");
+      const dateError = lastWorkingDayError(
+        initDraft.resignation_date,
+        initDraft.last_working_day,
+      );
+      if (dateError) throw new Error(dateError);
       await startOffboarding({ data: initDraft });
     },
     onSuccess: () => {
       refresh();
       setInitiateModalOpen(false);
-      toast.success("Offboarding initiated");
+      toast.success("Offboarding started");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e, "Could not start offboarding."),
   });
 
   const updateClearanceMutation = useMutation({
@@ -195,13 +263,36 @@ export function useOffboarding() {
       recovery_amount: number;
       notes?: string;
     }) => {
-      await editClearance({ data: c });
+      return editClearance({ data: c });
     },
-    onSuccess: () => {
+    onSuccess: (result, c) => {
       refresh();
-      toast.success("Clearance checkpoint updated");
+      // EMP-07: show the saved value at once, then reload the figures it changes.
+      setActiveCalculation((prev: typeof activeCalculation) =>
+        prev?.settlement_id === c.settlement_id
+          ? {
+              ...prev,
+              // A real status or amount change voids an earlier preparation on the server.
+              ...(result?.changed === false
+                ? {}
+                : { prepared_by_user_id: null, preparer_name: null }),
+              clearances: (prev.clearances ?? []).map((row: { id: string }) =>
+                row.id === c.clearance_id
+                  ? {
+                      ...row,
+                      status: c.status,
+                      recovery_amount: c.recovery_amount,
+                    }
+                  : row,
+              ),
+            }
+          : prev,
+      );
+      if (result?.changed === false) return;
+      void reloadCalculation(c.settlement_id);
+      toast.success("Clearance updated");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e, "Could not update the clearance."),
   });
 
   const saveDraftMutation = useMutation({
@@ -223,9 +314,9 @@ export function useOffboarding() {
     },
     onSuccess: () => {
       refresh();
-      toast.success("F&F settlement draft saved.");
+      toast.success("Settlement draft saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e, "Could not save the draft."),
   });
 
   const finalizeMutation = useMutation({
@@ -245,10 +336,10 @@ export function useOffboarding() {
       toast.success(
         result?.stage === "prepared"
           ? "Settlement prepared. A different HR or Admin user must confirm it."
-          : "Full & Final settlement finalized, locked, and account archived!",
+          : "Settlement confirmed and locked. They are now a former employee.",
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e, "Could not complete the settlement."),
   });
 
   const approveBuyoutMutation = useMutation({
@@ -261,9 +352,10 @@ export function useOffboarding() {
     onSuccess: () => {
       refresh();
       setBuyoutReason("");
-      toast.success("Notice Buyout approved.");
+      toast.success("Notice Buyout approved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) =>
+      toastError(e, "Could not approve the Notice Buyout."),
   });
 
   /** The stored settlement row being looked at (for the 0129 fields and the approval line). */
@@ -278,28 +370,52 @@ export function useOffboarding() {
     (userId && allEmployees.find((e) => e.user_id === userId)?.name) ||
     "an HR user";
 
+  // Each open gets a number; a slower reply for an earlier employee is ignored, so it can
+  // never land in the dialog after HR has switched to someone else.
+  const settlementRequestRef = useRef(0);
+
+  /**
+   * EMP-07: reload the figures after a clearance save. Applied only while the same settlement is
+   * still the one shown; if it fails, the saved values already patched in stay on screen.
+   */
+  async function reloadCalculation(settlementId: string) {
+    try {
+      const calc = await computeDraft({
+        data: { settlement_id: settlementId },
+      });
+      setActiveCalculation((prev: typeof activeCalculation) =>
+        prev?.settlement_id === calc.settlement_id ? calc : prev,
+      );
+    } catch {
+      // The save itself worked; the next open recalculates.
+    }
+  }
+
   const openClearanceInspector = async (
     settlementId: string,
     empName: string,
   ) => {
+    const requestId = ++settlementRequestRef.current;
     setSelectedSettlementId(settlementId);
     setSelectedEmployeeName(empName);
+    // Never show another employee's checkpoints while this one loads.
+    if (activeCalculation?.settlement_id !== settlementId) {
+      setActiveCalculation(null);
+    }
     setClearanceModalOpen(true);
-    if (
-      !activeCalculation ||
-      activeCalculation.settlement_id !== settlementId
-    ) {
-      setClearanceLoading(true);
-      try {
-        const calc = await computeDraft({
-          data: { settlement_id: settlementId },
-        });
-        setActiveCalculation(calc);
-      } catch (e) {
-        toast.error((e as Error).message);
-      } finally {
-        setClearanceLoading(false);
-      }
+    // EMP-07: always recalculate, so the checklist never shows values from an earlier open.
+    setClearanceLoading(true);
+    try {
+      const calc = await computeDraft({
+        data: { settlement_id: settlementId },
+      });
+      if (requestId !== settlementRequestRef.current) return;
+      setActiveCalculation(calc);
+    } catch (e) {
+      if (requestId !== settlementRequestRef.current) return;
+      toastError(e, "Could not load the clearance checklist.");
+    } finally {
+      setClearanceLoading(false);
     }
   };
 
@@ -309,7 +425,7 @@ export function useOffboarding() {
     settlementId: string,
   ) => {
     try {
-      toast.info("Generating authoritative PDF...");
+      toast.info("Preparing the PDF…");
       let res;
       if (type === "statement")
         res = await getFnfPdf({ data: { settlement_id: settlementId } });
@@ -324,13 +440,9 @@ export function useOffboarding() {
       downloadLink.click();
       toast.success("Document downloaded");
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "Could not download the document.");
     }
   };
-
-  // Each open gets a number; a slower reply for an earlier employee is ignored, so it can
-  // never land in the dialog after HR has switched to someone else.
-  const settlementRequestRef = useRef(0);
 
   const openSettlementInspector = async (
     settlementId: string,
@@ -385,7 +497,7 @@ export function useOffboarding() {
         setOverrideTds(Number(stored.settlement_tds ?? 0));
       } else {
         setActiveCalculation(null);
-        toast.error((e as Error).message);
+        toastError(e, "Could not calculate the settlement.");
         setSettlementModalOpen(false);
       }
     } finally {
@@ -449,6 +561,8 @@ export function useOffboarding() {
     setInitiateModalOpen,
     initDraft,
     setInitDraft,
+    inProgressStatusById,
+    initiateDateError,
     clearanceModalOpen,
     setClearanceModalOpen,
     selectedSettlementId,
@@ -482,6 +596,7 @@ export function useOffboarding() {
     selectedSettlement,
     nameForUser,
     myUserId: me?.userId,
+    alumniPortalDays,
     impactModalOpen,
     setImpactModalOpen,
     confirmCheckbox,

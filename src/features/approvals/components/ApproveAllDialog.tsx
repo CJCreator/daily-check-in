@@ -36,7 +36,7 @@ export function ApproveAllDialog({
     <Dialog open={approveAllDialogOpen} onOpenChange={setApproveAllDialogOpen}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Approve {visibleWaiting.length} Requests?</DialogTitle>
+          <DialogTitle>Approve {visibleWaiting.length} requests?</DialogTitle>
           <DialogDescription>
             Review the summary below before approving all pending requests in
             your queue.
@@ -46,7 +46,7 @@ export function ApproveAllDialog({
         <div className="space-y-3 py-2 text-xs">
           <div className="rounded-md border bg-muted/40 p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-foreground">Total Requests:</span>
+              <span className="text-foreground">Total requests:</span>
               <strong className="font-semibold tabular-nums text-foreground">
                 {visibleWaiting.length}
               </strong>
@@ -54,8 +54,8 @@ export function ApproveAllDialog({
 
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-muted-foreground">
-                <AlertTriangle className="size-3 text-destructive" />
-                Coverage Conflicts:
+                <AlertTriangle className="size-3 text-destructive-text" />
+                Coverage conflicts:
               </span>
               <span
                 className={cn(
@@ -71,7 +71,7 @@ export function ApproveAllDialog({
 
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">
-                Requests with Attached Notes:
+                Requests with notes:
               </span>
               <span
                 className={cn(
@@ -87,7 +87,7 @@ export function ApproveAllDialog({
           </div>
 
           {totalConflictsCount > 0 && (
-            <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 text-[11px] text-destructive-text">
+            <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive-text">
               <strong>Attention:</strong> {totalConflictsCount} request
               {totalConflictsCount === 1 ? "" : "s"} have team coverage
               conflicts. Approving all will proceed with these overlapping
@@ -107,7 +107,6 @@ export function ApproveAllDialog({
           <Button
             size="sm"
             disabled={batchAct.isPending}
-            className="bg-emerald-700 hover:bg-emerald-800 text-white"
             onClick={() => {
               batchAct.mutate({
                 requestIds: visibleWaiting.map((w) => w.request.id),
@@ -117,7 +116,7 @@ export function ApproveAllDialog({
               setApproveAllDialogOpen(false);
             }}
           >
-            Confirm &amp; Approve All
+            Confirm and approve all
           </Button>
         </DialogFooter>
       </DialogContent>

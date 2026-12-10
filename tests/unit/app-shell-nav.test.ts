@@ -25,15 +25,15 @@ describe("W7.1 app shell and menus", () => {
       "/approvals",
     );
     const alumni = getMobileBarNav(["employee"], { isSettledAlumni: true });
-    expect(alumni.map((i) => i.label)).toContain("Alumni Vault");
+    expect(alumni.map((i) => i.label)).toContain("Former employee vault");
     expect(alumni.length).toBeLessThanOrEqual(4);
   });
 
   it("headings come from the menu and match exactly only", () => {
-    expect(getPageTitle("/system-health")).toBe("System Health");
-    expect(getPageTitle("/data-requests")).toBe("Data Requests");
+    expect(getPageTitle("/system-health")).toBe("System health");
+    expect(getPageTitle("/data-requests")).toBe("Data requests");
     expect(getPageTitle("/home", { isSettledAlumni: true })).toBe(
-      "Alumni Vault",
+      "Former employee vault",
     );
     expect(getPageTitle("/employees/some-id")).toBeUndefined();
   });

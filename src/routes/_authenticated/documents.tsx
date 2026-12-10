@@ -4,16 +4,10 @@ import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
+import { AccessDenied } from "@/components/AccessDenied";
 import { ArchiveButton } from "@/features/documents/components/ArchiveButton";
-import { DocumentTable } from "@/features/documents/components/DocumentTable";
+import { DocumentList } from "@/features/documents/components/DocumentTable";
+import { EmployeePicker } from "@/features/documents/components/EmployeePicker";
 import { ReplaceButton } from "@/features/documents/components/ReplaceButton";
 import { UploadDocumentForm } from "@/features/documents/components/UploadDocumentForm";
 import {
@@ -30,7 +24,7 @@ import { getTodayInIst } from "@/lib/timezone";
 export const Route = createFileRoute("/_authenticated/documents")({
   head: () => ({
     meta: [
-      { title: "Employee Documents — CheckInDaily" },
+      { title: "Employee documents — CheckInDaily" },
       {
         name: "description",
         content:
@@ -45,15 +39,13 @@ function DocumentsPage() {
   const { data: me } = useQuery(meQuery);
   if (me && !holdsAtLeast(me.roles, "documents.manage", "org")) {
     return (
-      <AppShell title="Employee Documents">
-        <p className="text-sm text-muted-foreground">
-          You do not have access to employee documents.
-        </p>
+      <AppShell title="Employee documents">
+        <AccessDenied reason="Only HR can file and manage employee documents." />
       </AppShell>
     );
   }
   return (
-    <AppShell title="Employee Documents">
+    <AppShell title="Employee documents">
       <DocumentsView />
     </AppShell>
   );
@@ -82,7 +74,7 @@ function DocumentsView() {
           }}
         >
           {(rows) => (
-            <DocumentTable
+            <DocumentList
               documents={rows}
               today={today}
               showEmployee
@@ -96,24 +88,11 @@ function DocumentsView() {
         <h2 className="text-sm font-semibold">Documents by employee</h2>
         <QueryState query={employees}>
           {(list) => (
-            <div className="max-w-sm space-y-1.5">
-              <Label htmlFor="doc-employee">Employee</Label>
-              <Select
-                value={employeeId ?? ""}
-                onValueChange={(v) => setEmployeeId(v)}
-              >
-                <SelectTrigger id="doc-employee">
-                  <SelectValue placeholder="Choose an employee" />
-                </SelectTrigger>
-                <SelectContent>
-                  {list.map((e) => (
-                    <SelectItem key={e.id} value={e.id}>
-                      {e.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <EmployeePicker
+              employees={list}
+              value={employeeId}
+              onChange={setEmployeeId}
+            />
           )}
         </QueryState>
 
@@ -132,7 +111,7 @@ function DocumentsView() {
               }}
             >
               {(rows) => (
-                <DocumentTable
+                <DocumentList
                   documents={rows}
                   today={today}
                   onOpen={(id) => void open(id)}

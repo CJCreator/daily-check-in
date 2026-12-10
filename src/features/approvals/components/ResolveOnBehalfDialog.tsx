@@ -14,8 +14,10 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { formatDayShortIst } from "@/lib/format";
 import { forceResolveLeaveRequest } from "@/lib/approvals.functions";
 import type { RequestWithEvents } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 
 /** Events that mean the Approval Sweep (or the route itself) handed a request to HR. */
@@ -71,7 +73,7 @@ export function ResolveOnBehalfDialog({
       setConvertToLwp(false);
       onClose();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.requests.all() });
       queryClient.invalidateQueries({ queryKey: queryKeys.entries.all() });
@@ -106,7 +108,7 @@ export function ResolveOnBehalfDialog({
             </span>{" "}
             on{" "}
             <span className="font-semibold text-foreground">
-              {target?.date}
+              {target?.date ? formatDayShortIst(target.date) : ""}
             </span>{" "}
             in place of the approver it is stuck with.{" "}
             {approving
@@ -235,7 +237,7 @@ export function StuckRequestsSection({
                   {nameById.get(request.employee_id) ?? "Employee"}
                 </span>
                 <span className="tabular-nums text-xs text-muted-foreground">
-                  {request.date}
+                  {formatDayShortIst(request.date)}
                 </span>
                 {codeChip(request.code_id)}
                 <div className="ml-auto flex gap-2">

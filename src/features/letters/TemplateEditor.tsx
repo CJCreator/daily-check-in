@@ -48,9 +48,14 @@ function TemplateForm({ template }: { template: LetterTemplateRow }) {
         rows={14}
         onChange={(e) => setBody(e.target.value)}
         aria-invalid={!check.ok}
+        aria-describedby={!check.ok ? `${id}-error` : undefined}
       />
       {!check.ok && (
-        <p className="text-sm text-destructive" role="alert">
+        <p
+          id={`${id}-error`}
+          className="text-sm text-destructive-text"
+          role="alert"
+        >
           {check.error}
         </p>
       )}

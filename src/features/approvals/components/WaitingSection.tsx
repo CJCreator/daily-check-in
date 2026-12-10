@@ -13,9 +13,11 @@ import { resolveVisibleStatus } from "@/lib/approval";
 import { weightOf } from "@/lib/attendance";
 import {
   codesQuery,
+  meQuery,
   leaveBalancesQuery,
   type RequestWithEvents,
 } from "@/lib/data";
+import { formatDayShortIst } from "@/lib/format";
 import { ROLE_LABEL } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
@@ -105,6 +107,8 @@ export function WaitingSection({
   const [commentById, setCommentById] = useState<Record<string, string>>({});
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: codes = [] } = useQuery(codesQuery);
+  const { data: me } = useQuery(meQuery);
+  const myEmployeeId = me?.employee?.id;
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
   const queueReady = !queueState.isPending && !queueState.isError;
   return (
@@ -117,13 +121,14 @@ export function WaitingSection({
         {visibleWaiting.length > 0 && (
           <div className="flex items-center gap-2">
             <Button
+              variant="outline"
               size="sm"
               disabled={batchAct.isPending}
               onClick={() => setApproveAllDialogOpen(true)}
-              className="h-7 text-xs gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-medium cursor-pointer"
+              className="h-7 text-xs gap-1.5 font-medium cursor-pointer"
             >
               <CheckCheck className="size-3.5" />
-              Approve All ({visibleWaiting.length})
+              Approve all ({visibleWaiting.length})
             </Button>
             <Button
               variant={bulkMode ? "secondary" : "outline"}
@@ -147,9 +152,7 @@ export function WaitingSection({
         <div className="mb-3 rounded-md border border-primary/30 bg-primary/5 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs">
-              <span className="font-semibold text-foreground">
-                Bulk Edit Mode
-              </span>
+              <span className="font-semibold text-foreground">Select mode</span>
               <span className="text-muted-foreground">
                 ({selectedIds.size} of {visibleWaiting.length} selected)
               </span>
@@ -186,7 +189,7 @@ export function WaitingSection({
                 size="sm"
                 disabled={selectedIds.size === 0 || batchAct.isPending}
                 onClick={() => setBatchModalOpen(true)}
-                className="h-7 text-xs gap-1 bg-emerald-700 hover:bg-emerald-800 text-white"
+                className="h-7 text-xs gap-1"
               >
                 <CheckCheck className="size-3.5" />
                 Approve ({selectedIds.size})
@@ -225,6 +228,11 @@ export function WaitingSection({
                 const hasConflict = checkCoverageConflict(request);
                 const advisory = policyAdvisoryFor(request);
                 const isItemFocused = focusedIndex === index;
+                const isOwnRequest =
+                  !!myEmployeeId && request.employee_id === myEmployeeId;
+                const employeeName =
+                  nameById.get(request.employee_id) ?? "Employee";
+                const dateLabel = formatDayShortIst(request.date);
 
                 const shortfallFlags = request as typeof request & {
                   slot?: string | null;
@@ -292,7 +300,7 @@ export function WaitingSection({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleSelect(request.id)}
-                          aria-label={`Select request for ${nameById.get(request.employee_id)}`}
+                          aria-label={`Select ${employeeName}'s request for ${dateLabel}`}
                           className="size-4 rounded border-input cursor-pointer accent-primary"
                         />
                       )}
@@ -300,67 +308,79 @@ export function WaitingSection({
                         {nameById.get(request.employee_id) ?? "Employee"}
                       </span>
                       <span className="tabular-nums text-xs text-muted-foreground">
-                        {request.date}
+                        {dateLabel}
                       </span>
                       {codeChip(request.code_id)}
                       <StatusChip status={visible} />
                       {request.request_kind === "regularization" && (
-                        <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        <span className="inline-flex items-center rounded border border-border px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                           Attendance correction
                         </span>
                       )}
                       {isStepIn && (
-                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+                        <span className="inline-flex items-center rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
                           Step-in
                         </span>
                       )}
                       {hasConflict && (
                         <span
-                          className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text"
+                          className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive-text"
                           title="Another team member has pending or approved leave on this date"
                         >
                           <AlertTriangle className="size-3" />
-                          Coverage Conflict
+                          Coverage conflict
                         </span>
                       )}
                       {advisory && (
                         <span
-                          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400"
+                          className="inline-flex items-center rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text"
                           title="Advisory only — this does not block your decision"
                         >
                           {advisory}
                         </span>
                       )}
                       {hasShortfall && (
-                        <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
-                          Balance Shortfall
+                        <span className="inline-flex items-center rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
+                          Balance shortfall
                         </span>
                       )}
                       <span className="text-xs text-muted-foreground">
                         Step {stage.stage_order}:{" "}
                         {ROLE_LABEL[stage.approver_role]} review
                       </span>
+                      {isOwnRequest && (
+                        <span
+                          className="inline-flex items-center rounded border border-info/40 bg-info/10 px-1.5 py-0.5 text-xs font-medium text-info-text"
+                          title="You can't decide your own request. Another approver will."
+                        >
+                          Your own request
+                        </span>
+                      )}
                       {!bulkMode && (
-                        <div className="ml-auto flex items-center gap-1.5">
-                          <label className="flex items-center gap-1.5 text-xs cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={!!convertToLwpById[request.id]}
-                              onChange={(e) => {
-                                setConvertToLwpById((prev) => ({
-                                  ...prev,
-                                  [request.id]: e.target.checked,
-                                }));
-                              }}
-                              className="size-3.5 rounded border-input cursor-pointer accent-primary"
-                            />
-                            <span className="text-muted-foreground text-[11px]">
-                              Convert shortfall to LWP
-                            </span>
-                          </label>
+                        <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
+                          {hasShortfall && (
+                            <label className="flex items-center gap-1.5 text-xs cursor-pointer select-none max-md:min-h-11">
+                              <input
+                                type="checkbox"
+                                checked={!!convertToLwpById[request.id]}
+                                onChange={(e) => {
+                                  setConvertToLwpById((prev) => ({
+                                    ...prev,
+                                    [request.id]: e.target.checked,
+                                  }));
+                                }}
+                                className="size-3.5 rounded border-input cursor-pointer accent-primary"
+                              />
+                              <span className="text-muted-foreground text-xs">
+                                Convert shortfall to Loss of Pay (LOP)
+                              </span>
+                            </label>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
+                            aria-expanded={expanded}
+                            aria-label={`${expanded ? "Hide" : "View"} steps for ${employeeName}, ${dateLabel}`}
                             onClick={() =>
                               setOpen(expanded ? null : request.id)
                             }
@@ -370,13 +390,12 @@ export function WaitingSection({
                           <Button
                             variant="outline"
                             size="sm"
-                            disabled={act.isPending}
+                            disabled={act.isPending || isOwnRequest}
+                            aria-label={`Reject ${employeeName}'s request for ${dateLabel}`}
                             onClick={() => {
                               setRejectDialogTarget({
                                 requestId: request.id,
-                                employeeName:
-                                  nameById.get(request.employee_id) ??
-                                  "Employee",
+                                employeeName,
                                 date: request.date,
                               });
                               setSelectedPresetReason(
@@ -389,14 +408,15 @@ export function WaitingSection({
                           </Button>
                           <Button
                             size="sm"
-                            disabled={act.isPending}
+                            disabled={act.isPending || isOwnRequest}
+                            aria-label={`Approve ${employeeName}'s request for ${dateLabel}`}
                             onClick={() =>
                               handleApproveWithDeferredUndo(
                                 request.id,
                                 request,
                                 false,
                                 commentById[request.id]?.trim() || null,
-                                !!convertToLwpById[request.id],
+                                hasShortfall && !!convertToLwpById[request.id],
                               )
                                 .then(() =>
                                   setCommentById((prev) => {
@@ -453,7 +473,7 @@ export function WaitingSection({
                           </Label>
                           <Input
                             id={`approval-comment-${request.id}`}
-                            aria-label={`Comment for ${nameById.get(request.employee_id) ?? "Employee"}'s request`}
+                            aria-label={`Comment for ${employeeName}'s request`}
                             value={commentById[request.id] ?? ""}
                             maxLength={300}
                             placeholder="Comment (optional)"

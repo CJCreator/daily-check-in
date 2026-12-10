@@ -3,6 +3,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
+import { toUserMessage } from "@/lib/user-message";
+
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -24,6 +27,10 @@ import {
 import { getPtStateSettings, savePtStateSettings } from "./pt-state.functions";
 
 const QUERY_KEY = ["pt-state-settings"] as const;
+
+function fieldId(state: string, idx: number, key: string) {
+  return `pt-${state.replace(/\s+/g, "-")}-${idx}-${key}`;
+}
 
 /**
  * Professional Tax slabs per state. Each employee's PT follows the state of their work location;
@@ -49,7 +56,7 @@ export function PtStateRulesSection() {
       setDraft(null);
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
 
   if (isLoading) {
@@ -59,16 +66,16 @@ export function PtStateRulesSection() {
   }
   if (error || !data) {
     return (
-      <p className="text-xs text-destructive">
-        Could not load PT by state. {(error as Error | null)?.message ?? ""}
+      <p role="alert" className="text-xs text-destructive-text">
+        Could not load PT by state. {toUserMessage(error, "Try again.")}
       </p>
     );
   }
   if (!data.available) {
     return (
       <p className="text-xs text-muted-foreground">
-        PT by state needs a database update (0125) that has not been applied
-        yet. Until then everyone gets the company default PT above.
+        PT by state is not available yet. Until it is turned on everyone gets
+        the company default PT above.
       </p>
     );
   }
@@ -98,7 +105,9 @@ export function PtStateRulesSection() {
   return (
     <div className="space-y-3">
       <div>
-        <Label>Professional Tax (PT) by state</Label>
+        <p className="text-sm font-medium leading-none">
+          Professional Tax (PT) by state
+        </p>
         <p className="text-xs text-muted-foreground">
           Each person's PT follows the state of their work location. People with
           no work location, no state, or a state not set up here get the company
@@ -108,7 +117,7 @@ export function PtStateRulesSection() {
       </div>
 
       {(missing.length > 0 || data.peopleWithoutState > 0) && (
-        <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+        <div className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-foreground">
           {missing.length > 0 && (
             <p>
               Not set up yet:{" "}
@@ -155,6 +164,7 @@ export function PtStateRulesSection() {
                   variant="ghost"
                   size="sm"
                   className="h-7 text-xs"
+                  aria-label={`Remove ${state} from PT by state`}
                   onClick={() => setState(state, null)}
                 >
                   Remove
@@ -173,8 +183,14 @@ export function PtStateRulesSection() {
                     className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-6 sm:items-end"
                   >
                     <div className="space-y-1">
-                      <span>Gross from (₹)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "min")}
+                        className="text-xs font-normal"
+                      >
+                        Gross from (₹)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "min")}
                         type="number"
                         min={0}
                         className="h-7 text-xs"
@@ -188,8 +204,14 @@ export function PtStateRulesSection() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <span>Gross up to (₹, blank = no limit)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "max")}
+                        className="text-xs font-normal"
+                      >
+                        Gross up to (₹, blank = no limit)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "max")}
                         type="number"
                         min={0}
                         className="h-7 text-xs"
@@ -206,8 +228,14 @@ export function PtStateRulesSection() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <span>PT a month (₹)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "amt")}
+                        className="text-xs font-normal"
+                      >
+                        PT a month (₹)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "amt")}
                         type="number"
                         min={0}
                         className="h-7 text-xs"
@@ -221,8 +249,14 @@ export function PtStateRulesSection() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <span>Special month (1-12)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "mon")}
+                        className="text-xs font-normal"
+                      >
+                        Special month (1 to 12)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "mon")}
                         type="number"
                         min={1}
                         max={12}
@@ -245,8 +279,14 @@ export function PtStateRulesSection() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <span>PT in that month (₹)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "mamt")}
+                        className="text-xs font-normal"
+                      >
+                        PT in that month (₹)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "mamt")}
                         type="number"
                         min={0}
                         className="h-7 text-xs"
@@ -269,6 +309,7 @@ export function PtStateRulesSection() {
                       variant="ghost"
                       size="sm"
                       className="h-7 text-xs"
+                      aria-label={`Remove slab ${idx + 1} for ${state}`}
                       onClick={() =>
                         setState(state, {
                           ...r,
@@ -279,8 +320,14 @@ export function PtStateRulesSection() {
                       Remove slab
                     </Button>
                     <div className="space-y-1 sm:col-span-2">
-                      <span>Exempt gender (blank = none, e.g. female)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "gen")}
+                        className="text-xs font-normal"
+                      >
+                        Exempt gender (blank = none, e.g. female)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "gen")}
                         className="h-7 text-xs"
                         value={slab.gender_exemption?.gender ?? ""}
                         onChange={(e) =>
@@ -298,8 +345,14 @@ export function PtStateRulesSection() {
                       />
                     </div>
                     <div className="space-y-1 sm:col-span-2">
-                      <span>Exempt if gross up to (₹)</span>
+                      <Label
+                        htmlFor={fieldId(state, idx, "gmax")}
+                        className="text-xs font-normal"
+                      >
+                        Exempt if gross up to (₹)
+                      </Label>
                       <Input
+                        id={fieldId(state, idx, "gmax")}
                         type="number"
                         min={0}
                         className="h-7 text-xs"
@@ -341,7 +394,7 @@ export function PtStateRulesSection() {
                     })
                   }
                 >
-                  + Add slab
+                  Add slab
                 </Button>
               </div>
             )}

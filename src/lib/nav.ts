@@ -47,6 +47,7 @@ export type NavPath =
   | "/pilot-reconciliation"
   | "/holidays"
   | "/locations"
+  | "/settings"
   | "/settings/organization"
   | "/data-retention"
   | "/data-requests"
@@ -58,7 +59,16 @@ export type NavPath =
   | "/go-live";
 
 type NavSubItem = { to: NavPath; label: string };
-type NavItem = { to: NavPath; label: string; children?: NavSubItem[] };
+type NavItem = {
+  to: NavPath;
+  label: string;
+  children?: NavSubItem[];
+  /** True for primary-bar items the shell may collapse into "More" on narrow screens. */
+  secondary?: boolean;
+};
+
+export type SettingsGroupId =
+  "organisation" | "people" | "attendance" | "payroll" | "security" | "system";
 
 export type HubId = "team" | "people" | "payroll" | "policies" | "admin" | "me";
 
@@ -88,6 +98,13 @@ type NavRoute = {
   /** Label in the alumni nav. Without one, settled alumni cannot open the route. */
   alumniLabel?: string;
   layout: ContentLayout;
+  /**
+   * Primary-bar item that can move into a "More" menu when the header is too narrow
+   * (about 1366px laptops). Ignored for settled alumni, whose four items always show.
+   */
+  secondary?: boolean;
+  /** Listed on the /settings page, under `group`, with a one-line plain description. */
+  settings?: { group: SettingsGroupId; description: string };
 };
 
 export type NavOptions = {
@@ -103,21 +120,21 @@ const ORG = (...perms: PermissionKey[]): readonly NavGrant[] =>
  * The registry. Array order is display order inside the primary bar and inside each hub.
  * Grants follow spec 4.3 and `ROLE_PERMISSIONS`; never name a role here.
  */
-export const NAV_ROUTES: readonly NavRoute[] = [
+const BASE_ROUTES: readonly NavRoute[] = [
   // Primary bar: daily destinations.
   {
     path: "/home",
     label: "Home",
-    keywords: ["dashboard", "cockpit", "check in", "start day"],
+    keywords: ["dashboard", "check in", "check out"],
     requires: "signed-in",
     placement: "primary",
-    alumniLabel: "Alumni Vault",
+    alumniLabel: "Former employee vault",
     layout: "wide",
   },
   {
     path: "/mark",
     label: "Attendance",
-    keywords: ["calendar", "mark attendance"],
+    keywords: ["calendar", "check in", "check out"],
     requires: SELF("attendance.mark"),
     placement: "primary",
     layout: "narrow",
@@ -125,7 +142,7 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   {
     path: "/requests",
     label: "Requests",
-    paletteLabel: "My Requests",
+    paletteLabel: "My requests",
     keywords: ["leave", "regularization", "correction"],
     requires: SELF("leave.apply"),
     placement: "primary",
@@ -143,28 +160,30 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   {
     path: "/my-payslips",
     label: "Payslips",
-    paletteLabel: "My Payslips",
+    secondary: true,
+    paletteLabel: "My payslips",
     keywords: ["salary slip", "pay"],
     requires: SELF("payslip.view"),
     placement: "primary",
-    alumniLabel: "My Payslips",
+    alumniLabel: "My payslips",
     layout: "wide",
   },
   {
     path: "/my-documents",
     label: "Documents",
-    paletteLabel: "My Documents",
+    secondary: true,
+    paletteLabel: "My documents",
     keywords: ["exit letter", "files"],
     requires: SELF("documents.view"),
     placement: "primary",
-    alumniLabel: "My Documents",
+    alumniLabel: "My documents",
     layout: "wide",
   },
 
   // Me hub: the rest of self-service.
   {
     path: "/tax-declaration",
-    label: "Tax Declaration",
+    label: "Tax declaration",
     keywords: ["tds", "regime", "form 16"],
     requires: SELF("payslip.view"),
     placement: "me",
@@ -188,10 +207,10 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/profile",
-    label: "My Profile",
+    label: "My profile",
     requires: "signed-in",
     placement: "me",
-    alumniLabel: "My Profile",
+    alumniLabel: "My profile",
     layout: "narrow",
   },
   {
@@ -208,7 +227,7 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   // Team hub: approvers' views of the people they look after.
   {
     path: "/report",
-    label: "Attendance Report",
+    label: "Attendance report",
     keywords: ["matrix", "month report"],
     requires: [["reports.attendance", "team"]],
     placement: "team",
@@ -216,7 +235,7 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/work-hours",
-    label: "Work Hours",
+    label: "Work hours",
     keywords: ["shifts", "daily hours"],
     requires: [["worktime.view", "team"]],
     placement: "team",
@@ -224,7 +243,7 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/onboarding-checklist",
-    label: "Onboarding Checklist",
+    label: "Onboarding checklist",
     keywords: ["probation", "tasks"],
     requires: [["people.view", "team"]],
     placement: "team",
@@ -234,15 +253,21 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   // People hub.
   {
     path: "/employees",
-    label: "People & Teams",
-    keywords: ["directory", "employees", "find employee"],
+    label: "People",
+    keywords: [
+      "directory",
+      "employees",
+      "teams",
+      "find employee",
+      "former employee",
+    ],
     requires: [["people.view", "managed"]],
     placement: "people",
     layout: "wide",
   },
   {
     path: "/onboard",
-    label: "Onboard Employee",
+    label: "Onboard employee",
     keywords: ["invite", "new joiner"],
     requires: [["people.onboard", "managed"]],
     placement: "people",
@@ -250,21 +275,25 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/employees/bulk-upload",
-    label: "Bulk Onboarding",
+    label: "Bulk onboarding",
     requires: [["people.onboard", "managed"]],
     placement: "unlisted",
     layout: "wide",
   },
   {
     path: "/balances-import",
-    label: "Opening Leave Balances",
+    settings: {
+      group: "attendance",
+      description: "Load leave balances for people who already work with you.",
+    },
+    label: "Opening leave balances",
     requires: ORG("leave.balance.adjust"),
     placement: "people",
     layout: "wide",
   },
   {
     path: "/employees/offboarding",
-    label: "Offboarding & F&F",
+    label: "Offboarding and F&F",
     keywords: ["exit", "full and final", "settlement"],
     // fnf.settle: Admin opens it confirm-only, to confirm settlements HR prepared.
     requires: ORG("people.offboard", "fnf.settle"),
@@ -273,6 +302,10 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/assets",
+    settings: {
+      group: "people",
+      description: "Laptops, phones and other items given to people.",
+    },
     label: "Assets",
     requires: ORG("assets.manage"),
     placement: "people",
@@ -280,21 +313,29 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/documents",
-    label: "Employee Documents",
+    settings: {
+      group: "people",
+      description: "Files kept for each employee.",
+    },
+    label: "Employee documents",
     requires: ORG("documents.manage"),
     placement: "people",
     layout: "wide",
   },
   {
     path: "/letters",
-    label: "HR Letters",
+    settings: {
+      group: "people",
+      description: "Offer, experience and other letters.",
+    },
+    label: "HR letters",
     requires: ORG("letters.issue"),
     placement: "people",
     layout: "wide",
   },
   {
     path: "/hr-reports",
-    label: "HR Reports",
+    label: "HR reports",
     keywords: ["headcount", "attrition"],
     requires: ORG("reports.hr"),
     placement: "people",
@@ -304,7 +345,7 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   // Payroll hub.
   {
     path: "/payroll-runs",
-    label: "Payroll Runs",
+    label: "Payroll runs",
     keywords: ["payroll draft", "publish"],
     // payroll.publish: Admin opens it confirm-only, to publish runs HR finalized.
     requires: ORG("payroll.run", "payroll.publish"),
@@ -313,14 +354,22 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/employees/bulk-salaries",
-    label: "Bulk Salaries",
+    settings: {
+      group: "payroll",
+      description: "Update many salaries at once from a file.",
+    },
+    label: "Bulk salaries",
     requires: ORG("salary.edit"),
     placement: "payroll",
     layout: "wide",
   },
   {
     path: "/pilot-reconciliation",
-    label: "Pilot Reconciliation",
+    settings: {
+      group: "payroll",
+      description: "Compare a trial payroll with your current one.",
+    },
+    label: "Pilot reconciliation",
     requires: ORG("payroll.run"),
     placement: "payroll",
     layout: "wide",
@@ -329,7 +378,11 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   // Policies hub.
   {
     path: "/policies",
-    label: "Shifts, Leave & Exit Policy",
+    settings: {
+      group: "attendance",
+      description: "Shifts, leave rules and the exit policy.",
+    },
+    label: "Shifts, leave and exit policy",
     keywords: ["policies", "leave rules", "shifts", "exit policy"],
     requires: ORG("policies.manage"),
     placement: "policies",
@@ -337,13 +390,22 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/chains",
-    label: "Approval Chains",
+    settings: {
+      group: "attendance",
+      description: "Who approves each kind of request, and in what order.",
+    },
+    label: "Approval steps",
+    keywords: ["approval chains", "approval flow", "who approves"],
     requires: ORG("policies.manage"),
     placement: "policies",
     layout: "wide",
   },
   {
     path: "/locations",
+    settings: {
+      group: "organisation",
+      description: "Office locations used for check-in.",
+    },
     label: "Locations",
     requires: ORG("policies.manage"),
     placement: "policies",
@@ -351,15 +413,24 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/codes",
-    label: "Attendance Codes",
+    settings: {
+      group: "attendance",
+      description: "The attendance codes people pick, with their colours.",
+    },
+    label: "Attendance codes",
     requires: ORG("policies.manage"),
     placement: "policies",
     layout: "wide",
   },
   {
     path: "/salary-rules",
-    label: "Salary Rules",
-    keywords: ["tax", "pf", "esi"],
+    settings: {
+      group: "payroll",
+      description:
+        "How pay and deductions are worked out, including PF, ESI and PT.",
+    },
+    label: "Salary rules",
+    keywords: ["tax", "pf", "esi", "pt", "lop", "loss of pay"],
     requires: ORG("salary.edit"),
     placement: "policies",
     layout: "narrow",
@@ -368,6 +439,10 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   // Admin hub (spec 6: roles & access, organization, data retention, system health, audit log).
   {
     path: "/access",
+    settings: {
+      group: "people",
+      description: "Who can do what, and which teams each manager looks after.",
+    },
     label: "Roles & access",
     keywords: ["permissions", "roles", "manager teams"],
     requires: [
@@ -379,7 +454,12 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/settings/organization",
-    label: "Organization Settings",
+    settings: {
+      group: "organisation",
+      description:
+        "Company profile, payslip look, email templates and display names.",
+    },
+    label: "Organization settings",
     keywords: ["company profile", "payslip template", "email templates"],
     requires: ORG("settings.manage"),
     placement: "admin",
@@ -387,7 +467,11 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/data-retention",
-    label: "Data Retention",
+    settings: {
+      group: "security",
+      description: "How long old records are kept before they are removed.",
+    },
+    label: "Data retention",
     keywords: ["purge"],
     requires: ORG("settings.manage"),
     placement: "admin",
@@ -396,7 +480,11 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   {
     // HR only: people.edit at company scope. Matches how the page itself decides (data-requests.tsx).
     path: "/data-requests",
-    label: "Data Requests",
+    settings: {
+      group: "security",
+      description: "Handle requests to see, correct or erase personal data.",
+    },
+    label: "Data requests",
     keywords: ["privacy", "erase", "anonymise", "personal data", "dpdp"],
     requires: ORG("people.edit"),
     placement: "admin",
@@ -404,14 +492,22 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/system-health",
-    label: "System Health",
-    keywords: ["sweeps", "diagnostics", "jobs"],
+    settings: {
+      group: "system",
+      description: "Check that background jobs and services are running.",
+    },
+    label: "System health",
+    keywords: ["diagnostics", "background jobs", "errors"],
     requires: ORG("system.health"),
     placement: "admin",
     layout: "wide",
   },
   {
     path: "/audit-log",
+    settings: {
+      group: "security",
+      description: "A record of who changed what, and when.",
+    },
     label: "Audit log",
     requires: ORG("audit.view"),
     placement: "admin",
@@ -419,12 +515,37 @@ export const NAV_ROUTES: readonly NavRoute[] = [
   },
   {
     path: "/go-live",
+    settings: {
+      group: "system",
+      description:
+        "A checklist of what is still left before you start using CheckInDaily for real.",
+    },
     label: "Go-live readiness",
-    keywords: ["checklist", "cutover"],
+    keywords: ["checklist", "launch", "go live"],
     requires: ORG("system.health"),
     placement: "admin",
     layout: "narrow",
   },
+];
+
+/**
+ * The settings hub opens for anyone who opens at least one page listed on it, so it is built from
+ * the tagged routes' own grants and can never disagree with them.
+ */
+const SETTINGS_HUB_ROUTE: NavRoute = {
+  path: "/settings",
+  label: "Settings",
+  keywords: ["admin", "configuration", "setup", "preferences"],
+  requires: BASE_ROUTES.filter((route) => route.settings).flatMap((route) =>
+    route.requires === "signed-in" ? [] : route.requires,
+  ),
+  placement: "unlisted",
+  layout: "wide",
+};
+
+export const NAV_ROUTES: readonly NavRoute[] = [
+  ...BASE_ROUTES,
+  SETTINGS_HUB_ROUTE,
 ];
 
 const HUB_META: Record<HubId, { label: string; description: string }> = {
@@ -436,7 +557,7 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
   people: {
     label: "People",
     description:
-      "Directory, onboarding, departures, documents, assets, letters and HR reports.",
+      "Directory, onboarding, people who are leaving, documents, assets, letters and HR reports.",
   },
   payroll: {
     label: "Payroll",
@@ -445,7 +566,7 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
   policies: {
     label: "Policies",
     description:
-      "Shifts, leave rules, exit policy, approval chains, locations, attendance codes and salary rules.",
+      "Shifts, leave rules, exit policy, approval steps, locations, attendance codes and salary rules.",
   },
   admin: {
     label: "Admin",
@@ -475,7 +596,6 @@ export const LEGACY_REDIRECTS: Record<string, NavPath> = {
   "/attendance": "/mark",
   "/leave": "/requests",
   "/payroll": "/payroll-runs",
-  "/settings": "/settings/organization",
 };
 
 /** True when the person (roles plus alumni and skip-level state) may open the registry entry. */
@@ -524,7 +644,27 @@ export function getPrimaryNav(roles: Role[], opts?: NavOptions): NavItem[] {
         // Alumni see their four items as one flat bar, whatever their usual placement.
         Boolean(opts?.isSettledAlumni),
     )
-    .map((route) => ({ to: route.path, label: labelFor(route, opts) }));
+    .map((route) => ({
+      to: route.path,
+      label: labelFor(route, opts),
+      ...(route.secondary && !opts?.isSettledAlumni ? { secondary: true } : {}),
+    }));
+}
+
+/**
+ * The primary bar split for narrow headers: `main` always shows, `more` goes into a "More" menu
+ * when the full bar does not fit (about 1366px). Alumni and people with no secondary item get an
+ * empty `more`.
+ */
+export function getPrimaryNavSplit(
+  roles: Role[],
+  opts?: NavOptions,
+): { main: NavItem[]; more: NavItem[] } {
+  const items = getPrimaryNav(roles, opts);
+  return {
+    main: items.filter((item) => !item.secondary),
+    more: items.filter((item) => item.secondary),
+  };
 }
 
 /** The mobile bottom bar: the first four primary items (alumni: their four items). */
@@ -753,4 +893,47 @@ export function canEditEmployeeAttendance({
   }
 
   return false;
+}
+
+const SETTINGS_GROUPS: readonly { id: SettingsGroupId; label: string }[] = [
+  { id: "organisation", label: "Organisation" },
+  { id: "people", label: "People" },
+  { id: "attendance", label: "Attendance & leave" },
+  { id: "payroll", label: "Payroll" },
+  { id: "security", label: "Data & security" },
+  { id: "system", label: "System" },
+];
+
+export type SettingsHubGroup = {
+  id: SettingsGroupId;
+  label: string;
+  items: { to: NavPath; label: string; description: string }[];
+};
+
+/**
+ * The /settings page: every settings or admin page the person may open, grouped. Groups with no
+ * reachable page are left out. Settled alumni get none.
+ */
+export function getSettingsHub(
+  roles: Role[],
+  opts?: NavOptions,
+): SettingsHubGroup[] {
+  if (opts?.isSettledAlumni) return [];
+  const reachable = getReachableRoutes(roles, opts);
+  const groups: SettingsHubGroup[] = [];
+  for (const group of SETTINGS_GROUPS) {
+    const items = reachable.flatMap((route) =>
+      route.settings?.group === group.id
+        ? [
+            {
+              to: route.path,
+              label: route.label,
+              description: route.settings.description,
+            },
+          ]
+        : [],
+    );
+    if (items.length > 0) groups.push({ ...group, items });
+  }
+  return groups;
 }

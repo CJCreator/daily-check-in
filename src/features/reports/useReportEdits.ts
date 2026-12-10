@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
+
 import type { AttendanceEntry } from "@/lib/attendance";
 import {
   batchOverrideAttendanceEntries,
@@ -299,7 +301,7 @@ export function useReportEdits({
         queryClient.setQueryData(queryKey, previous);
       }
       setBulkProgress(null);
-      toast.error(e instanceof Error ? e.message : String(e));
+      toastError(e, "Couldn't update those days. Please try again.");
     } finally {
       queryClient.invalidateQueries({ queryKey: ["requests"] });
     }

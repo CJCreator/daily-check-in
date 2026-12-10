@@ -52,9 +52,9 @@ export function ItemizedDeductionsDialog({
     >
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Itemized Deductions</DialogTitle>
+          <DialogTitle>Itemized deductions</DialogTitle>
           <DialogDescription>
-            {editingPayslip?.employee_name} — Gross Pay:{" "}
+            {editingPayslip?.employee_name} — Gross pay:{" "}
             {formatMoney(editingPayslip?.gross_pay ?? 0)}
           </DialogDescription>
         </DialogHeader>
@@ -62,7 +62,7 @@ export function ItemizedDeductionsDialog({
         <div className="space-y-3 py-2">
           <div className="rounded-md border bg-muted/30 p-2.5 text-xs space-y-1">
             <span className="font-semibold text-muted-foreground block mb-1">
-              Statutory Deductions
+              Statutory deductions
             </span>
             <div className="grid grid-cols-2 gap-1 tabular-nums">
               <div>PF: {formatMoney(editingPayslip?.deduction_pf ?? 0)}</div>
@@ -73,17 +73,16 @@ export function ItemizedDeductionsDialog({
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs font-semibold">
-              Custom / Other Deductions
-            </Label>
+            <Label className="text-xs font-semibold">Other deductions</Label>
             {customItems.length === 0 ? (
               <p className="text-xs text-muted-foreground italic py-1">
-                No custom deduction items added.
+                No other deductions added.
               </p>
             ) : (
               customItems.map((item, idx) => (
                 <div key={item.id || idx} className="flex items-center gap-2">
                   <Input
+                    aria-label={`Deduction name ${idx + 1}`}
                     placeholder="Deduction name (e.g. Loan, Advance)"
                     value={item.name}
                     disabled={selected?.status !== "draft"}
@@ -98,6 +97,7 @@ export function ItemizedDeductionsDialog({
                     type="number"
                     min={0}
                     step="0.01"
+                    aria-label={`Amount for ${item.name.trim() || `deduction ${idx + 1}`}`}
                     placeholder="Amount"
                     value={item.amount || ""}
                     disabled={selected?.status !== "draft"}
@@ -115,13 +115,14 @@ export function ItemizedDeductionsDialog({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                      size="icon-sm"
+                      aria-label={`Remove ${item.name.trim() || "deduction"}`}
+                      className="text-muted-foreground hover:text-destructive-text"
                       onClick={() => {
                         setCustomItems(customItems.filter((_, i) => i !== idx));
                       }}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="size-4" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -146,14 +147,14 @@ export function ItemizedDeductionsDialog({
                 }}
               >
                 <Plus className="mr-1 h-3.5 w-3.5" />
-                Add Deduction Item
+                Add deduction
               </Button>
             )}
           </div>
 
           <div className="mt-4 rounded-md bg-muted/50 p-2.5 text-xs space-y-1">
             <div className="flex justify-between">
-              <span>Itemized Subtotal:</span>
+              <span>Itemized subtotal</span>
               <span className="font-medium tabular-nums">
                 {formatMoney(
                   customItems.reduce(
@@ -164,7 +165,7 @@ export function ItemizedDeductionsDialog({
               </span>
             </div>
             <div className="flex justify-between font-semibold border-t pt-1">
-              <span>Total Deductions:</span>
+              <span>Total deductions</span>
               <span className="tabular-nums">
                 {formatMoney(
                   Number(editingPayslip?.deduction_pf ?? 0) +
@@ -201,15 +202,20 @@ export function ItemizedDeductionsDialog({
                     return;
                   }
                 }
-                await saveDeduction.mutateAsync({
-                  payslipId: editingPayslip.id,
-                  itemizedDeductions: customItems,
-                });
+                try {
+                  await saveDeduction.mutateAsync({
+                    payslipId: editingPayslip.id,
+                    itemizedDeductions: customItems,
+                  });
+                } catch {
+                  // The save hook already showed the error; keep the dialog open.
+                  return;
+                }
                 setEditingPayslip(null);
                 toast.success("Deductions updated");
               }}
             >
-              Save Deductions
+              Save deductions
             </Button>
           )}
         </DialogFooter>

@@ -14,10 +14,7 @@ export function CodeLegend({ codes }: { codes: Iterable<AttendanceCode> }) {
         {list.map((c) => (
           <li key={c.id} className="flex items-center gap-1.5">
             <span
-              title={c.label}
-              aria-label={`${c.short_code}: ${c.label}`}
-              tabIndex={0}
-              className="inline-flex min-w-7 items-center justify-center rounded border px-1.5 py-0.5 text-[11px] font-semibold"
+              className="inline-flex min-w-7 items-center justify-center rounded border px-1.5 py-0.5 text-xs font-semibold"
               style={
                 c.color
                   ? { backgroundColor: c.color, color: contrastText(c.color) }

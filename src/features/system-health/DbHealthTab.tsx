@@ -1,4 +1,4 @@
-import { formatTimeIst } from "@/lib/format";
+import { formatTimeIst, plural } from "@/lib/format";
 import {
   AlertTriangle,
   Check,
@@ -14,6 +14,7 @@ import { QueryState } from "@/components/QueryState";
 import type { QueryLike } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 import type { DatabaseHealthReport } from "@/lib/database-health.functions";
 
 export type DbStatusFilter = "all" | "attention" | "passed";
@@ -42,61 +43,59 @@ export function DbHealthTab({
           {/* Status Summary Banner */}
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="rounded-md border bg-card p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">
-                Database &amp; Schema Status
+              <div className="text-xs font-medium text-muted-foreground">
+                Data setup status
               </div>
               <div className="mt-1 flex items-center gap-2 text-sm font-semibold">
                 {dbHealth?.isHealthy ? (
                   <>
-                    <ShieldCheck className="size-4 text-emerald-500" />
-                    <span className="text-emerald-800 dark:text-emerald-400">
-                      Compliant
-                    </span>
+                    <ShieldCheck className="size-4 text-success-text" />
+                    <span className="text-success-text">All in place</span>
                   </>
                 ) : (
                   <>
                     <ShieldAlert className="size-4 text-destructive-text" />
                     <span className="text-destructive-text">
-                      Attention Required
+                      Needs attention
                     </span>
                   </>
                 )}
               </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
+              <div className="mt-0.5 text-xs text-muted-foreground">
                 {dbHealth?.isHealthy
-                  ? "All required tables, columns, and constraints verified."
-                  : `${dbHealth?.summary.failed ?? 0} failed, ${dbHealth?.summary.warnings ?? 0} warning(s)`}
+                  ? "Everything CheckInDaily needs is set up."
+                  : `${dbHealth?.summary.failed ?? 0} failed, ${plural(dbHealth?.summary.warnings ?? 0, "warning")}`}
               </div>
             </div>
 
             <div className="rounded-md border bg-card p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">
-                Total Diagnostic Checks
+              <div className="text-xs font-medium text-muted-foreground">
+                Checks run
               </div>
               <div className="mt-1 text-sm font-semibold tabular-nums">
-                {dbHealth?.summary.total ?? 0} Checks Evaluated
+                {plural(dbHealth?.summary.total ?? 0, "check")} run
               </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
-                Across 5 security &amp; schema dimensions
-              </div>
-            </div>
-
-            <div className="rounded-md border bg-card p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">
-                Passed Checks
-              </div>
-              <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold tabular-nums text-emerald-800 dark:text-emerald-400">
-                <CheckCircle2 className="size-4 text-emerald-500" />
-                {dbHealth?.summary.passed ?? 0} Passed
-              </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
-                Active in public schema
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                Across 5 areas of your data setup
               </div>
             </div>
 
             <div className="rounded-md border bg-card p-3">
-              <div className="text-[11px] font-medium text-muted-foreground">
-                Failed / Unapplied
+              <div className="text-xs font-medium text-muted-foreground">
+                Passed
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold tabular-nums text-success-text">
+                <CheckCircle2 className="size-4 text-success-text" />
+                {dbHealth?.summary.passed ?? 0} passed
+              </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                Working as expected
+              </div>
+            </div>
+
+            <div className="rounded-md border bg-card p-3">
+              <div className="text-xs font-medium text-muted-foreground">
+                Problems found
               </div>
               <div
                 className={`mt-1 flex items-center gap-1.5 text-sm font-semibold tabular-nums ${
@@ -108,15 +107,15 @@ export function DbHealthTab({
                 {(dbHealth?.summary.failed ?? 0) > 0 ? (
                   <XCircle className="size-4 text-destructive-text" />
                 ) : (
-                  <CheckCircle2 className="size-4 text-emerald-500" />
+                  <CheckCircle2 className="size-4 text-success-text" />
                 )}
-                {dbHealth?.summary.failed ?? 0} Failed,{" "}
-                {dbHealth?.summary.warnings ?? 0} Warn
+                {dbHealth?.summary.failed ?? 0} failed,{" "}
+                {plural(dbHealth?.summary.warnings ?? 0, "warning")}
               </div>
-              <div className="mt-0.5 text-[11px] text-muted-foreground">
+              <div className="mt-0.5 text-xs text-muted-foreground">
                 {dbHealth?.timestamp
-                  ? `Scanned at ${formatTimeIst(dbHealth.timestamp)}`
-                  : "No scan run yet"}
+                  ? `Checked at ${formatTimeIst(dbHealth.timestamp)}`
+                  : "No check run yet"}
               </div>
             </div>
           </div>
@@ -138,45 +137,56 @@ export function DbHealthTab({
               .join("\n\n");
 
             return (
-              <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
+              <div className="rounded-md border border-warning/30 bg-warning/5 p-4 space-y-3">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-300">
-                      <Terminal className="size-4 text-amber-800 dark:text-amber-400" />
-                      Manual Database Remediation Script (
-                      {remediationItems.length} action
-                      {remediationItems.length === 1 ? "" : "s"})
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-warning-text">
+                      <Terminal className="size-4" aria-hidden="true" />
+                      {plural(remediationItems.length, "setup fix")} needed
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Execute this idempotent SQL block in your Supabase SQL
-                      editor to apply missing columns, constraints, and
-                      triggers.
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Some parts of your data setup are missing. Share the fix
+                      script below with your developer.
                     </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      copyToClipboard(combinedSql, "all_remediation")
-                    }
-                    className="h-8 gap-1.5 text-xs border-amber-500/40 text-amber-900 dark:text-amber-200 hover:bg-amber-500/10"
-                  >
-                    {copiedId === "all_remediation" ? (
-                      <>
-                        <Check className="size-3.5 text-emerald-500" />
-                        Copied All SQL!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-3.5" />
-                        Copy All Remediation SQL
-                      </>
-                    )}
-                  </Button>
                 </div>
-                <pre className="max-h-56 overflow-auto rounded bg-card/80 p-3 font-mono text-[11px] text-foreground border leading-relaxed">
-                  {combinedSql}
-                </pre>
+                <details className="group">
+                  <summary className="cursor-pointer text-xs font-medium text-foreground">
+                    Advanced: fix script for your developer
+                  </summary>
+                  <div className="mt-2 space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Safe to run more than once. Run it in the Supabase SQL
+                      editor to add the missing columns, rules and triggers.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        copyToClipboard(combinedSql, "all_remediation")
+                      }
+                      className="gap-1.5 text-xs border-warning/40 text-warning-text hover:bg-warning/10"
+                    >
+                      {copiedId === "all_remediation" ? (
+                        <>
+                          <Check
+                            className="size-3.5 text-success-text"
+                            aria-hidden="true"
+                          />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="size-3.5" aria-hidden="true" />
+                          Copy fix script
+                        </>
+                      )}
+                    </Button>
+                    <pre className="max-h-56 overflow-auto rounded bg-card/80 p-3 font-mono text-xs text-foreground border leading-relaxed">
+                      {combinedSql}
+                    </pre>
+                  </div>
+                </details>
               </div>
             );
           })()}
@@ -189,7 +199,7 @@ export function DbHealthTab({
                   htmlFor="db-cat-filter"
                   className="text-xs text-muted-foreground"
                 >
-                  Category:
+                  Area:
                 </Label>
                 <select
                   id="db-cat-filter"
@@ -197,60 +207,42 @@ export function DbHealthTab({
                   onChange={(e) => setDbCategoryFilter(e.target.value)}
                   className="h-8 rounded-md border bg-background px-2 text-xs"
                 >
-                  <option value="all">All Categories</option>
-                  <option value="tables">Core Tables &amp; Schema</option>
-                  <option value="columns">Payroll Engine Columns</option>
-                  <option value="constraints">
-                    Constraints &amp; Integrity
-                  </option>
-                  <option value="triggers">Functions &amp; Triggers</option>
-                  <option value="rls">Row-Level Security (RLS)</option>
+                  <option value="all">All areas</option>
+                  <option value="tables">Core data</option>
+                  <option value="columns">Payroll data</option>
+                  <option value="constraints">Data rules</option>
+                  <option value="triggers">Automatic actions</option>
+                  <option value="rls">Who can see what</option>
                 </select>
               </div>
 
-              <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setDbStatusFilter("all")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    dbStatusFilter === "all"
-                      ? "bg-background shadow-xs text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  All ({dbHealth?.checks.length ?? 0})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDbStatusFilter("attention")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    dbStatusFilter === "attention"
-                      ? "bg-background shadow-xs text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Attention Required (
-                  {(dbHealth?.summary.failed ?? 0) +
-                    (dbHealth?.summary.warnings ?? 0)}
-                  )
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDbStatusFilter("passed")}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    dbStatusFilter === "passed"
-                      ? "bg-background shadow-xs text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Passed ({dbHealth?.summary.passed ?? 0})
-                </button>
-              </div>
+              <ToggleGroup<DbStatusFilter>
+                label="Show checks"
+                value={dbStatusFilter}
+                onValueChange={setDbStatusFilter}
+                options={[
+                  {
+                    value: "all",
+                    label: `All (${dbHealth?.checks.length ?? 0})`,
+                  },
+                  {
+                    value: "attention",
+                    label: `Needs attention (${
+                      (dbHealth?.summary.failed ?? 0) +
+                      (dbHealth?.summary.warnings ?? 0)
+                    })`,
+                  },
+                  {
+                    value: "passed",
+                    label: `Passed (${dbHealth?.summary.passed ?? 0})`,
+                  },
+                ]}
+              />
             </div>
 
             <div className="text-xs text-muted-foreground">
               Showing{" "}
-              {
+              {plural(
                 (dbHealth?.checks ?? [])
                   .filter((c) =>
                     dbCategoryFilter === "all"
@@ -262,22 +254,21 @@ export function DbHealthTab({
                       return c.status === "fail" || c.status === "warn";
                     if (dbStatusFilter === "passed") return c.status === "pass";
                     return true;
-                  }).length
-              }{" "}
-              item(s)
+                  }).length,
+                "check",
+              )}
             </div>
           </div>
 
           {/* Checks Table / Cards */}
           <div className="overflow-hidden rounded-md border bg-card">
             <div className="border-b px-4 py-2.5 text-xs font-semibold">
-              Database Schema &amp; Constraint Verification Items
+              All checks
             </div>
             <div className="divide-y">
               {(dbHealth?.checks ?? []).length === 0 ? (
                 <div className="p-8 text-center text-xs text-muted-foreground">
-                  No diagnostic check results returned. Click &quot;Re-run
-                  Diagnostic&quot; above.
+                  No check results yet. Select "Run checks again" above.
                 </div>
               ) : (
                 (dbHealth?.checks ?? [])
@@ -297,9 +288,9 @@ export function DbHealthTab({
                       key={item.id}
                       className={`p-3 text-xs transition-colors ${
                         item.status === "fail"
-                          ? "bg-rose-500/5 hover:bg-rose-500/10"
+                          ? "bg-destructive/5 hover:bg-destructive/10"
                           : item.status === "warn"
-                            ? "bg-amber-500/5 hover:bg-amber-500/10"
+                            ? "bg-warning/5 hover:bg-warning/10"
                             : "hover:bg-muted/10"
                       }`}
                     >
@@ -307,49 +298,49 @@ export function DbHealthTab({
                         <div className="flex items-start gap-2.5">
                           <div className="mt-0.5 shrink-0">
                             {item.status === "pass" && (
-                              <CheckCircle2 className="size-4 text-emerald-500" />
+                              <CheckCircle2 className="size-4 text-success-text" />
                             )}
                             {item.status === "fail" && (
                               <XCircle className="size-4 text-destructive-text" />
                             )}
                             {item.status === "warn" && (
-                              <AlertTriangle className="size-4 text-amber-500" />
+                              <AlertTriangle className="size-4 text-warning-text" />
                             )}
                           </div>
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold font-mono text-foreground">
+                              <span className="font-semibold text-foreground">
                                 {item.title}
                               </span>
-                              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                                 {item.categoryLabel}
                               </span>
                               {item.status === "pass" && (
-                                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-400">
-                                  ACTIVE
+                                <span className="rounded bg-success/15 px-1.5 py-0.5 text-xs font-semibold text-success-text">
+                                  In place
                                 </span>
                               )}
                               {item.status === "fail" && (
-                                <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[11px] font-semibold text-destructive-text">
-                                  MISSING / UNAPPLIED
+                                <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-xs font-semibold text-destructive-text">
+                                  Missing
                                 </span>
                               )}
                               {item.status === "warn" && (
-                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-400">
-                                  ATTENTION
+                                <span className="rounded bg-warning/15 px-1.5 py-0.5 text-xs font-semibold text-warning-text">
+                                  Needs attention
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {item.description}
                             </p>
                             {item.details && (
                               <p
-                                className={`text-[11px] ${
+                                className={`text-xs ${
                                   item.status === "fail"
                                     ? "text-destructive-text"
                                     : item.status === "warn"
-                                      ? "text-amber-800 dark:text-amber-400"
+                                      ? "text-warning-text"
                                       : "text-muted-foreground"
                                 }`}
                               >
@@ -358,35 +349,42 @@ export function DbHealthTab({
                             )}
                           </div>
                         </div>
-
-                        {item.remediationSql && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              copyToClipboard(item.remediationSql!, item.id)
-                            }
-                            className="h-7 shrink-0 gap-1 px-2 text-[11px]"
-                          >
-                            {copiedId === item.id ? (
-                              <>
-                                <Check className="size-3 text-emerald-500" />
-                                Copied!
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="size-3" />
-                                Copy Fix SQL
-                              </>
-                            )}
-                          </Button>
-                        )}
                       </div>
 
                       {item.remediationSql && (
-                        <div className="mt-2.5 rounded bg-muted/40 p-2 font-mono text-[11px] text-foreground border border-border/50 overflow-x-auto">
-                          <code>{item.remediationSql}</code>
-                        </div>
+                        <details className="mt-2.5">
+                          <summary className="cursor-pointer text-xs font-medium text-foreground">
+                            Advanced: fix script for your developer
+                          </summary>
+                          <div className="mt-2 space-y-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                copyToClipboard(item.remediationSql!, item.id)
+                              }
+                              className="gap-1 px-2 text-xs"
+                            >
+                              {copiedId === item.id ? (
+                                <>
+                                  <Check
+                                    className="size-3 text-success-text"
+                                    aria-hidden="true"
+                                  />
+                                  Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="size-3" aria-hidden="true" />
+                                  Copy fix script
+                                </>
+                              )}
+                            </Button>
+                            <div className="rounded bg-muted/40 p-2 font-mono text-xs text-foreground border border-border/50 overflow-x-auto">
+                              <code>{item.remediationSql}</code>
+                            </div>
+                          </div>
+                        </details>
                       )}
                     </div>
                   ))

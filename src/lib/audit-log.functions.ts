@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { requireOrgPermission } from "@/lib/authz.server";
+import { hasOrgPermission, requireOrgPermission } from "@/lib/authz.server";
 import {
   AUDIT_EXPORT_CAP,
   AUDIT_PAGE_SIZE,
@@ -12,6 +12,7 @@ import {
   escapeLike,
   normalizeFilters,
   redactMetadata,
+  redactPayAmounts,
   type AuditFilters,
   type AuditRow,
 } from "@/lib/audit-log";
@@ -74,18 +75,28 @@ type DbRow = {
 const COLUMNS =
   "id, created_at, actor_user_id, action, entity_type, entity_id, metadata";
 
-function toRows(rows: DbRow[], names: Map<string, string>): AuditRow[] {
-  return rows.map((r) => ({
-    id: r.id,
-    createdAt: r.created_at,
-    actorUserId: r.actor_user_id,
-    actorName: names.get(r.actor_user_id) ?? null,
-    action: r.action,
-    entityType: r.entity_type,
-    entityId: r.entity_id,
-    // Secrets are masked here, so they never leave the server.
-    metadata: redactMetadata(r.metadata) as AuditRow["metadata"],
-  }));
+function toRows(
+  rows: DbRow[],
+  names: Map<string, string>,
+  canSeePay: boolean,
+): AuditRow[] {
+  return rows.map((r) => {
+    // Secrets are masked here, so they never leave the server. Pay amounts too, unless the
+    // viewer has salary access (owner's choice: Admins see who changed pay, not the amounts).
+    const safe = redactMetadata(r.metadata);
+    return {
+      id: r.id,
+      createdAt: r.created_at,
+      actorUserId: r.actor_user_id,
+      actorName: names.get(r.actor_user_id) ?? null,
+      action: r.action,
+      entityType: r.entity_type,
+      entityId: r.entity_id,
+      metadata: (canSeePay
+        ? safe
+        : redactPayAmounts(safe)) as AuditRow["metadata"],
+    };
+  });
 }
 
 type PageInput = { filters: AuditFilters; cursor: string | null };
@@ -129,8 +140,9 @@ export const listAuditLogs = createServerFn({ method: "POST" })
       page.map((r) => r.actor_user_id),
     );
     const last = page[page.length - 1];
+    const canSeePay = await hasOrgPermission(context.supabase, "salary.view");
     return {
-      rows: toRows(page, names),
+      rows: toRows(page, names, canSeePay),
       nextCursor:
         all.length > AUDIT_PAGE_SIZE && last
           ? encodeCursor({ createdAt: last.created_at, id: last.id })
@@ -187,7 +199,8 @@ export const exportAuditLogs = createServerFn({ method: "POST" })
       db,
       collected.map((r) => r.actor_user_id),
     );
-    const rows = toRows(collected, names);
+    const canSeePay = await hasOrgPermission(context.supabase, "salary.view");
+    const rows = toRows(collected, names, canSeePay);
     const truncated = more && collected.length >= AUDIT_EXPORT_CAP;
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");

@@ -93,18 +93,45 @@ export function yearInIst(
   return Number(fmt(value, { year: "numeric" }).replace(/\D/g, "")) || NaN;
 }
 
-/** Money in rupees, en-IN grouping, for example "₹1,23,456" (no paise unless asked). */
-export function formatRupees(
-  amount: number | null | undefined,
-  options: { decimals?: number } = {},
+/**
+ * The one way to show money: rupees, en-IN grouping (lakh/crore), for example
+ * "₹1,23,456" or "₹1,23,456.50". Missing or non-numeric amounts show "—" (not a fake "₹0").
+ * `decimals`: "auto" (the default, owner's choice) shows 2 decimals only when the amount
+ * has paise; a number fixes the paise.
+ */
+export function formatInr(
+  amount: number | string | null | undefined,
+  options: { decimals?: number | "auto"; fallback?: string } = {},
 ): string {
-  const decimals = options.decimals ?? 0;
+  const fallback = options.fallback ?? "—";
+  if (amount === null || amount === undefined || amount === "") return fallback;
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return fallback;
+  let decimals = options.decimals ?? "auto";
+  if (decimals === "auto") {
+    decimals = Math.round(n * 100) % 100 === 0 ? 0 : 2;
+  }
   return new Intl.NumberFormat(LOCALE, {
     style: "currency",
     currency: "INR",
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).format(Number(amount ?? 0));
+  }).format(n);
+}
+
+/**
+ * Money in rupees, en-IN grouping: "₹1,23,456", or "₹1,23,456.50" when there are paise
+ * (owner's choice: paise only when there are any). Kept for older callers, where a
+ * missing amount means zero (a blank payslip deduction is ₹0). New code should use formatInr.
+ */
+export function formatRupees(
+  amount: number | null | undefined,
+  options: { decimals?: number | "auto" } = {},
+): string {
+  return formatInr(Number(amount ?? 0), {
+    ...options,
+    decimals: options.decimals ?? "auto",
+  });
 }
 
 /** A plain number with en-IN grouping, for example "1,23,456". */
@@ -119,4 +146,60 @@ export function formatNumberIn(
       ? { maximumFractionDigits: 3 }
       : { minimumFractionDigits: decimals, maximumFractionDigits: decimals },
   ).format(Number(amount ?? 0));
+}
+
+/**
+ * Short day label in IST, for example "Wed 9 Dec". The year is added only when
+ * it is not the current year ("Wed 9 Dec 2027"). Empty text for a bad date.
+ */
+export function formatDayShortIst(
+  value: Date | string | number | null | undefined,
+  now: Date = new Date(),
+): string {
+  const d = toDateOrDay(value);
+  if (!d) return "";
+  const sameYear = yearInIst(d) === yearInIst(now);
+  return fmt(d, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).replace(/,/g, "");
+}
+
+/**
+ * Relative time for recent events: "just now", "5 min ago", "3 h ago",
+ * "2 days ago". After 7 days (or for a future time) it shows the date, for
+ * example "1 Dec 2026". Empty text for a bad date.
+ */
+export function formatRelativeIst(
+  value: Date | string | number | null | undefined,
+  now: Date = new Date(),
+): string {
+  const d = toDateOrDay(value);
+  if (!d) return "";
+  const diff = now.getTime() - d.getTime();
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  if (diff < 0 || diff > 7 * DAY) return formatDateIst(d);
+  if (diff < MIN) return "just now";
+  if (diff < HOUR) return `${Math.floor(diff / MIN)} min ago`;
+  if (diff < DAY) return `${Math.floor(diff / HOUR)} h ago`;
+  const days = Math.floor(diff / DAY);
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+/**
+ * Count plus the right word: plural(1, "account") is "1 account",
+ * plural(3, "account") is "3 accounts", plural(2, "person", "people") is
+ * "2 people". The count uses en-IN grouping ("12,345 accounts").
+ */
+export function plural(
+  count: number,
+  singular: string,
+  pluralForm?: string,
+): string {
+  const word = count === 1 ? singular : (pluralForm ?? `${singular}s`);
+  return `${formatNumberIn(count)} ${word}`;
 }

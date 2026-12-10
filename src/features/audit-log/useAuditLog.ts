@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
+import { toastError } from "@/lib/friendly-error";
 
 import { downloadTextFile } from "@/features/payroll/helpers";
 import type { AuditFilters, AuditRow } from "@/lib/audit-log";
@@ -29,6 +30,6 @@ export function useAuditExport(filters: AuditFilters) {
           : `Exported ${result.rowCount} rows.`,
       );
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err) => toastError(err),
   });
 }

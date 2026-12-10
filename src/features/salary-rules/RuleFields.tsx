@@ -1,3 +1,5 @@
+import { X } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -58,7 +60,9 @@ export function RuleFields({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-cl`}>Casual leave allowance (mo)</Label>
+          <Label htmlFor={`${idPrefix}-cl`}>
+            Casual leave allowance (per month)
+          </Label>
           <Input
             id={`${idPrefix}-cl`}
             type="number"
@@ -74,7 +78,9 @@ export function RuleFields({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-la`}>Late arrivals per LOP day</Label>
+          <Label htmlFor={`${idPrefix}-la`}>
+            Late arrivals per Loss of Pay (LOP) day
+          </Label>
           <Input
             id={`${idPrefix}-la`}
             type="number"
@@ -90,7 +96,7 @@ export function RuleFields({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-basic`}>Basic Wage Ratio (%)</Label>
+          <Label htmlFor={`${idPrefix}-basic`}>Basic pay (% of gross)</Label>
           <Input
             id={`${idPrefix}-basic`}
             type="number"
@@ -104,7 +110,9 @@ export function RuleFields({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-pt`}>Professional Tax (₹)</Label>
+          <Label htmlFor={`${idPrefix}-pt`}>
+            Professional Tax (PT) amount (₹)
+          </Label>
           <Input
             id={`${idPrefix}-pt`}
             type="number"
@@ -118,7 +126,7 @@ export function RuleFields({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-pt-thresh`}>
-            PT Gross Threshold (₹)
+            PT gross threshold (₹)
           </Label>
           <Input
             id={`${idPrefix}-pt-thresh`}
@@ -133,7 +141,7 @@ export function RuleFields({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-carry`}>
-            Max CL Carry Forward (days)
+            Maximum casual leave carried forward (days)
           </Label>
           <Input
             id={`${idPrefix}-carry`}
@@ -150,7 +158,7 @@ export function RuleFields({
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor={`${idPrefix}-weekoff`}>Week-Off Schedule</Label>
+          <Label htmlFor={`${idPrefix}-weekoff`}>Week-off schedule</Label>
           <Select
             value={value.week_off_pattern}
             onValueChange={(val) =>
@@ -162,21 +170,23 @@ export function RuleFields({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="five_day">
-                5-Day Week (Saturday & Sunday off)
+                5-day week (Saturday and Sunday off)
               </SelectItem>
               <SelectItem value="six_day">
-                6-Day Week (Sunday only off)
+                6-day week (Sunday only off)
               </SelectItem>
               <SelectItem value="alternate_saturday">
-                Alternate Saturdays (2nd & 4th Sat + all Sundays)
+                Alternate Saturdays (2nd and 4th Saturday, plus all Sundays)
               </SelectItem>
-              <SelectItem value="custom">Custom</SelectItem>
+              <SelectItem value="custom">Custom days</SelectItem>
             </SelectContent>
           </Select>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-divisor`}>Pay Divisor Strategy</Label>
+          <Label htmlFor={`${idPrefix}-divisor`}>
+            Days used to work out daily pay
+          </Label>
           <Select
             value={value.pay_divisor_strategy || "fixed_standard_days"}
             onValueChange={(val) =>
@@ -186,32 +196,44 @@ export function RuleFields({
               })
             }
           >
-            <SelectTrigger id={`${idPrefix}-divisor`} className="h-9">
-              <SelectValue placeholder="Select divisor strategy" />
+            <SelectTrigger
+              id={`${idPrefix}-divisor`}
+              className="h-9"
+              aria-describedby={`${idPrefix}-divisor-hint`}
+            >
+              <SelectValue placeholder="Choose how daily pay is worked out" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="fixed_standard_days">
-                Fixed Standard Days (e.g. 30)
+                Same number of days every month (for example 30)
               </SelectItem>
               <SelectItem value="actual_calendar_days">
-                Actual Calendar Days (28–31)
+                Days in that month (28 to 31)
               </SelectItem>
               <SelectItem value="actual_working_days">
-                Actual Working Days (excl. Week-offs/Holidays)
+                Working days only (no week-offs or holidays)
               </SelectItem>
             </SelectContent>
           </Select>
+          <p
+            id={`${idPrefix}-divisor-hint`}
+            className="text-xs text-muted-foreground"
+          >
+            Monthly pay is divided by this many days to get one day of pay. It
+            is used for Loss of Pay (LOP) deductions.
+          </p>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-cutoff`}>Payroll Cut-off Day</Label>
+          <Label htmlFor={`${idPrefix}-cutoff`}>Payroll cut-off day</Label>
           <Input
             id={`${idPrefix}-cutoff`}
             type="number"
             min={0}
             max={31}
             step="1"
-            placeholder="0 for Month-End"
+            placeholder="0 for month end"
+            aria-describedby={`${idPrefix}-cutoff-hint`}
             value={value.payroll_cutoff_day ?? 0}
             onChange={(e) =>
               onChange({
@@ -220,10 +242,17 @@ export function RuleFields({
               })
             }
           />
+          <p
+            id={`${idPrefix}-cutoff-hint`}
+            className="text-xs text-muted-foreground"
+          >
+            Attendance after this day of the month goes into the next payroll.
+            Use 0 to count the whole month.
+          </p>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-hra`}>HRA Ratio (% of Basic)</Label>
+          <Label htmlFor={`${idPrefix}-hra`}>HRA (% of basic pay)</Label>
           <Input
             id={`${idPrefix}-hra`}
             type="number"
@@ -241,10 +270,19 @@ export function RuleFields({
         </div>
 
         {value.week_off_pattern === "custom" && (
-          <div className="space-y-1.5 sm:col-span-3">
+          <div
+            className="space-y-1.5 sm:col-span-3"
+            role="group"
+            aria-labelledby={`${idPrefix}-custom-off-label`}
+          >
             {/* D12: custom week-off days are configurable in the UI and
                 persisted to custom_week_off_days. */}
-            <Label>Custom Week-Off Days</Label>
+            <p
+              id={`${idPrefix}-custom-off-label`}
+              className="text-sm font-medium leading-none"
+            >
+              Custom week-off days
+            </p>
             <div className="flex flex-wrap gap-3">
               {WEEKDAY_LABELS.map((day) => {
                 const checked = (value.custom_week_off_days ?? []).includes(
@@ -275,16 +313,16 @@ export function RuleFields({
 
         <div className="space-y-1.5 sm:col-span-3 border-t pt-3">
           <div className="flex items-center justify-between">
-            <Label>
+            <p className="text-sm font-medium leading-none">
               {isOrg
                 ? "Company default PT slabs (used when a person's work state is not set up)"
                 : "Default PT slabs for this team (used when a person's work state is not set up)"}
-            </Label>
+            </p>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 text-xs"
+              className="text-xs"
               onClick={() => {
                 const existing = value.pt_slabs ?? [];
                 onChange({
@@ -296,7 +334,7 @@ export function RuleFields({
                 });
               }}
             >
-              + Add Slab
+              Add slab
             </Button>
           </div>
           {!value.pt_slabs || value.pt_slabs.length === 0 ? (
@@ -313,12 +351,16 @@ export function RuleFields({
                 >
                   <div className="flex items-center gap-2 text-sm">
                     <div className="flex-1">
-                      <Label className="text-xs text-muted-foreground">
-                        Min Gross (₹)
+                      <Label
+                        htmlFor={`${idPrefix}-slab-${idx}-min`}
+                        className="text-xs text-muted-foreground"
+                      >
+                        Minimum gross (₹)
                       </Label>
                       <Input
+                        id={`${idPrefix}-slab-${idx}-min`}
                         type="number"
-                        placeholder="Min Gross"
+                        placeholder="Minimum gross"
                         value={slab.min_gross}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -332,12 +374,16 @@ export function RuleFields({
                     </div>
                     <span className="mt-4">to</span>
                     <div className="flex-1">
-                      <Label className="text-xs text-muted-foreground">
-                        Max Gross (empty for ∞)
+                      <Label
+                        htmlFor={`${idPrefix}-slab-${idx}-max`}
+                        className="text-xs text-muted-foreground"
+                      >
+                        Maximum gross (leave empty for no limit)
                       </Label>
                       <Input
+                        id={`${idPrefix}-slab-${idx}-max`}
                         type="number"
-                        placeholder="Max Gross"
+                        placeholder="Maximum gross"
                         value={slab.max_gross ?? ""}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -354,10 +400,14 @@ export function RuleFields({
                     </div>
                     <span className="mt-4">= ₹</span>
                     <div className="w-24">
-                      <Label className="text-xs text-muted-foreground">
-                        Standard PT
+                      <Label
+                        htmlFor={`${idPrefix}-slab-${idx}-amount`}
+                        className="text-xs text-muted-foreground"
+                      >
+                        PT amount
                       </Label>
                       <Input
+                        id={`${idPrefix}-slab-${idx}-amount`}
                         type="number"
                         placeholder="Amount"
                         value={slab.amount}
@@ -375,8 +425,9 @@ export function RuleFields({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
-                        className="h-8 text-destructive px-2"
+                        size="icon-sm"
+                        className="text-destructive-text"
+                        aria-label={`Remove slab ${idx + 1}`}
                         onClick={() => {
                           const next = (value.pt_slabs ?? []).filter(
                             (_, i) => i !== idx,
@@ -387,7 +438,7 @@ export function RuleFields({
                           });
                         }}
                       >
-                        ✕
+                        <X aria-hidden="true" />
                       </Button>
                     </div>
                   </div>
@@ -396,7 +447,7 @@ export function RuleFields({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1.5 border-t border-dashed">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium text-muted-foreground whitespace-nowrap">
-                        Month Override:
+                        Month override:
                       </span>
                       <Input
                         type="number"
@@ -404,6 +455,7 @@ export function RuleFields({
                         max={12}
                         className="h-7 text-xs w-16"
                         placeholder="Month"
+                        aria-label={`Slab ${idx + 1} override month (1 to 12)`}
                         value={slab.month_override?.month ?? ""}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -426,6 +478,7 @@ export function RuleFields({
                         type="number"
                         className="h-7 text-xs w-20"
                         placeholder="Amount"
+                        aria-label={`Slab ${idx + 1} override amount (₹)`}
                         value={slab.month_override?.amount ?? ""}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -446,12 +499,13 @@ export function RuleFields({
 
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium text-muted-foreground whitespace-nowrap">
-                        Gender Exemption:
+                        Gender exemption:
                       </span>
                       <Input
                         type="text"
                         className="h-7 text-xs w-20"
                         placeholder="Gender"
+                        aria-label={`Slab ${idx + 1} exempt gender`}
                         value={slab.gender_exemption?.gender ?? ""}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -466,11 +520,12 @@ export function RuleFields({
                           onChange({ ...value, pt_slabs: next });
                         }}
                       />
-                      <span>Max Gross: ₹</span>
+                      <span>Maximum gross: ₹</span>
                       <Input
                         type="number"
                         className="h-7 text-xs w-24"
-                        placeholder="Max Gross"
+                        placeholder="Maximum gross"
+                        aria-label={`Slab ${idx + 1} exemption maximum gross (₹)`}
                         value={slab.gender_exemption?.max_gross ?? ""}
                         onChange={(e) => {
                           const next = [...(value.pt_slabs ?? [])];
@@ -512,12 +567,12 @@ export function RuleFields({
 
       {isOrg && (
         <div className="border-t pt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
-            Statutory Rates & Thresholds (Org-Wide Only)
+          <h3 className="text-xs font-semibold text-muted-foreground mb-3">
+            PF and ESI rates (company-wide only)
           </h3>
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}-pf-rate`}>PF Rate (%)</Label>
+              <Label htmlFor={`${idPrefix}-pf-rate`}>PF rate (%)</Label>
               <Input
                 id={`${idPrefix}-pf-rate`}
                 type="number"
@@ -534,9 +589,10 @@ export function RuleFields({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}-pf-cap`}>PF Wage Ceiling (₹)</Label>
+              <Label htmlFor={`${idPrefix}-pf-cap`}>PF wage ceiling (₹)</Label>
               <Input
                 id={`${idPrefix}-pf-cap`}
+                aria-describedby={`${idPrefix}-pf-cap-hint`}
                 type="number"
                 min={0}
                 step="500"
@@ -558,7 +614,7 @@ export function RuleFields({
               </p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={`${idPrefix}-esi-rate`}>ESI Rate (%)</Label>
+              <Label htmlFor={`${idPrefix}-esi-rate`}>ESI rate (%)</Label>
               <Input
                 id={`${idPrefix}-esi-rate`}
                 type="number"
@@ -576,7 +632,7 @@ export function RuleFields({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`${idPrefix}-esi-thresh`}>
-                ESI Gross Threshold (₹)
+                ESI gross threshold (₹)
               </Label>
               <Input
                 id={`${idPrefix}-esi-thresh`}

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScheduledJobsHealth } from "@/components/ScheduledJobsHealth";
 import {
   DbHealthTab,
@@ -16,6 +17,7 @@ import { PerformanceTab } from "@/features/system-health/PerformanceTab";
 import { SweepsTab } from "@/features/system-health/SweepsTab";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import { cronRunsQuery, latestCronRunQuery, meQuery } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getDatabaseHealthReport } from "@/lib/database-health.functions";
 import {
@@ -28,16 +30,18 @@ import {
 export const Route = createFileRoute("/_authenticated/system-health")({
   head: () => ({
     meta: [
-      { title: "System Health — Attendance Tracker" },
+      { title: "System health — CheckInDaily" },
       {
         name: "description",
         content:
-          "Monitor scheduled approval sweeps, database integrity, and background jobs.",
+          "Check that scheduled jobs, approval timeout checks and data setup are working.",
       },
     ],
   }),
   component: SystemHealthPage,
 });
+
+type HealthTab = "sweeps" | "db-health" | "performance";
 
 function SystemHealthPage() {
   const queryClient = useQueryClient();
@@ -45,9 +49,7 @@ function SystemHealthPage() {
   // The same permission as the menu entry opens the whole page.
   const canSeeInternals = holdsAtLeast(me?.roles ?? [], "system.health", "org");
 
-  const [activeTab, setActiveTab] = useState<
-    "sweeps" | "db-health" | "performance"
-  >("sweeps");
+  const [activeTab, setActiveTab] = useState<HealthTab>("sweeps");
   const [perfDateRange, setPerfDateRange] = useState<"24h" | "7d" | "30d">(
     "7d",
   );
@@ -71,7 +73,7 @@ function SystemHealthPage() {
   const [dbStatusFilter, setDbStatusFilter] = useState<DbStatusFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Database health diagnostics query
+  // Data check query
   const getDbHealthServer = useServerFn(getDatabaseHealthReport);
   const dbHealthResult = useQuery({
     queryKey: ["admin", "database-health"],
@@ -88,7 +90,7 @@ function SystemHealthPage() {
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
-    toast.success("SQL copied to clipboard!");
+    toast.success("Fix script copied");
     setTimeout(() => setCopiedId(null), 2500);
   };
 
@@ -97,7 +99,7 @@ function SystemHealthPage() {
   const latestCronResult = useQuery(latestCronRunQuery);
   const cronRuns = cronRunsResult.data ?? [];
 
-  // Sweep trigger
+  // Approval timeout check trigger
   const runSweepServer = useServerFn(runApprovalTimeouts);
   const triggerSweep = useMutation({
     mutationFn: async () => runSweepServer({}),
@@ -106,146 +108,122 @@ function SystemHealthPage() {
       queryClient.invalidateQueries({ queryKey: ["cron-latest"] });
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       toast.success(
-        `Approval sweep completed. ${res.advanced ?? 0} stage(s) advanced.`,
+        `Approval timeout check finished. ${res.advanced ?? 0} approval step(s) moved on.`,
       );
     },
     onError: (err) => {
-      toast.error(`Sweep execution failed: ${err.message}`);
+      toastError(err, "Could not run the approval timeout check.");
     },
   });
 
   if (!canSeeInternals) {
     return (
-      <AppShell title="System Health">
+      <AppShell title="System health">
         <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You don't have access to System Health.
+          You don't have access to System health.
         </div>
       </AppShell>
     );
   }
 
-  return (
-    <AppShell title="System Health">
-      <div className="mx-auto max-w-[1600px] space-y-6 md:p-2">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs text-muted-foreground">
-              Monitor background approval sweeps, inspect execution logs, and
-              job health. Leave balance adjustments live under Policies.
-            </p>
-          </div>
+  const dbNeedsAttention = !!dbHealth && !dbHealth.isHealthy;
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveTab("sweeps")}
-                className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                  activeTab === "sweeps"
-                    ? "bg-background shadow-xs text-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Approval Sweeps ({cronRuns.length})
-              </button>
-              {canSeeInternals && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("db-health")}
-                    className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
-                      activeTab === "db-health"
-                        ? "bg-background shadow-xs text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Database className="size-3.5" />
-                    Database Diagnostics
-                    {dbHealth && !dbHealth.isHealthy && (
-                      <span className="size-2 rounded-full bg-destructive animate-pulse" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("performance")}
-                    className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
-                      activeTab === "performance"
-                        ? "bg-background shadow-xs text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Activity className="size-3.5" />
-                    Performance (RUM)
-                  </button>
-                </>
-              )}
-            </div>
+  return (
+    <AppShell title="System health">
+      <div className="mx-auto max-w-[1600px] space-y-6 md:p-2">
+        <p className="text-xs text-muted-foreground">
+          See whether scheduled jobs and approval timeout checks are running,
+          and whether your data setup is complete. Leave balance adjustments
+          live under Policies.
+        </p>
+
+        <ScheduledJobsHealth />
+
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as HealthTab)}
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <TabsList className="h-auto flex-wrap justify-start">
+              <TabsTrigger value="sweeps" className="text-xs">
+                Approval timeout checks ({cronRuns.length})
+              </TabsTrigger>
+              <TabsTrigger value="db-health" className="gap-1.5 text-xs">
+                <Database className="size-3.5" aria-hidden="true" />
+                Data checks
+                {dbNeedsAttention && (
+                  <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-xs font-semibold text-destructive-text">
+                    Needs attention
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="performance" className="gap-1.5 text-xs">
+                <Activity className="size-3.5" aria-hidden="true" />
+                Page speed
+              </TabsTrigger>
+            </TabsList>
 
             {activeTab === "sweeps" && (
               <Button
                 size="sm"
                 variant="outline"
-                disabled={triggerSweep.isPending}
+                loading={triggerSweep.isPending}
                 onClick={() => triggerSweep.mutate()}
-                className="gap-1.5 text-xs h-8"
+                className="gap-1.5 text-xs"
               >
-                <Play className="size-3.5 text-primary" />
-                {triggerSweep.isPending
-                  ? "Sweeping..."
-                  : "Run timeout check now"}
+                <Play className="size-3.5 text-primary" aria-hidden="true" />
+                {triggerSweep.isPending ? "Checking..." : "Run check now"}
               </Button>
             )}
 
-            {canSeeInternals && activeTab === "db-health" && (
+            {activeTab === "db-health" && (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={dbHealthFetching}
                 onClick={() => {
                   refetchDbHealth();
-                  toast.info("Running database diagnostic scan...");
+                  toast.info("Running data checks...");
                 }}
-                className="gap-1.5 text-xs h-8"
+                className="gap-1.5 text-xs"
               >
                 <RefreshCw
                   className={`size-3.5 text-primary ${dbHealthFetching ? "animate-spin" : ""}`}
+                  aria-hidden="true"
                 />
-                {dbHealthFetching ? "Scanning..." : "Re-run Diagnostic"}
+                {dbHealthFetching ? "Checking..." : "Run checks again"}
               </Button>
             )}
           </div>
-        </div>
 
-        <ScheduledJobsHealth />
+          <TabsContent value="sweeps" className="mt-4">
+            <SweepsTab
+              cronRunsResult={cronRunsResult}
+              latestCronResult={latestCronResult}
+            />
+          </TabsContent>
 
-        {activeTab === "sweeps" && (
-          <SweepsTab
-            cronRunsResult={cronRunsResult}
-            latestCronResult={latestCronResult}
-          />
-        )}
+          <TabsContent value="db-health" className="mt-4">
+            <DbHealthTab
+              dbHealthResult={dbHealthResult}
+              dbCategoryFilter={dbCategoryFilter}
+              setDbCategoryFilter={setDbCategoryFilter}
+              dbStatusFilter={dbStatusFilter}
+              setDbStatusFilter={setDbStatusFilter}
+              copiedId={copiedId}
+              copyToClipboard={copyToClipboard}
+            />
+          </TabsContent>
 
-        {canSeeInternals && activeTab === "db-health" && (
-          <DbHealthTab
-            dbHealthResult={dbHealthResult}
-            dbCategoryFilter={dbCategoryFilter}
-            setDbCategoryFilter={setDbCategoryFilter}
-            dbStatusFilter={dbStatusFilter}
-            setDbStatusFilter={setDbStatusFilter}
-            copiedId={copiedId}
-            copyToClipboard={copyToClipboard}
-          />
-        )}
-
-        {/* Performance (RUM) Tab (Ticket 03) */}
-        {canSeeInternals && activeTab === "performance" && (
-          <PerformanceTab
-            perfDateRange={perfDateRange}
-            setPerfDateRange={setPerfDateRange}
-            setTelemetryStore={setTelemetryStore}
-            routeSummaries={routeSummaries}
-          />
-        )}
+          <TabsContent value="performance" className="mt-4">
+            <PerformanceTab
+              perfDateRange={perfDateRange}
+              setPerfDateRange={setPerfDateRange}
+              setTelemetryStore={setTelemetryStore}
+              routeSummaries={routeSummaries}
+            />
+          </TabsContent>
+        </Tabs>
       </div>
     </AppShell>
   );

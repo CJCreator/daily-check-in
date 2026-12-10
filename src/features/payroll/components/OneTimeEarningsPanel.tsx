@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
+import { toastError } from "@/lib/friendly-error";
 import {
   ONE_TIME_KIND_LABELS,
   ONE_TIME_LINE_KINDS,
@@ -114,11 +116,7 @@ export function OneTimeEarningsPanel({
       afterChange();
     },
     onError: (err: unknown) =>
-      toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not add the line. Try again.",
-      ),
+      toastError(err, "Could not add the line. Try again."),
   });
 
   const remove = useMutation({
@@ -129,13 +127,12 @@ export function OneTimeEarningsPanel({
       );
       afterChange();
     },
-    onError: (err: unknown) =>
-      toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : "Could not remove the line. Try again.",
-      ),
   });
+  const [removing, setRemoving] = useState<{
+    id: string;
+    label: string;
+    adjustment: boolean;
+  } | null>(null);
 
   if (isLoading) return null;
   if (error) {
@@ -149,8 +146,8 @@ export function OneTimeEarningsPanel({
   if (!data.available) {
     return isDraft || isPublished ? (
       <p className="mb-4 rounded border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-        One-time earnings and payroll adjustments are switched off until the
-        database update for them (migration 0122) is applied.
+        One-time earnings and payroll adjustments aren't switched on yet.
+        Contact support.
       </p>
     ) : null;
   }
@@ -230,10 +227,16 @@ export function OneTimeEarningsPanel({
               {isDraft && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="icon-sm"
                   className="text-destructive-text hover:bg-destructive/10"
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(line.id)}
+                  onClick={() =>
+                    setRemoving({
+                      id: line.id,
+                      label: `${line.kindLabel} for ${nameOf(line.employee_id)}`,
+                      adjustment: false,
+                    })
+                  }
                   aria-label={`Remove ${line.kindLabel} for ${nameOf(line.employee_id)}`}
                 >
                   <Trash2 className="size-4" />
@@ -272,7 +275,13 @@ export function OneTimeEarningsPanel({
                   size="sm"
                   className="text-destructive-text hover:bg-destructive/10"
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(line.id)}
+                  onClick={() =>
+                    setRemoving({
+                      id: line.id,
+                      label: `payroll adjustment for ${nameOf(line.employee_id)}`,
+                      adjustment: true,
+                    })
+                  }
                 >
                   Cancel adjustment
                 </Button>
@@ -281,6 +290,33 @@ export function OneTimeEarningsPanel({
           </ul>
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(next) => {
+          if (!next) setRemoving(null);
+        }}
+        title={
+          removing?.adjustment
+            ? `Cancel the ${removing.label}?`
+            : `Remove ${removing?.label ?? "this line"}?`
+        }
+        description={
+          removing?.adjustment
+            ? "It will no longer be paid or recovered in the next run."
+            : isDraft
+              ? "The run is recalculated after the line is removed."
+              : undefined
+        }
+        tone="destructive"
+        confirmLabel={
+          removing?.adjustment ? "Cancel adjustment" : "Remove line"
+        }
+        cancelLabel="Keep it"
+        onConfirm={async () => {
+          if (removing) await remove.mutateAsync(removing.id);
+        }}
+      />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">

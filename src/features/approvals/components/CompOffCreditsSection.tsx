@@ -1,4 +1,4 @@
-import { getTodayInIst } from "@/lib/format";
+import { formatDayShortIst, getTodayInIst } from "@/lib/format";
 import { Inbox } from "lucide-react";
 
 import { QueryState } from "@/components/QueryState";
@@ -57,7 +57,7 @@ export function CompOffCreditsSection({
                       {nameById.get(credit.employee_id) ?? "Employee"}
                     </span>
                     <span className="tabular-nums text-xs text-muted-foreground">
-                      {credit.date}
+                      {formatDayShortIst(credit.date)}
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {credit.worked_minutes ?? 0} min worked

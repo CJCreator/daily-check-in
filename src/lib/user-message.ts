@@ -63,6 +63,72 @@ const RAW_DB_TEXT = new RegExp(
   "i",
 );
 
+const TOO_MANY = "Too many tries. Please wait a few minutes and try again.";
+const BAD_LOGIN = "Email or password is not correct.";
+const BAD_CODE = "That code is not correct. Try again or use a backup code.";
+
+/** Supabase auth error codes (the `code` field on auth errors). */
+const AUTH_CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
+  ["invalid_credentials", BAD_LOGIN],
+  ["email_not_confirmed", "Please confirm your email first. Check your inbox."],
+  ["over_request_rate_limit", TOO_MANY],
+  ["over_email_send_rate_limit", TOO_MANY],
+  ["over_sms_send_rate_limit", TOO_MANY],
+  ["weak_password", "Choose a stronger password. Use at least 8 characters."],
+  ["same_password", "Choose a password you have not used before."],
+  ["otp_expired", "This link or code has expired. Please ask for a new one."],
+  ["mfa_verification_failed", BAD_CODE],
+  ["mfa_challenge_expired", "That code has expired. Please try again."],
+]);
+
+/** Message wording the auth service uses when it sends no code. */
+const AUTH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/invalid login credentials/i, BAD_LOGIN],
+  [
+    /email not confirmed/i,
+    "Please confirm your email first. Check your inbox.",
+  ],
+  [
+    /rate limit|too many (?:requests|attempts)|for security purposes, you can only request this after/i,
+    TOO_MANY,
+  ],
+  [
+    /new password should be different|same as the old password|different from the old password/i,
+    "Choose a password you have not used before.",
+  ],
+  [
+    /password should be at least|weak password|password is too weak|password.*(?:easy to guess|known to be weak)/i,
+    "Choose a stronger password. Use at least 8 characters.",
+  ],
+  [
+    /invalid totp|invalid (?:mfa|two-step|authenticator|verification) code|mfa verification failed|invalid code entered/i,
+    BAD_CODE,
+  ],
+  [
+    /(?:email )?link (?:is |has )?(?:invalid|expired)|(?:token|otp|code) (?:has )?(?:expired|is invalid)|(?:invalid|expired) (?:or expired |or invalid )?(?:token|otp|link)/i,
+    "This link or code has expired or is not valid. Please ask for a new one.",
+  ],
+];
+
+/**
+ * Plain-English text for common sign-in errors from the auth service, or
+ * undefined when the error is not one of them. Session errors ("invalid
+ * refresh token", "jwt expired") are not matched here.
+ */
+export function authErrorMessage(
+  message: string | null | undefined,
+  code?: string | null,
+): string | undefined {
+  const byCode = code ? AUTH_CODE_MESSAGES.get(code) : undefined;
+  if (byCode) return byCode;
+  const text = (message ?? "").trim();
+  if (!text || /refresh token|jwt/i.test(text)) return undefined;
+  for (const [pattern, friendly] of AUTH_TEXT_RULES) {
+    if (pattern.test(text)) return friendly;
+  }
+  return undefined;
+}
+
 function readCode(error: PgLikeError): string | undefined {
   const code = error?.code;
   return typeof code === "string" && code.length > 0 ? code : undefined;
@@ -87,8 +153,19 @@ export function dbError(error: PgLikeError, fallback: string): Error {
  * Returns the message when it is an application message, the mapped text for
  * a known database code, or the fallback for raw database text and empty input.
  */
+const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
+
 export function toUserMessage(error: unknown, fallback: string): string {
+  const shown = toUserMessageRaw(error, fallback);
+  return shown.startsWith(FEATURE_NOT_READY_PREFIX)
+    ? shown.slice(FEATURE_NOT_READY_PREFIX.length).trim()
+    : shown;
+}
+
+function toUserMessageRaw(error: unknown, fallback: string): string {
   if (typeof error === "string") {
+    const authText = authErrorMessage(error);
+    if (authText) return authText;
     return error.trim() && !RAW_DB_TEXT.test(error) ? error : fallback;
   }
   if (error && typeof error === "object") {
@@ -96,6 +173,11 @@ export function toUserMessage(error: unknown, fallback: string): string {
     const mapped = code ? DB_CODE_MESSAGES.get(code) : undefined;
     if (mapped) return mapped;
     const message = (error as { message?: unknown }).message;
+    const authText = authErrorMessage(
+      typeof message === "string" ? message : undefined,
+      code,
+    );
+    if (authText) return authText;
     if (typeof message === "string" && message.trim()) {
       return RAW_DB_TEXT.test(message) ? fallback : message;
     }

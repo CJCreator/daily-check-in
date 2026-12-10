@@ -22,7 +22,7 @@ export function CompanyLogoSection({
     <div className="border-t pt-4 space-y-3">
       <div>
         <h3 className="text-xs font-semibold text-foreground">Company Logo</h3>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           PNG or JPEG only, max 1 MB, dimensions between 64×64 px and 1024×1024
           px. Printed on PDF letterheads and displayed in navigation headers and
           authentication pages.
@@ -76,7 +76,7 @@ export function CompanyLogoSection({
                     ? "Uploading..."
                     : "Click to upload or drag & drop"}
                 </span>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   PNG or JPEG (max 1 MB, 64–1024 px)
                 </p>
               </div>
@@ -84,7 +84,10 @@ export function CompanyLogoSection({
           </div>
 
           {logoError && (
-            <p className="text-xs text-destructive font-medium" role="alert">
+            <p
+              className="text-xs text-destructive-text font-medium"
+              role="alert"
+            >
               {logoError}
             </p>
           )}
@@ -100,7 +103,7 @@ export function CompanyLogoSection({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-7 text-xs text-destructive hover:bg-destructive/10 border-destructive/30"
+                  className="h-7 text-xs text-destructive-text hover:bg-destructive/10 border-destructive/30"
                   onClick={handleRemoveLogo}
                   disabled={logoUploading}
                 >
@@ -112,7 +115,7 @@ export function CompanyLogoSection({
               <div className="flex flex-wrap items-center gap-6 pt-1">
                 {/* Header preview: 20x20 / 24x24 */}
                 <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground block">
+                  <span className="text-xs text-muted-foreground block">
                     Header Bar (20×20 px)
                   </span>
                   <div className="flex items-center gap-2 rounded border bg-card px-2.5 py-1.5 shadow-sm">
@@ -131,7 +134,7 @@ export function CompanyLogoSection({
 
                 {/* Sign-in card preview: 32x32 / 48x48 */}
                 <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground block">
+                  <span className="text-xs text-muted-foreground block">
                     Sign-in Card (32×32 px)
                   </span>
                   <div className="flex items-center gap-2 rounded border bg-card px-3 py-2 shadow-sm">

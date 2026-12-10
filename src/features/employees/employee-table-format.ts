@@ -4,6 +4,7 @@
  * or the network, so the unit tests can pin the exact strings and rules.
  */
 import type { Employee, Team } from "@/lib/data";
+import { formatDateIst } from "@/lib/format";
 import { hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
 
 import { ASSIGNEE_ROLES } from "./types";
@@ -71,34 +72,14 @@ export function formatRoles(roles: readonly Role[] | null | undefined): string {
   return labels.join(" · ");
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
 /**
- * "2024-02-10" → "10 Feb 2024". Parsed from the ISO string, not a Date, so the
- * day never shifts with the viewer's timezone. Anything unparseable is
- * returned as-is; empty → "—".
+ * "2024-02-10" → "10 Feb 2024" through the shared IST date helper, so the day never
+ * shifts with the viewer's timezone. Anything unparseable is returned as-is;
+ * empty → "—".
  */
 export function formatJoinDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (!m) return iso;
-  const month = MONTHS[Number(m[2]) - 1];
-  const day = Number(m[3]);
-  if (!month || day < 1 || day > 31) return iso;
-  return `${day} ${month} ${m[1]}`;
+  return formatDateIst(iso) || iso;
 }
 
 /** Why the Notify action is disabled, or null when it is usable. */

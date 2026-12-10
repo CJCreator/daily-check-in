@@ -218,6 +218,41 @@ export function redactMetadata(value: unknown, depth = 0): unknown {
   return out;
 }
 
+/**
+ * Owner's choice (2026-12-10): pay amounts in audit rows show only to people with salary access.
+ * Admins can open the audit log but cannot see salaries anywhere else, so for them every
+ * pay-looking key is masked. Who changed whose pay, and when, stays visible.
+ */
+const PAY_WORDS = new Set([
+  "salary",
+  "salaries",
+  "ctc",
+  "gross",
+  "net",
+  "pay",
+  "arrears",
+  "tds",
+  "deduction",
+  "deductions",
+]);
+
+export function isPayKey(key: string): boolean {
+  return keyWords(key).some((w) => PAY_WORDS.has(w));
+}
+
+/** Copy of `value` with every pay-looking key's value masked. Never mutates. */
+export function redactPayAmounts(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_DEPTH) return REDACTED;
+  if (Array.isArray(value))
+    return value.map((v) => redactPayAmounts(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = isPayKey(key) ? REDACTED : redactPayAmounts(v, depth + 1);
+  }
+  return out;
+}
+
 /* -------------------------------------------------------------------- display */
 
 /** `calculate_payroll_run` becomes `Calculate payroll run`. */

@@ -36,7 +36,7 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
     { stage_order: 1, approver_role: "team_lead", timeout_days: 2 },
   ]);
   assert.equal(invalidTl.ok, false);
-  assert.match(invalidTl.message!, /cannot end in a team lead stage/i);
+  assert.match(invalidTl.message!, /can't end with a team lead/i);
 
   // Chain ending in manager is valid
   const validMgr = validateChain([
@@ -58,7 +58,7 @@ test("Approval: validateChain enforces at least one stage and finalizing last st
     { stage_order: 2, approver_role: "manager", timeout_days: 3 },
   ]);
   assert.equal(finalTimeout.ok, false);
-  assert.match(finalTimeout.message!, /last stage cannot have/i);
+  assert.match(finalTimeout.message!, /last step can't move on by itself/i);
 
   // Invalid timeout (> 365 or < 1)
   const invalidTimeout = validateChain([

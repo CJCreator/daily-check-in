@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -29,12 +30,17 @@ import {
   saveNotificationTemplate,
   deleteNotificationTemplate,
 } from "@/lib/templates.functions";
+import { toastError } from "@/lib/friendly-error";
 
 export function EmailTemplatesTab() {
   const queryClient = useQueryClient();
   const fetchTemplates = useServerFn(listNotificationTemplates);
   const mutateTemplate = useServerFn(saveNotificationTemplate);
   const removeTemplate = useServerFn(deleteNotificationTemplate);
+  const [templateToDelete, setTemplateToDelete] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   const templatesQ = useQuery({
     queryKey: ["notification-templates"],
@@ -60,7 +66,7 @@ export function EmailTemplatesTab() {
       setTemplateDraft(null);
       toast.success("Notification template saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   // Template delete mutation
@@ -72,7 +78,7 @@ export function EmailTemplatesTab() {
       queryClient.invalidateQueries({ queryKey: ["notification-templates"] });
       toast.success("Notification template deleted");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   return (
@@ -133,7 +139,7 @@ export function EmailTemplatesTab() {
                     >
                       <td className="px-3 py-2 font-medium">{t.title}</td>
                       <td className="px-3 py-2 text-xs">
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-xs">
                           {t.template_type}
                         </span>
                       </td>
@@ -152,7 +158,9 @@ export function EmailTemplatesTab() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => deleteTemplateMutation.mutate(t.id)}
+                            onClick={() =>
+                              setTemplateToDelete({ id: t.id, title: t.title })
+                            }
                           >
                             Delete
                           </Button>
@@ -166,6 +174,19 @@ export function EmailTemplatesTab() {
           )}
         </QueryState>
       </div>
+
+      <ConfirmDialog
+        open={!!templateToDelete}
+        onOpenChange={(o) => !o && setTemplateToDelete(null)}
+        title={`Delete template "${templateToDelete?.title ?? ""}"?`}
+        tone="destructive"
+        irreversible
+        confirmLabel="Delete template"
+        onConfirm={async () => {
+          if (templateToDelete)
+            await deleteTemplateMutation.mutateAsync(templateToDelete.id);
+        }}
+      />
 
       <Dialog
         open={!!templateDraft}

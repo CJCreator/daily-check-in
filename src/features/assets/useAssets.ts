@@ -11,6 +11,7 @@ import {
   returnAsset,
   setAssetStatus,
 } from "@/lib/assets.functions";
+import { toastError } from "@/lib/friendly-error";
 
 const REGISTER_KEY = ["assets"] as const;
 
@@ -43,8 +44,7 @@ export function useAssetActions() {
     void qc.invalidateQueries({ queryKey: REGISTER_KEY });
     void qc.invalidateQueries({ queryKey: ["offboarding-employees"] });
   };
-  const onError = (e: unknown) =>
-    toast.error(e instanceof Error ? e.message : "That did not work.");
+  const onError = (e: unknown) => toastError(e, "That did not work.");
   const wrap = <T>(message: string) => ({
     onSuccess: (_: T) => {
       toast.success(message);

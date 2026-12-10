@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { toastError } from "@/lib/friendly-error";
 import { codesQuery } from "@/lib/attendance.queries";
 import {
   getOptionalHolidayCode,
@@ -34,22 +35,30 @@ export function OptionalHolidayCodeSetting() {
     mutationFn: (codeId: string) => setFn({ data: { codeId } }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["optional-holiday-code"] });
-      toast.success("Optional holiday leave type saved");
+      toast.success("Leave type for optional holidays saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const options = codes.filter((c) => c.requires_approval && !c.archived);
 
   return (
     <div className="space-y-1">
-      <Label className="text-xs">Leave type used for optional holidays</Label>
+      <Label htmlFor="optional-holiday-code" className="text-xs">
+        Leave type used for optional holidays
+      </Label>
       <Select
         value={data?.codeId ?? ""}
         onValueChange={(v) => save.mutate(v)}
         disabled={save.isPending}
       >
-        <SelectTrigger className="h-8 w-64 text-xs">
+        <SelectTrigger
+          id="optional-holiday-code"
+          className="h-8 w-64 text-xs"
+          aria-describedby={
+            data?.codeId ? undefined : "optional-holiday-code-hint"
+          }
+        >
           <SelectValue placeholder="Not chosen yet" />
         </SelectTrigger>
         <SelectContent>
@@ -61,8 +70,12 @@ export function OptionalHolidayCodeSetting() {
         </SelectContent>
       </Select>
       {!data?.codeId && (
-        <p className="text-xs text-destructive">
-          Employees cannot claim optional holidays until you choose one.
+        <p
+          id="optional-holiday-code-hint"
+          className="text-xs text-destructive-text"
+        >
+          Employees cannot claim optional holidays until you choose a leave
+          type.
         </p>
       )}
     </div>

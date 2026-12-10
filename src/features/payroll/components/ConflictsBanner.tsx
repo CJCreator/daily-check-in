@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { formatDateIst } from "@/lib/format";
 
 import type { PayPeriodConflict } from "@/lib/payroll-overlap";
 
@@ -16,7 +17,7 @@ export function ConflictsBanner({ conflicts, teamName, setSelectedId }: Props) {
       role="alert"
       className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-foreground"
     >
-      <p className="font-semibold text-destructive">
+      <p className="font-semibold text-destructive-text">
         Overlapping pay periods — this run can't be finalized or published
       </p>
       <ul className="mt-2 space-y-1.5">
@@ -26,8 +27,8 @@ export function ConflictsBanner({ conflicts, teamName, setSelectedId }: Props) {
             className="flex flex-wrap items-center justify-between gap-2"
           >
             <div>
-              Clashes with the {c.otherStatus} {teamName(c.otherTeamId)} run (
-              {c.otherStart} to {c.otherEnd})
+              Overlaps the {c.otherStatus} {teamName(c.otherTeamId)} run (
+              {formatDateIst(c.otherStart)} to {formatDateIst(c.otherEnd)})
               {c.employees.length > 0
                 ? `: ${c.employees.map((e: { name: string }) => e.name).join(", ")} would be paid twice.`
                 : " — it covers the same people and dates."}
@@ -36,7 +37,7 @@ export function ConflictsBanner({ conflicts, teamName, setSelectedId }: Props) {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-6 text-xs px-2 shrink-0"
+                className="shrink-0"
                 onClick={() => setSelectedId(c.otherRunId)}
               >
                 Open conflicting run

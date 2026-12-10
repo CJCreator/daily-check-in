@@ -1,6 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+
+import { AccessDenied } from "@/components/AccessDenied";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 
 import { AppShell } from "@/components/AppShell";
@@ -19,7 +21,7 @@ import {
 export const Route = createFileRoute("/_authenticated/policies")({
   head: () => ({
     meta: [
-      { title: "Policies — Attendance Tracker" },
+      { title: "Policies — CheckInDaily" },
       {
         name: "description",
         content:
@@ -33,10 +35,10 @@ export const Route = createFileRoute("/_authenticated/policies")({
 });
 
 const OTHER_POLICIES = [
-  { to: "/chains", label: "Approval Chains" },
+  { to: "/chains", label: "Approval steps" },
   { to: "/holidays", label: "Holidays" },
-  { to: "/codes", label: "Attendance Codes" },
-  { to: "/salary-rules", label: "Salary Rules" },
+  { to: "/codes", label: "Attendance codes" },
+  { to: "/salary-rules", label: "Salary rules" },
 ] as const;
 
 function PoliciesPage() {
@@ -44,7 +46,7 @@ function PoliciesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const tabs = getPolicyTabs(me?.roles ?? []);
-  // The policy panels own their forms, so watch for typing and clear on save or tab change.
+  // Each panel reports whether it really has unsaved changes. Panels clear it when they unmount.
   const [dirty, setDirty] = useState(false);
   useUnsavedChangesWarning(dirty);
   useEffect(() => setDirty(false), [search.tab]);
@@ -52,9 +54,7 @@ function PoliciesPage() {
   if (me && tabs.length === 0) {
     return (
       <AppShell title="Policies">
-        <p className="text-sm text-muted-foreground">
-          You do not have access to company policies.
-        </p>
+        <AccessDenied reason="Only HR and admins can open company policies." />
       </AppShell>
     );
   }
@@ -64,21 +64,7 @@ function PoliciesPage() {
 
   return (
     <AppShell title="Policies">
-      <div
-        className="space-y-6"
-        onInput={() => setDirty(true)}
-        onSubmit={() => setDirty(false)}
-        onClick={(e) => {
-          const btn = (e.target as HTMLElement).closest("button");
-          if (
-            btn &&
-            /^\s*(save|apply|update|add|adjust|submit)/i.test(
-              btn.textContent ?? "",
-            )
-          )
-            setDirty(false);
-        }}
-      >
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <span>Other policies:</span>
           {OTHER_POLICIES.map((p) => (
@@ -109,22 +95,22 @@ function PoliciesPage() {
 
           {tabs.some((t) => t.id === "shifts") && (
             <TabsContent value="shifts" className="space-y-4">
-              <ShiftPolicyPanel />
+              <ShiftPolicyPanel onDirtyChange={setDirty} />
             </TabsContent>
           )}
           {tabs.some((t) => t.id === "leave-rules") && (
             <TabsContent value="leave-rules" className="space-y-6">
-              <LeaveRulesPanel />
+              <LeaveRulesPanel onDirtyChange={setDirty} />
             </TabsContent>
           )}
           {tabs.some((t) => t.id === "exit") && (
             <TabsContent value="exit" className="space-y-6">
-              <ExitPolicyPanel />
+              <ExitPolicyPanel onDirtyChange={setDirty} />
             </TabsContent>
           )}
           {tabs.some((t) => t.id === "balances") && (
             <TabsContent value="balances" className="space-y-6">
-              <LeaveBalancesPanel />
+              <LeaveBalancesPanel onDirtyChange={setDirty} />
             </TabsContent>
           )}
         </Tabs>

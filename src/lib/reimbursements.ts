@@ -6,6 +6,7 @@
  */
 
 import { round2 } from "@/lib/fnf";
+import { formatInr } from "@/lib/format";
 
 export const CLAIM_STATUSES = [
   "pending",
@@ -417,9 +418,7 @@ export function receiptAttentionItems(
     }));
 }
 
+/** Claim money, paise only when there are any (owner's choice): ₹2,000 or ₹2,000.50. */
 export function formatClaimAmount(amount: number): string {
-  return `₹${amount.toLocaleString("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatInr(amount, { decimals: "auto" });
 }

@@ -1,7 +1,7 @@
 import { formatDateTimeIst } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 
-import { StatusChip, type StatusIntent } from "@/components/StatusChip";
+import { StatusChip, type StatusTone } from "@/components/StatusChip";
 import {
   SCHEDULED_JOBS,
   assessJobHealth,
@@ -9,12 +9,12 @@ import {
 } from "@/lib/cron-health";
 import { scheduledJobRunsQuery } from "@/lib/data";
 
-function chipFor(h: JobHealth): { intent: StatusIntent; label: string } {
+function chipFor(h: JobHealth): { intent: StatusTone; label: string } {
   switch (h.state) {
     case "healthy":
       return { intent: "success", label: "Running" };
     case "failing":
-      return { intent: "danger", label: "Failing" };
+      return { intent: "destructive", label: "Failing" };
     case "overdue":
       return { intent: "warning", label: "Overdue" };
     case "never_run":
@@ -57,14 +57,14 @@ export function ScheduledJobsHealth() {
           <h2 id="scheduled-jobs-heading" className="text-xs font-semibold">
             Scheduled jobs
           </h2>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             A job that stops running leaves no error, so each one is checked
             against how often it should fire.
           </p>
         </div>
         {!isLoading && !isError && (
           <StatusChip
-            variant={needsAttention.length === 0 ? "success" : "warning"}
+            tone={needsAttention.length === 0 ? "success" : "warning"}
             label={
               needsAttention.length === 0
                 ? "All jobs on schedule"
@@ -75,13 +75,13 @@ export function ScheduledJobsHealth() {
       </div>
 
       {isError ? (
-        <p className="p-3 text-xs text-destructive">
+        <p className="p-3 text-xs text-destructive-text">
           Could not load job history.
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="text-[11px] text-muted-foreground">
+            <thead className="text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">
                   Job
@@ -109,7 +109,7 @@ export function ScheduledJobsHealth() {
                       {h.job.label}
                     </th>
                     <td className="px-3 py-2">
-                      <StatusChip variant={chip.intent} label={chip.label} />
+                      <StatusChip tone={chip.intent} label={chip.label} />
                     </td>
                     <td className="px-3 py-2 tabular-nums">
                       {when(h.lastRunAt)}

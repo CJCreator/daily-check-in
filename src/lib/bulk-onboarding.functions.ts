@@ -6,7 +6,7 @@ import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
 import { sanitizeRedirectUrl } from "@/lib/security";
 import { resolveLocationByCode, type Location } from "@/lib/locations";
-import { dbError } from "@/lib/user-message";
+import { dbError, toUserMessage } from "@/lib/user-message";
 import type { Database, Tables } from "@/integrations/supabase/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -456,7 +456,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       } catch (e) {
         failed.push({
           row_number: row.row_number,
-          error: (e as Error).message,
+          error: toUserMessage(e, "Could not add this person. Try again."),
         });
       }
     }

@@ -57,14 +57,20 @@ import {
  * checks this order against the live schema, so a new table or foreign key cannot slip past it.
  */
 /** Tables restored with ON CONFLICT DO NOTHING because a trigger refuses UPDATE on them. */
-export const INSERT_ONLY_TABLES: ReadonlySet<string> = new Set(["audit_logs"]);
+export const INSERT_ONLY_TABLES: ReadonlySet<string> = new Set([
+  "audit_logs",
+  "mfa_recovery_events",
+]);
 
 /**
  * Tables never written back. cron_secrets holds the scheduler's bearer tokens: the restored
  * database keeps its own, freshly generated tokens, which are rotated again after the restore.
+ * mfa_backup_codes: restoring would bring back codes that were already used, replaced or wiped
+ * by an HR reset. People make a new set from Two-step sign-in after a restore.
  */
 export const RESTORE_EXCLUDED_TABLES: ReadonlySet<string> = new Set([
   "cron_secrets",
+  "mfa_backup_codes",
 ]);
 
 /**
@@ -153,6 +159,8 @@ export const RESTORE_TABLE_ORDER = [
   "pii_anonymised_employees",
   "data_requests",
   "secure_document_links",
+  "mfa_backup_codes",
+  "mfa_recovery_events",
 ] as const;
 
 /**

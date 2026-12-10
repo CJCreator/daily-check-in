@@ -6,6 +6,8 @@ import {
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
+
 import {
   getRetentionOverview,
   runRetentionDryRun,
@@ -40,7 +42,7 @@ export function useRetentionMutations() {
       );
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
   const runDry = useMutation({
     mutationFn: () => dryRun(),
@@ -48,7 +50,7 @@ export function useRetentionMutations() {
       toast.success("Dry run complete. Nothing was removed.");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
   const runPurge = useMutation({
     mutationFn: (confirmation: string) => purge({ data: { confirmation } }),
@@ -56,7 +58,7 @@ export function useRetentionMutations() {
       toast.success("Retention run complete.");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
   return { savePolicy, runDry, runPurge };
 }

@@ -155,7 +155,7 @@ describe("WP7 & WP8 Remediation Suite (F73, F74, F75, F76, F78, F81, F82, F83, F
 
     it("F84: displays missing-day glyph (·) on past unmarked days in Mark calendar", () => {
       expect(content).toContain("·");
-      expect(content).toContain("Recorded Days");
+      expect(content).toContain("Recorded days");
     });
 
     it("F100: locked day dialog hides all action buttons for past dates and offers a correction request", () => {

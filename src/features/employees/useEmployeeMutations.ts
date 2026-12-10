@@ -12,6 +12,8 @@ import {
   updateTeamDepartment as updateTeamDepartmentFn,
   recordSalaryRevision as recordSalaryRevisionFn,
 } from "@/lib/employee.functions";
+import { formatInr } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { reasonRequired } from "@/lib/role-grants";
 import { queryKeys } from "@/lib/queryKeys";
 import { ROLE_LABEL } from "@/lib/roles";
@@ -83,19 +85,15 @@ export function useEmployeeMutations({
           ? "Salary revised"
           : "Salary revision saved with a future effective date.",
       );
-      const inr = new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-      });
       for (const line of result.arrears) {
         toast.info(
           line.direction === "credit"
-            ? `Arrears of ${inr.format(line.amount)} for ${line.month} will be paid in the next draft payroll run.`
-            : `A recovery of ${inr.format(line.amount)} for ${line.month} will be taken in the next draft payroll run.`,
+            ? `Arrears of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be paid in the next draft payroll run.`
+            : `A recovery of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be taken in the next draft payroll run.`,
         );
       }
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e, "Could not revise the salary."),
   });
 
   /**
@@ -207,13 +205,13 @@ export function useEmployeeMutations({
         );
       }
     },
-    onError: (e: Error) => {
+    onError: (e: unknown) => {
       // A team or role step may have failed after the profile saved; refresh
       // so the dialog reopens with what actually stuck.
       queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
       queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
-      toast.error(e.message);
+      toastError(e, "Could not save this person.");
     },
   });
 
@@ -233,7 +231,7 @@ export function useEmployeeMutations({
       setTeamDepartment("");
       toast.success("Team added");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e, "Could not add the team."),
   });
 
   const updateTeamDepartment = useMutation({
@@ -250,7 +248,7 @@ export function useEmployeeMutations({
       queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       toast.success("Team department updated");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e, "Could not update the department."),
   });
 
   // F93/F18: team lead (here) and team reassignment (in saveEmployee) go
@@ -272,7 +270,7 @@ export function useEmployeeMutations({
       queryClient.invalidateQueries({ queryKey: queryKeys.teams() });
       toast.success("Team lead updated");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e, "Could not update the team lead."),
   });
 
   return {

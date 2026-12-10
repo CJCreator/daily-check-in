@@ -4,6 +4,7 @@ import { RequestHistory } from "@/components/RequestHistory";
 import { StagePanel } from "@/components/StagePanel";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
+import { formatDayShortIst } from "@/lib/format";
 import { resolveVisibleStatus } from "@/lib/approval";
 import type { RequestWithEvents } from "@/lib/data";
 
@@ -59,7 +60,7 @@ export function SkipLevelSection({
                 {nameById.get(request.employee_id) ?? "Employee"}
               </span>
               <span className="tabular-nums text-xs text-muted-foreground">
-                {request.date}
+                {formatDayShortIst(request.date)}
               </span>
               {codeChip(request.code_id)}
               <StatusChip

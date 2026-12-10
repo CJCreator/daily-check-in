@@ -40,7 +40,7 @@ const Stat = ({
     className={cn("flex flex-col gap-0.5 min-w-0", className)}
     {...props}
   >
-    <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground truncate">
+    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground truncate">
       {icon && (
         <span className="shrink-0 text-muted-foreground/80">{icon}</span>
       )}
@@ -50,9 +50,7 @@ const Stat = ({
       {value}
     </div>
     {hint && (
-      <div className="text-[11px] text-muted-foreground/80 truncate">
-        {hint}
-      </div>
+      <div className="text-xs text-muted-foreground/80 truncate">{hint}</div>
     )}
   </div>
 );

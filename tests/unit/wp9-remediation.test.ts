@@ -140,7 +140,7 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
         .readFileSync(attentionPanelPath, "utf8")
         .replace(/\s+/g, " ");
       expect(content).toContain("items_requiring_attention");
-      expect(content).toContain("code(s) defaulted to Loss of Pay");
+      expect(content).toContain("defaulted to Loss of Pay (LOP)");
     });
   });
 

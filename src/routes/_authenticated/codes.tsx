@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import {
   toggleArchiveAttendanceCode,
 } from "@/lib/codes.functions";
 import { codesQuery, codeUsageQuery, meQuery } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/codes")({
@@ -85,11 +87,14 @@ const BLANK: Draft = {
 
 function CodesPage() {
   const queryClient = useQueryClient();
-  const { data: me } = useQuery(meQuery);
+  const { data: me, isPending: meLoading } = useQuery(meQuery);
   const isHr = holdsAtLeast(me?.roles ?? [], "policies.manage", "org");
   const codesQ = useQuery(codesQuery);
   const codes = codesQ.data ?? [];
   const { data: usage = {} } = useQuery(codeUsageQuery(codes.map((c) => c.id)));
+  const [pendingDelete, setPendingDelete] = useState<AttendanceCode | null>(
+    null,
+  );
   const [draft, setDraft] = useState<Draft | null>(null);
   // The "Encashable at exit" switch appears only once migration 0128 has added the column.
   const hasEncashableColumn = codes.some((c) => "is_encashable" in c);
@@ -129,7 +134,7 @@ function CodesPage() {
       setDraft(null);
       toast.success("Code saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const remove = useMutation({
@@ -140,7 +145,7 @@ function CodesPage() {
       refresh();
       toast.success("Code deleted");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const toggleArchive = useMutation({
@@ -148,12 +153,22 @@ function CodesPage() {
       await toggleArchiveAttendanceCodeServer({ data: { id: code.id } });
     },
     onSuccess: refresh,
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
+
+  if (meLoading) {
+    return (
+      <AppShell title="Attendance codes">
+        <p className="text-sm text-muted-foreground" role="status">
+          Loading...
+        </p>
+      </AppShell>
+    );
+  }
 
   if (!isHr) {
     return (
-      <AppShell title="Attendance Codes">
+      <AppShell title="Attendance codes">
         <p className="text-sm text-muted-foreground">
           Only HR / Admin can configure attendance codes.
         </p>
@@ -163,7 +178,7 @@ function CodesPage() {
 
   return (
     <AppShell
-      title="Attendance Codes"
+      title="Attendance codes"
       actions={
         <Button size="sm" onClick={() => setDraft({ ...BLANK })}>
           <Plus className="mr-1.5 size-4" /> Add code
@@ -236,19 +251,19 @@ function CodesPage() {
                       </td>
                       <td className="px-3 py-2 text-xs">
                         {code.payroll_treatment === "paid_non_working" ? (
-                          <span className="rounded bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 font-medium text-sky-800 dark:text-sky-300">
+                          <span className="rounded bg-info/10 px-1.5 py-0.5 font-medium text-info-text">
                             Paid (Non-working)
                           </span>
                         ) : code.payroll_treatment === "leave_deduction" ? (
-                          <span className="rounded bg-purple-100 dark:bg-purple-950/60 px-1.5 py-0.5 font-medium text-purple-800 dark:text-purple-300">
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">
                             Leave deduction
                           </span>
                         ) : code.payroll_treatment === "unpaid_loss_of_pay" ? (
-                          <span className="rounded bg-rose-100 dark:bg-rose-950/60 px-1.5 py-0.5 font-medium text-rose-800 dark:text-rose-300">
-                            Unpaid / LOP
+                          <span className="rounded bg-destructive/10 px-1.5 py-0.5 font-medium text-destructive-text">
+                            Loss of Pay (LOP)
                           </span>
                         ) : (
-                          <span className="rounded bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                          <span className="rounded bg-success/10 px-1.5 py-0.5 font-medium text-success-text">
                             Paid (Working)
                           </span>
                         )}
@@ -290,13 +305,23 @@ function CodesPage() {
                             size="sm"
                             className="min-h-[44px] sm:min-h-0 sm:h-8"
                             disabled={used > 0}
-                            title={
-                              used > 0 ? "In use — archive instead" : "Delete"
+                            aria-describedby={
+                              used > 0
+                                ? `code-delete-note-${code.id}`
+                                : undefined
                             }
-                            onClick={() => remove.mutate(code)}
+                            onClick={() => setPendingDelete(code)}
                           >
                             Delete
                           </Button>
+                          {used > 0 && (
+                            <span
+                              id={`code-delete-note-${code.id}`}
+                              className="self-center text-xs text-muted-foreground"
+                            >
+                              In use. Archive instead.
+                            </span>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -311,6 +336,19 @@ function CodesPage() {
         Attendance codes actively recorded in employee entries cannot be
         permanently deleted. Archive them to prevent new entries.
       </p>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onOpenChange={(o) => !o && setPendingDelete(null)}
+        title={`Delete code ${pendingDelete?.short_code ?? ""}?`}
+        description={`${pendingDelete?.label ?? "This code"} and its approval steps will be removed.`}
+        tone="destructive"
+        irreversible
+        confirmLabel="Delete code"
+        onConfirm={async () => {
+          if (pendingDelete) await remove.mutateAsync(pendingDelete);
+        }}
+      />
 
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-md">
@@ -388,7 +426,7 @@ function CodesPage() {
                     </SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Determines how this code impacts monthly pay and attendance
                   credit in payroll runs.
                 </p>
@@ -409,7 +447,7 @@ function CodesPage() {
                   <Label htmlFor="approval" className="text-sm font-normal">
                     Requires approval
                   </Label>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Auto-scaffolds a default team-lead approval route if none
                     exists.
                   </p>
@@ -428,7 +466,7 @@ function CodesPage() {
                     <Label htmlFor="encashable" className="text-sm font-normal">
                       Encashable at exit
                     </Label>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Unused balance of this leave type is paid out in the Full
                       &amp; Final settlement.
                     </p>

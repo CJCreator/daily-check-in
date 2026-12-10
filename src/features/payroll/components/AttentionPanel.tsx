@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle } from "lucide-react";
 
+import { plural } from "@/lib/format";
 import { type PayrollRun } from "@/lib/payroll";
+
+/** "has" for one, "have" for any other count. */
+function verb(count: number): string {
+  return count === 1 ? "has" : "have";
+}
 
 interface Props {
   selected: PayrollRun;
@@ -26,7 +32,7 @@ export function AttentionPanel({ selected }: Props) {
     <>
       <MessageListSection
         items={overtimeItems}
-        title={`${overtimeItems.length} employee(s) have overtime waiting for approval`}
+        title={`${plural(overtimeItems.length, "employee")} ${verb(overtimeItems.length)} overtime waiting for approval`}
         note={
           <>
             Overtime is paid only once a manager approves it. Approve or reject
@@ -43,7 +49,7 @@ export function AttentionPanel({ selected }: Props) {
       />
       <MessageListSection
         items={unconfirmedItems}
-        title={`${unconfirmedItems.length} Unconfirmed Day(s) still need a decision`}
+        title={`${plural(unconfirmedItems.length, "unconfirmed day")} still ${verb(unconfirmedItems.length)} a decision`}
         note={
           <>
             The manager must confirm each day as worked or absent on{" "}
@@ -59,17 +65,17 @@ export function AttentionPanel({ selected }: Props) {
       />
       <MessageListSection
         items={ptItems}
-        title={`${ptItems.length} employee(s) paid the company default PT`}
+        title={`${plural(ptItems.length, "employee")} paid the company default PT`}
         note={
           <>
             Set each employee's work location and its state, or add PT slabs for
-            the state in Salary Rules, then recalculate.
+            the state in salary rules, then recalculate.
           </>
         }
       />
       <MessageListSection
         items={pfItems}
-        title={`${pfItems.length} employee(s) may need PF`}
+        title={`${plural(pfItems.length, "employee")} may need PF`}
         note={
           <>
             PF is switched off for these employees, but their basic pay is at or
@@ -80,13 +86,14 @@ export function AttentionPanel({ selected }: Props) {
         }
       />
       {recoveryItems.length > 0 && (
-        <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+        <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" />
             <div>
-              <h4 className="font-semibold text-amber-950 dark:text-amber-200">
-                {recoveryItems.length} employee(s) have one-time recoveries
-                larger than their pay
+              <h4 className="font-semibold text-foreground">
+                {plural(recoveryItems.length, "employee")}{" "}
+                {verb(recoveryItems.length)} one-time recoveries larger than
+                their pay
               </h4>
               <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {recoveryItems.map((item) => (
@@ -98,12 +105,13 @@ export function AttentionPanel({ selected }: Props) {
         </section>
       )}
       {receiptItems.length > 0 && (
-        <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+        <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" />
             <div>
-              <h4 className="font-semibold text-amber-950 dark:text-amber-200">
-                {receiptItems.length} approved claim(s) have an archived receipt
+              <h4 className="font-semibold text-foreground">
+                {plural(receiptItems.length, "approved claim")}{" "}
+                {verb(receiptItems.length)} an archived receipt
               </h4>
               <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {receiptItems.map((item) => (
@@ -115,17 +123,18 @@ export function AttentionPanel({ selected }: Props) {
         </section>
       )}
       {taxItems.length > 0 && (
-        <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+        <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" />
             <div>
-              <h4 className="font-semibold text-amber-950 dark:text-amber-200">
-                {taxItems.length} employee(s) have no tax declaration
+              <h4 className="font-semibold text-foreground">
+                {plural(taxItems.length, "employee")} {verb(taxItems.length)} no
+                tax declaration
               </h4>
               <p className="mt-1 text-muted-foreground">
                 TDS for these employees was worked out under the new regime with
-                no investments. Ask them to submit a declaration on the Tax
-                Declaration screen, then recalculate the run.
+                no investments. Ask them to submit a declaration on the tax
+                declaration screen, then recalculate the run.
               </p>
               <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {taxItems.map((item) => (
@@ -139,22 +148,23 @@ export function AttentionPanel({ selected }: Props) {
         </section>
       )}
       {items.length > 0 && (
-        <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+        <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" />
             <div>
-              <h4 className="font-semibold text-amber-950 dark:text-amber-200">
-                {items.length} attendance code(s) defaulted to Loss of Pay
+              <h4 className="font-semibold text-foreground">
+                {plural(items.length, "attendance code")} defaulted to Loss of
+                Pay (LOP)
               </h4>
               <p className="mt-1 text-muted-foreground">
-                The following codes have no configured Payroll Treatment and
-                were treated as Unpaid Loss of Pay during payroll calculation:
+                The following codes have no pay treatment set and were counted
+                as unpaid (LOP) days in the pay calculation:
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {items.map((item, idx) => (
                   <span
                     key={idx}
-                    className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-medium text-amber-950 dark:text-amber-100"
+                    className="inline-flex items-center gap-1 rounded bg-warning/20 px-1.5 py-0.5 font-mono text-xs font-medium text-foreground"
                   >
                     {item.shortCode ?? item.codeId}
                   </span>
@@ -166,7 +176,7 @@ export function AttentionPanel({ selected }: Props) {
                   to="/codes"
                   className="font-medium text-primary underline hover:text-primary/80"
                 >
-                  Attendance Codes
+                  attendance codes
                 </Link>{" "}
                 and recalculate wages if needed.
               </p>
@@ -193,13 +203,11 @@ function MessageListSection({
 }) {
   if (items.length === 0) return null;
   return (
-    <section className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-foreground shadow-none">
+    <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
       <div className="flex items-start gap-2.5">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-400" />
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" />
         <div>
-          <h4 className="font-semibold text-amber-950 dark:text-amber-200">
-            {title}
-          </h4>
+          <h4 className="font-semibold text-foreground">{title}</h4>
           <p className="mt-1 text-muted-foreground">{note}</p>
           <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
             {items.map((item, idx) => (

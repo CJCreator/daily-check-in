@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Briefcase,
   Building2,
+  CheckCircle2,
   Coffee,
   Hourglass,
   LogOut,
@@ -14,6 +15,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+
+import { announce } from "@/components/LiveAnnouncer";
 
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -39,6 +42,7 @@ import {
   ownLeaveBalancesQuery,
   scopedRequestsQuery,
 } from "@/lib/data";
+import { toUserMessage } from "@/lib/user-message";
 import { currentMonthKey } from "@/lib/month";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
 import {
@@ -69,8 +73,14 @@ import { SlotSelector } from "@/features/attendance/SlotSelector";
 import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
 import { ScheduleRail } from "@/features/home/ScheduleRail";
 
+/** Toast for sighted users, plus a screen-reader announcement (failures are spoken at once). */
+function tell(kind: "success" | "info" | "error", message: string) {
+  toast[kind](message);
+  announce(message, kind === "error" ? "assertive" : "polite");
+}
+
 /**
- * CockpitHome: Canonical 1-action Start Day flow with split-shift support,
+ * CockpitHome: Canonical one-action check-in flow with split-shift support,
  * leave-collision guard, WFH approval awareness, and auto-checkout notification.
  */
 export function CockpitHome() {
@@ -264,21 +274,25 @@ export function CockpitHome() {
       reason: string;
     }) => requestRegularizationFn({ data: input }),
     onSuccess: () => {
-      toast.success(
-        "Regularization requested. The day stays unmarked until your approver decides.",
+      tell(
+        "success",
+        "Correction requested. The day stays unmarked until your approver decides.",
       );
       setRegularizationDay(null);
       refresh();
     },
     onError: (e: Error) => {
-      toast.error(e.message || "Failed to submit regularization request");
+      tell(
+        "error",
+        toUserMessage(e, "Could not send your request. Try again."),
+      );
     },
   });
 
   const handleOpenRegularization = () => {
     setRegularizationDay(yesterday);
     setRegularizationCode(officeCode?.id ?? codes[0]?.id ?? "");
-    setRegularizationReason("Missed punch-out: shift was auto-closed");
+    setRegularizationReason("");
   };
 
   // FE-17: one punch action at a time. The ref blocks a second click that lands before React
@@ -311,17 +325,17 @@ export function CockpitHome() {
     [requests, today],
   );
 
-  // Canonical Start Day / Punch handler
+  // Check in (office or work from home)
   const handleStartDay = async (
     mode: "office" | "wfh",
     confirmedLeaveCollision = false,
   ) => {
     if (isOffline()) {
-      toast.error(NO_INTERNET_MESSAGE);
+      tell("error", NO_INTERNET_MESSAGE);
       return;
     }
     if (!employeeId) {
-      toast.error("No employee profile found for your account.");
+      tell("error", "No employee profile found for your account.");
       return;
     }
 
@@ -334,7 +348,7 @@ export function CockpitHome() {
 
     const targetCode = mode === "office" ? officeCode : wfhCode;
     if (!targetCode) {
-      toast.error("Attendance code not configured");
+      tell("error", "Attendance code not configured. Ask your HR admin.");
       return;
     }
 
@@ -351,18 +365,20 @@ export function CockpitHome() {
       refresh();
 
       if (mode === "wfh" && targetCode.requires_approval) {
-        toast.info(
-          "Work From Home request submitted & pending approval. Shift session opened!",
+        tell(
+          "info",
+          "Checked in. Your work from home request is waiting for approval.",
         );
       } else {
-        toast.success(
+        tell(
+          "success",
           mode === "office"
-            ? "Day started at Office & Shift Clock active!"
-            : "Day started Remote (WFH) & Shift Clock active!",
+            ? "Checked in at the office."
+            : "Checked in from home.",
         );
       }
     } catch (err) {
-      toast.error((err as Error).message || "Failed to start day");
+      tell("error", toUserMessage(err, "Could not check you in. Try again."));
     } finally {
       endPunch();
     }
@@ -379,40 +395,43 @@ export function CockpitHome() {
   const toggleBreak = async (kind: BreakKind) => {
     if (!activeSession || !employeeId) return;
     if (isOffline()) {
-      toast.error(NO_INTERNET_MESSAGE);
+      tell("error", NO_INTERNET_MESSAGE);
       return;
     }
     if (!beginPunch()) return;
     try {
       if (openBreak) {
         await endBreak();
-        toast.success("Break ended. Resumed shift!");
+        tell("success", "Break ended. Your shift is running again.");
       } else {
         await startBreak({ data: { kind } });
-        toast.success(`${BREAK_LABEL[kind]} started. Take your time!`);
+        tell("success", `${BREAK_LABEL[kind]} started.`);
       }
       refresh();
     } catch (err) {
-      toast.error((err as Error).message || "Failed to update break");
+      tell(
+        "error",
+        toUserMessage(err, "Could not update your break. Try again."),
+      );
     } finally {
       endPunch();
     }
   };
 
-  // End Day / Check Out active session
+  // Check out of the active session
   const handleCheckOut = async () => {
     if (!activeSession || !isSessionOpen) return;
     if (isOffline()) {
-      toast.error(NO_INTERNET_MESSAGE);
+      tell("error", NO_INTERNET_MESSAGE);
       return;
     }
     if (!beginPunch()) return;
     try {
       await checkOut();
       refresh();
-      toast.success("Session concluded! Great job.");
+      tell("success", "You are checked out.");
     } catch (err) {
-      toast.error((err as Error).message || "Failed to check out");
+      tell("error", toUserMessage(err, "Could not check you out. Try again."));
     } finally {
       endPunch();
     }
@@ -475,7 +494,10 @@ export function CockpitHome() {
 
   if (meError) {
     return (
-      <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+      <div
+        role="alert"
+        className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive-text"
+      >
         Unable to load attendance data. Please refresh the page or try again
         later.
       </div>
@@ -487,10 +509,10 @@ export function CockpitHome() {
       {/* Top Banner Notice */}
       <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
-          <Activity className="size-3.5 text-primary" />
+          <Activity className="size-3.5 text-primary" aria-hidden="true" />
           <span>India time (IST)</span>
           <span className="text-foreground font-medium">
-            • Target Shift: {targetLabel}
+            • Shift length: {targetLabel}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -502,18 +524,20 @@ export function CockpitHome() {
       {showYesterdayAnomalyBanner && (
         <div
           data-testid="yesterday-anomaly-banner"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive shadow-xs"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-foreground shadow-xs"
         >
           <div className="flex items-start gap-2.5">
-            <AlertTriangle className="size-4 shrink-0 text-destructive mt-0.5" />
+            <AlertTriangle
+              className="size-4 shrink-0 text-destructive-text mt-0.5"
+              aria-hidden="true"
+            />
             <div className="space-y-0.5">
               <div className="font-semibold text-foreground">
-                Incomplete punch yesterday: Your shift was auto-closed.
+                You did not check out yesterday
               </div>
               <p className="text-foreground/90">
-                Incomplete punch yesterday: Your shift was auto-closed. Submit a
-                regularization request before payroll cutoff to avoid Loss of
-                Pay.
+                Your shift was closed automatically. Ask for a correction before
+                payroll cutoff to avoid Loss of Pay (LOP).
               </p>
             </div>
           </div>
@@ -521,39 +545,44 @@ export function CockpitHome() {
             variant="destructive"
             size="sm"
             data-testid="btn-regularize-yesterday"
-            aria-label="Submit regularization request"
             onClick={handleOpenRegularization}
-            className="shrink-0 font-medium text-xs min-h-[36px] sm:min-h-0"
+            className="shrink-0 font-medium text-xs min-h-11"
           >
-            Regularize Attendance
+            Ask for a correction
           </Button>
         </div>
       )}
 
       {/* Auto-checkout Explanation Banner */}
       {hasAutoCheckedOut && (
-        <div className="flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 shadow-xs">
-          <AlertTriangle className="size-4 shrink-0 text-amber-800 dark:text-amber-400 mt-0.5" />
+        <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 p-3.5 text-xs text-foreground shadow-xs">
+          <AlertTriangle
+            className="size-4 shrink-0 text-warning-text mt-0.5"
+            aria-hidden="true"
+          />
           <div className="space-y-1">
             <div className="font-semibold text-foreground">
-              Automatic Check-out Recorded
+              You were checked out automatically
             </div>
             <p>
-              Your previous work session reached the daily shift maximum and was
-              automatically closed by the system. If you worked additional hours
-              or are on a split shift, you can start another session below.
+              Your earlier session reached the daily maximum and was closed for
+              you. If you worked more or are on a split shift, you can check in
+              again below.
             </p>
           </div>
         </div>
       )}
 
-      {/* WFH Pending Approval Notice */}
+      {/* WFH Awaiting approval Notice */}
       {isWfhPending && (
-        <div className="flex items-center gap-2 rounded-md border border-blue-500/30 bg-blue-500/10 px-4 py-2 text-xs text-blue-900 dark:text-blue-200 shadow-xs">
-          <Hourglass className="size-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+        <div className="flex items-center gap-2 rounded-md border border-info/30 bg-info/10 px-4 py-2 text-xs text-foreground shadow-xs">
+          <Hourglass
+            className="size-3.5 text-info-text shrink-0"
+            aria-hidden="true"
+          />
           <span>
-            <strong>Remote / WFH:</strong> Today's WFH request has been
-            submitted and is awaiting managerial approval.
+            <strong>Work from home:</strong> Today's request is waiting for your
+            manager to approve it.
           </span>
         </div>
       )}
@@ -564,8 +593,8 @@ export function CockpitHome() {
         <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-5 space-y-4">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Today's Workstream
+              <span className="text-xs font-bold text-muted-foreground">
+                Today's work
               </span>
               {todayEntries.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -576,22 +605,22 @@ export function CockpitHome() {
                         key={entry.id || `${entry.date}-${entry.slot}`}
                         className="flex items-center gap-1.5"
                       >
-                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                           {code?.label || "Present"}
                         </span>
                         {entry.slot && entry.slot !== "full_day" && (
                           <span
                             data-testid="workstream-slot-badge"
-                            className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-secondary-foreground"
+                            className="rounded-md bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground"
                           >
                             {entry.slot === "first_half"
-                              ? "1st Half"
-                              : "2nd Half"}
+                              ? "First half"
+                              : "Second half"}
                           </span>
                         )}
                         {entry.approval_state === "applied" && (
-                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                            Pending Approval
+                          <span className="rounded-md bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-text">
+                            Awaiting approval
                           </span>
                         )}
                       </div>
@@ -605,6 +634,7 @@ export function CockpitHome() {
             <div className="my-5 flex flex-col items-center justify-center">
               <div className="relative flex size-44 items-center justify-center rounded-full border-4 border-muted">
                 <svg
+                  aria-hidden="true"
                   className="absolute inset-0 size-full -rotate-90"
                   viewBox="0 0 100 100"
                 >
@@ -626,24 +656,24 @@ export function CockpitHome() {
                   <span className="text-2xl font-black tracking-tight font-mono">
                     {formatMinutes(workedMins)}
                   </span>
-                  <span className="text-[11px] font-medium text-muted-foreground">
+                  <span className="text-xs font-medium text-muted-foreground">
                     {progressPercent}% of shift target
                   </span>
-                  <span className="mt-1 text-[11px] text-muted-foreground font-mono">
-                    Breaks: {totalBreaks}m
+                  <span className="mt-1 text-xs text-muted-foreground font-mono">
+                    Breaks: {totalBreaks} min
                   </span>
                   {todaySessions.length > 1 && (
-                    <span className="mt-0.5 text-[11px] text-muted-foreground font-medium">
-                      Split Session #{todaySessions.length}
+                    <span className="mt-0.5 text-xs text-muted-foreground font-medium">
+                      Session {todaySessions.length}
                     </span>
                   )}
                 </div>
               </div>
             </div>
 
-            {/* Canonical 1-Action Start Day Controls & Split Shifts */}
+            {/* One-action check-in controls and split shifts */}
             {monthEntriesResult.isError ? (
-              // FE-12: after a failed load the day state is unknown, so do not offer Start Day.
+              // FE-12: after a failed load the day state is unknown, so do not offer check in.
               <div
                 role="alert"
                 className="flex flex-col items-center gap-2 py-4 text-center"
@@ -672,22 +702,23 @@ export function CockpitHome() {
                   <Button
                     onClick={() => handleStartDay("office")}
                     disabled={punchPending}
-                    className="gap-1.5 font-semibold text-xs min-h-[44px] sm:min-h-0 sm:h-9"
+                    className="gap-1.5 font-semibold text-xs min-h-11"
                   >
-                    <Building2 className="size-3.5" /> Start Day (Office)
+                    <Building2 className="size-3.5" aria-hidden="true" /> Check
+                    in (Office)
                   </Button>
                   <Button
                     variant="outline"
                     onClick={() => handleStartDay("wfh")}
                     disabled={punchPending}
-                    className="gap-1.5 font-medium text-xs min-h-[44px] sm:min-h-0 sm:h-9"
+                    className="gap-1.5 font-medium text-xs min-h-11"
                   >
-                    <Briefcase className="size-3.5" /> Start Day (WFH)
+                    <Briefcase className="size-3.5" /> Check in (WFH)
                   </Button>
                 </div>
                 {wfhCode?.requires_approval && (
-                  <p className="text-[11px] text-muted-foreground text-center">
-                    Note: Remote / WFH requires manager approval.
+                  <p className="text-xs text-muted-foreground text-center">
+                    Work from home needs your manager's approval.
                   </p>
                 )}
               </div>
@@ -699,11 +730,11 @@ export function CockpitHome() {
                     size="sm"
                     disabled={punchPending}
                     onClick={() => toggleBreak(openBreak?.kind || "break")}
-                    className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
+                    className="gap-1.5 text-xs flex-1 min-h-11"
                   >
                     {openBreak ? (
                       <>
-                        <Play className="size-3.5 fill-current" /> Resume Shift
+                        <Play className="size-3.5 fill-current" /> Resume shift
                       </>
                     ) : (
                       <>
@@ -716,7 +747,7 @@ export function CockpitHome() {
                     size="sm"
                     disabled={!!openBreak || punchPending}
                     onClick={() => toggleBreak("lunch")}
-                    className="gap-1.5 text-xs flex-1 min-h-[44px] sm:min-h-0"
+                    className="gap-1.5 text-xs flex-1 min-h-11"
                   >
                     <Utensils className="size-3.5" /> Lunch
                   </Button>
@@ -725,18 +756,21 @@ export function CockpitHome() {
                     size="sm"
                     disabled={punchPending}
                     onClick={handleCheckOut}
-                    className="gap-1.5 text-xs min-h-[44px] sm:min-h-0"
+                    className="gap-1.5 text-xs min-h-11"
                   >
-                    <LogOut className="size-3.5" /> End Day
+                    <LogOut className="size-3.5" /> Check out
                   </Button>
                 </div>
               </div>
             ) : (
-              /* Closed session: Support Split Shifts */
+              /* Checked out: allow a second session (split shift) */
               <div className="space-y-2">
-                <div className="rounded-md bg-emerald-500/10 border border-emerald-500/20 p-2.5 text-center text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                  ✓ Session {todaySessions.length} Concluded (
-                  {formatMinutes(workedMins)} total logged)
+                <div
+                  role="status"
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-success/30 bg-success/10 p-2.5 text-center text-xs font-semibold text-success-text"
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  Checked out. {formatMinutes(workedMins)} logged today.
                 </div>
                 <SlotSelector
                   selected={selectedSlot}
@@ -748,18 +782,18 @@ export function CockpitHome() {
                     size="sm"
                     disabled={punchPending}
                     onClick={() => handleStartDay("office")}
-                    className="gap-1.5 text-xs font-medium"
+                    className="min-h-11 gap-1.5 text-xs font-medium"
                   >
-                    <Play className="size-3.5" /> Split Shift (Office)
+                    <Play className="size-3.5" /> Check in again (Office)
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={punchPending}
                     onClick={() => handleStartDay("wfh")}
-                    className="gap-1.5 text-xs font-medium"
+                    className="min-h-11 gap-1.5 text-xs font-medium"
                   >
-                    <Briefcase className="size-3.5" /> Split Shift (WFH)
+                    <Briefcase className="size-3.5" /> Check in again (WFH)
                   </Button>
                 </div>
               </div>

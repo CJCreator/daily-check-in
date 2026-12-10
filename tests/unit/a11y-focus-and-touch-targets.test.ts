@@ -187,8 +187,10 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       const content = fs.readFileSync(chainsPath, "utf8");
 
       // Verify remove route and remove stage buttons have at least 44px
-      expect(content).toContain('aria-label="Remove team route"');
-      expect(content).toContain('aria-label="Remove stage"');
+      expect(content).toContain(
+        "aria-label={`Remove approval steps for ${teamName(teamId)}`}",
+      );
+      expect(content).toContain("aria-label={`Remove step ${i + 1}`}");
       expect(content).toContain(
         'className="ml-1 size-11 min-h-[44px] min-w-[44px]"',
       );
@@ -240,8 +242,8 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       // F71: the old `lg:hidden`/`hidden lg:flex` pair overflowed HR's header
       // between 1024px and 1366px; the breakpoint now matches the ~1400px
       // width HR's full nav needs.
-      expect(html).toContain("min-[1400px]:hidden");
-      expect(html).toContain("min-[1400px]:flex");
+      expect(html).toContain("min-[1280px]:hidden");
+      expect(html).toContain("min-[1280px]:flex");
       expect(html).not.toContain("lg:hidden");
       expect(html).not.toContain("hidden lg:flex");
     });
@@ -265,14 +267,11 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
       );
       const content = fs.readFileSync(shellPath, "utf8");
 
-      expect(content).toContain("<DialogPrimitive.Root");
-      expect(content).toContain("<DialogPrimitive.Content");
+      // Radix Sheet provides Escape, focus move, focus return and scroll lock.
+      expect(content).toContain("<Sheet ");
+      expect(content).toContain("<SheetContent");
       expect(content).toContain('id="mobile-nav-drawer"');
-      expect(content).toContain('role="dialog"');
-      expect(content).toContain('aria-modal="true"');
-      expect(content).toContain('e.key === "Escape"');
-      expect(content).toContain("navToggleRef.current?.focus()");
-      expect(content).toContain("firstLink?.focus()");
+      expect(content).not.toContain("DialogPrimitive");
     });
   });
 

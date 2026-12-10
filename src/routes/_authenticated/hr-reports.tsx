@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_authenticated/hr-reports")({
       {
         name: "description",
         content:
-          "Headcount, joiners and leavers, attrition, leave utilization and attendance exceptions.",
+          "Monthly tables for headcount, joiners and leavers, attrition, leave used and attendance exceptions, with CSV export.",
       },
     ],
   }),

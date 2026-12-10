@@ -13,6 +13,7 @@ import { QueryState, type QueryLike } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import type { AttendanceEntry } from "@/lib/attendance";
 import type { CompOffCreditRow } from "@/lib/data";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type RollingDay = {
@@ -24,7 +25,7 @@ type RollingDay = {
   state: string | undefined;
 };
 
-/** RIGHT COLUMN of the cockpit: the last-10-days rail, balances, open requests and the compliance guardrail. */
+/** RIGHT COLUMN of the cockpit: the last-10-days rail, balances, open requests and the days still to mark. */
 export function ScheduleRail({
   rollingDays,
   balances,
@@ -55,7 +56,7 @@ export function ScheduleRail({
           <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             Last 10 days
           </span>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Tap a day to open it in your calendar
           </span>
         </div>
@@ -78,13 +79,13 @@ export function ScheduleRail({
                   : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
               )}
             >
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {item.label.split(" ")[0]}
               </span>
               <span className="text-xs font-bold tabular-nums">
                 {item.label.split(" ")[1]}
               </span>
-              <span className="mt-1 text-[11px] font-semibold">
+              <span className="mt-1 text-xs font-semibold">
                 {item.code || "—"}
               </span>
             </Link>
@@ -103,6 +104,7 @@ export function ScheduleRail({
         <Button
           size="sm"
           variant="outline"
+          className="min-h-11"
           data-testid="btn-apply-leave"
           onClick={() =>
             openLeaveSheet({
@@ -120,23 +122,23 @@ export function ScheduleRail({
       {/* Pending Requests & Month Summary */}
       <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
         <div className="rounded-md border bg-background p-3">
-          <div className="text-[11px] font-semibold text-muted-foreground">
-            My Open Requests
+          <div className="text-xs font-semibold text-muted-foreground">
+            My open requests
           </div>
           <div className="mt-1 text-lg font-bold text-foreground">
-            {requests.filter((r) => r.status === "pending").length} active
+            {requests.filter((r) => r.status === "pending").length} pending
           </div>
-          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs">
             <Link
               to="/requests"
-              className="text-primary hover:underline flex items-center gap-1"
+              className="flex items-center gap-1 text-primary hover:underline max-md:min-h-11"
             >
-              View workflow history <ArrowUpRight className="size-3" />
+              View request history <ArrowUpRight className="size-3" />
             </Link>
             {waitingCount > 0 && (
               <Link
                 to="/approvals"
-                className="font-medium text-amber-800 dark:text-amber-400 hover:underline"
+                className="font-medium text-warning-text hover:underline max-md:flex max-md:min-h-11 max-md:items-center"
               >
                 {waitingCount} waiting for you
               </Link>
@@ -145,32 +147,40 @@ export function ScheduleRail({
         </div>
 
         <div className="rounded-md border bg-background p-3">
-          <div className="text-[11px] font-semibold text-muted-foreground">
-            Compliance Guardrail
+          <div className="text-xs font-semibold text-muted-foreground">
+            Unmarked days this month
           </div>
           <QueryState query={entriesQuery}>
             {() =>
               unmarkedPastWorkingDays === 0 ? (
                 <>
-                  <div className="mt-1 text-lg font-bold text-emerald-800 dark:text-emerald-400 flex items-center gap-1.5">
-                    <CheckCircle2 className="size-4" /> 100% Up to Date
+                  <div className="mt-1 flex items-center gap-1.5 text-lg font-bold text-success-text">
+                    <CheckCircle2 className="size-4" aria-hidden="true" /> All
+                    marked
                   </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    Zero un-marked Loss of Pay days
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Every past working day this month has attendance.
                   </p>
                 </>
               ) : (
                 <>
-                  <div className="mt-1 text-lg font-bold text-amber-800 dark:text-amber-400 flex items-center gap-1.5">
-                    <AlertTriangle className="size-4" />{" "}
-                    {unmarkedPastWorkingDays} Unmarked Day
-                    {unmarkedPastWorkingDays === 1 ? "" : "s"}
+                  <div className="mt-1 flex items-center gap-1.5 text-lg font-bold text-warning-text">
+                    <AlertTriangle className="size-4" aria-hidden="true" />
+                    {plural(unmarkedPastWorkingDays, "past day")} not marked
                   </div>
-                  <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300/90">
-                    {unmarkedPastWorkingDays} past working day
-                    {unmarkedPastWorkingDays === 1 ? "" : "s"} missing
-                    attendance. Contact lead.
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Unmarked days can count as Loss of Pay (LOP).
                   </p>
+                  <Link
+                    to="/mark"
+                    search={{
+                      month: today.slice(0, 7),
+                      employeeId: undefined,
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline max-md:min-h-11"
+                  >
+                    Mark these days <ArrowUpRight className="size-3" />
+                  </Link>
                 </>
               )
             }

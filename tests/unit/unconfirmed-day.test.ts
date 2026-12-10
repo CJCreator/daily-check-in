@@ -430,7 +430,7 @@ describe("payroll finalize", () => {
 
   it("refuses while the run needs recalculation, and skips the check before 0134", () => {
     expect(needsRecalcFinalizeError({ needs_recalc: true })).toBe(
-      "Attendance changed since this run was calculated. Recalculate first.",
+      "Something changed since this run was calculated, or it was reopened. Recalculate first.",
     );
     expect(NEEDS_RECALC_MESSAGE).toContain("Recalculate first");
     expect(needsRecalcFinalizeError({ needs_recalc: false })).toBeNull();

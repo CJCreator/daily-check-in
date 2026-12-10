@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 
 import { getAttentionStrip } from "@/lib/attention.functions";
+import { plural } from "@/lib/format";
 
 const MAX_SHOWN = 3;
 
@@ -39,7 +40,10 @@ export function AttentionStrip() {
             >
               <span>{g.title}</span>
               <span className="rounded-sm bg-foreground px-1.5 tabular-nums text-background">
-                {g.items.length}
+                <span aria-hidden="true">{g.items.length}</span>
+                <span className="sr-only">
+                  {plural(g.items.length, "item")} to review
+                </span>
               </span>
             </Link>
             <ul className="mt-1 space-y-0.5 text-muted-foreground">

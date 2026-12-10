@@ -95,11 +95,11 @@ export function ReportDialogs({
           </DialogHeader>
 
           {cell?.leaveRequestId && (
-            <div className="rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-1 text-amber-900 dark:text-amber-200">
+            <div className="rounded border border-warning/40 bg-warning/10 p-3 text-xs space-y-1 text-warning-text">
               <div className="font-semibold flex items-center gap-1.5">
                 <span>⚠️</span> Active Leave Request Attached
               </div>
-              <p className="text-[11px] opacity-90">
+              <p className="text-xs opacity-90">
                 This date has an active leave request. Changing or clearing this
                 status will cancel and supersede that leave request.
               </p>
@@ -176,7 +176,7 @@ export function ReportDialogs({
                     className="rounded-md border-2 px-2 py-2 text-xs transition-colors hover:bg-accent cursor-pointer"
                   >
                     <div className="font-semibold">{c.short_code}</div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                       {c.label}
                     </div>
                   </button>
@@ -284,7 +284,7 @@ export function ReportDialogs({
                       </span>
                     )}
                     {locked && (
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         🔒 Locked
                       </span>
                     )}

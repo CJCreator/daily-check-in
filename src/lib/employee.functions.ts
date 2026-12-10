@@ -33,7 +33,7 @@ export const IFSC_MESSAGE =
 export const ACCOUNT_NUMBER_MESSAGE =
   "Account number must be 9 to 18 digits, with no spaces or letters.";
 export const ARCHIVED_EMPLOYEE_MESSAGE =
-  "This employee is archived (alumni), so their details can't be edited.";
+  "This is a former employee, so their details can't be edited.";
 
 type StatutoryErrors = Partial<
   Record<"pan" | "bank_ifsc" | "bank_account_number", string>

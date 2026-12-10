@@ -33,7 +33,8 @@ import {
 } from "@/lib/employee.functions";
 import { isArchivedStatus } from "@/lib/fnf";
 import { canManageTeam } from "@/lib/nav";
-import { formatMoney } from "@/lib/payroll";
+import { formatInr } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 import { rehireEmployee, withdrawResignation } from "@/lib/rehire.functions";
 import type { Role } from "@/lib/roles";
@@ -45,6 +46,7 @@ import {
   formatRoles,
   formatTeamName,
 } from "./employee-table-format";
+import { buildEmployeeDraft } from "./employee-draft";
 import type { Draft } from "./types";
 
 type StatutoryRow = Awaited<ReturnType<typeof listStatutoryDetails>>[number];
@@ -55,6 +57,9 @@ const PENDING_EXIT = new Set([
   "clearance_pending",
   "settlement_drafted",
 ]);
+
+/** Row height on desktop; phones are taller and are measured at run time. */
+const DEFAULT_ROW_HEIGHT = 48;
 
 /**
  * UIS-11: rows are read-only. Team and roles are edited in the Edit dialog
@@ -112,7 +117,7 @@ export function EmployeesTable({
   const resendMutation = useMutation({
     mutationFn: (employeeId: string) => resendFn({ data: { employeeId } }),
     onSuccess: () => toast.success("Invitation sent again."),
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e, "Could not send the invitation."),
   });
 
   const exitMutation = useMutation({
@@ -142,7 +147,13 @@ export function EmployeesTable({
       setExitAction(null);
       void queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) =>
+      toastError(
+        e,
+        exitAction?.kind === "withdraw"
+          ? "Could not withdraw the exit."
+          : "Could not rehire this person.",
+      ),
   });
 
   const openExitAction = (kind: "withdraw" | "rehire", employee: Employee) => {
@@ -194,8 +205,10 @@ export function EmployeesTable({
     };
   }, []);
 
-  const ROW_HEIGHT = 48;
   const OVERSCAN = 10;
+  // Rows are taller on phones (44px buttons), so the real height is measured
+  // from a rendered row instead of assumed.
+  const [ROW_HEIGHT, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
   const totalRows = filteredEmployees.length;
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const endIndex = Math.min(
@@ -208,6 +221,24 @@ export function EmployeesTable({
   const visibleRows = useMemo(() => {
     return filteredEmployees.slice(startIndex, endIndex);
   }, [filteredEmployees, startIndex, endIndex]);
+
+  const measuredRows = visibleRows.length;
+  useEffect(() => {
+    const measure = () => {
+      const row = containerRef.current?.querySelector<HTMLElement>(
+        "tr[data-employee-row]",
+      );
+      const height = row?.getBoundingClientRect().height ?? 0;
+      if (height > 0) {
+        setRowHeight((prev) =>
+          Math.abs(prev - height) > 1 ? Math.round(height) : prev,
+        );
+      }
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measuredRows, viewportHeight]);
 
   const totalColumns = isHr ? 11 : 10;
 
@@ -293,7 +324,7 @@ export function EmployeesTable({
             <thead className="sticky top-0 z-10 bg-muted text-xs">
               <tr>
                 <th className="px-3 py-2 text-left font-medium">
-                  <div className="flex items-center justify-center min-h-[24px] min-w-[24px]">
+                  <label className="flex size-11 cursor-pointer items-center justify-center md:size-6">
                     <input
                       type="checkbox"
                       className="size-4 cursor-pointer rounded border-border"
@@ -310,7 +341,7 @@ export function EmployeesTable({
                         )
                       }
                     />
-                  </div>
+                  </label>
                 </th>
                 <th className="px-3 py-2 text-left font-medium">Name</th>
                 <th className="px-3 py-2 text-left font-medium">Email</th>
@@ -396,10 +427,11 @@ export function EmployeesTable({
                     return (
                       <tr
                         key={employee.id}
+                        data-employee-row
                         className="border-t hover:bg-muted/30 transition-colors"
                       >
                         <td className="px-3 py-2">
-                          <div className="flex items-center justify-center min-h-[24px] min-w-[24px]">
+                          <label className="flex size-11 cursor-pointer items-center justify-center md:size-6">
                             <input
                               type="checkbox"
                               className="size-4 cursor-pointer rounded border-border"
@@ -413,7 +445,7 @@ export function EmployeesTable({
                                 )
                               }
                             />
-                          </div>
+                          </label>
                         </td>
                         <td className="px-3 py-2 font-medium">
                           <button
@@ -456,24 +488,29 @@ export function EmployeesTable({
                           </span>
                         </td>
                         <td className="px-3 py-2">
-                          <StatusChip
-                            status={
-                              !employee.active
-                                ? "offboarded"
-                                : !employee.user_id ||
-                                    employee.status === "pending"
+                          {employee.active ? (
+                            <StatusChip
+                              status={
+                                !employee.user_id ||
+                                employee.status === "pending"
                                   ? "pending_first_login"
                                   : "active"
-                            }
-                          />
+                              }
+                            />
+                          ) : (
+                            <StatusChip
+                              status="offboarded"
+                              label="Former employee"
+                            />
+                          )}
                         </td>
                         {isHr && (
                           <td className="px-3 py-2 text-right">
                             {salaryByEmployee.has(employee.id) ? (
                               <span className="font-mono text-xs">
-                                {formatMoney(
-                                  salaryByEmployee.get(employee.id) ?? 0,
-                                )}
+                                {formatInr(salaryByEmployee.get(employee.id), {
+                                  decimals: "auto",
+                                })}
                               </span>
                             ) : (
                               <StatusChip status="missing_salary" />
@@ -490,54 +527,14 @@ export function EmployeesTable({
                               size="sm"
                               aria-label={`Edit ${employee.name}`}
                               onClick={() =>
-                                setDraft({
-                                  id: employee.id,
-                                  user_id: employee.user_id ?? null,
-                                  initial_roles: roles,
-                                  roles,
-                                  can_edit_team: canAssignTeam,
-                                  name: employee.name,
-                                  email: employee.email,
-                                  team_id: employee.team_id ?? "",
-                                  initial_team_id: employee.team_id ?? "",
-                                  join_date: employee.join_date,
-                                  phone_number: employee.phone_number ?? "",
-                                  employee_code: employee.employee_code ?? "",
-                                  reporting_manager_id:
-                                    employee.reporting_manager_id ?? "",
-                                  skip_level_manager_id:
-                                    employee.skip_level_manager_id ?? "",
-                                  hr_contact_id: employee.hr_contact_id ?? "",
-                                  location_id: employee.location_id ?? "",
-                                  pan:
-                                    statutoryById.get(employee.id)?.pan ?? "",
-                                  uan:
-                                    statutoryById.get(employee.id)?.uan ?? "",
-                                  esi_number:
-                                    statutoryById.get(employee.id)
-                                      ?.esi_number ?? "",
-                                  is_pf_eligible:
-                                    employee.is_pf_eligible ?? true,
-                                  pf_capped: employee.pf_capped ?? true,
-                                  is_esi_eligible:
-                                    employee.is_esi_eligible ?? true,
-                                  monthly_tds: String(
-                                    statutoryById.get(employee.id)
-                                      ?.monthly_tds ?? "",
-                                  ),
-                                  bank_name:
-                                    statutoryById.get(employee.id)?.bank_name ??
-                                    "",
-                                  bank_account_number:
-                                    statutoryById.get(employee.id)
-                                      ?.bank_account_number ?? "",
-                                  bank_ifsc:
-                                    statutoryById.get(employee.id)?.bank_ifsc ??
-                                    "",
-                                  bank_account_holder_name:
-                                    statutoryById.get(employee.id)
-                                      ?.bank_account_holder_name ?? "",
-                                })
+                                setDraft(
+                                  buildEmployeeDraft({
+                                    employee,
+                                    roles,
+                                    canEditTeam: canAssignTeam,
+                                    statutory: statutoryById.get(employee.id),
+                                  }),
+                                )
                               }
                             >
                               Edit
@@ -569,8 +566,7 @@ export function EmployeesTable({
                                   <DropdownMenuTrigger asChild>
                                     <Button
                                       variant="ghost"
-                                      size="icon"
-                                      className="size-8"
+                                      size="icon-sm"
                                       aria-label={`More actions for ${employee.name}`}
                                     >
                                       <MoreHorizontal className="size-4" />
@@ -583,7 +579,12 @@ export function EmployeesTable({
                                         asChild
                                         className="text-destructive-text focus:bg-destructive/10 focus:text-destructive-text"
                                       >
-                                        <Link to="/employees/offboarding">
+                                        <Link
+                                          to="/employees/offboarding"
+                                          search={
+                                            { employeeId: employee.id } as never
+                                          }
+                                        >
                                           Offboard…
                                         </Link>
                                       </DropdownMenuItem>

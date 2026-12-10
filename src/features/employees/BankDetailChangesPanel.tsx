@@ -3,26 +3,14 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { toastError } from "@/lib/friendly-error";
 import {
   approveBankDetailChange,
   listBankDetailChanges,
   rejectBankDetailChange,
 } from "@/lib/employee.functions";
+import { formatDateTimeIst } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
-import { OPERATIONAL_TIMEZONE } from "@/lib/timezone";
-
-function formatIstDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: OPERATIONAL_TIMEZONE,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(d);
-}
 
 /**
  * Bank Detail Change (CONTEXT.md): pending new bank details for one employee, with Approve and
@@ -60,7 +48,8 @@ export function BankDetailChangesPanel({
       refresh();
       toast.success("Bank details approved. They apply from now on.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) =>
+      toastError(e, "Could not update the bank details."),
   });
 
   const reject = useMutation({
@@ -69,7 +58,8 @@ export function BankDetailChangesPanel({
       refresh();
       toast.success("Bank detail change rejected. The old details stay.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) =>
+      toastError(e, "Could not update the bank details."),
   });
 
   if (!data?.canReview) return null;
@@ -86,7 +76,7 @@ export function BankDetailChangesPanel({
   const busy = approve.isPending || reject.isPending;
   return (
     <div
-      className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-700 dark:bg-amber-950/30"
+      className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3"
       role="region"
       aria-label="Bank detail change waiting for approval"
     >
@@ -111,7 +101,7 @@ export function BankDetailChangesPanel({
             <dt className="text-muted-foreground">Asked by</dt>
             <dd>
               {c.requestedByMe ? "You" : (c.requestedByName ?? "Someone")} on{" "}
-              {formatIstDateTime(c.requestedAt)} IST
+              {formatDateTimeIst(c.requestedAt)} IST
             </dd>
           </dl>
           {c.requestedByMe && (

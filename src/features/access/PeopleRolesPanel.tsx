@@ -71,9 +71,7 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
             Nobody can revoke their own Admin role, and the last active Admin
             cannot be revoked.
           </li>
-          <li>
-            Revoking the last active HR holder is allowed, with a warning.
-          </li>
+          <li>The last active HR holder cannot be revoked either.</li>
           <li>
             Deactivated or archived employees cannot be granted roles. Every
             change is recorded in the grant history.

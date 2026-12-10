@@ -298,7 +298,7 @@ function calendarChecks(s: ReadinessSnapshot): ReadinessCheck[] {
     : c.activeLocations
         .filter((l) => !withHolidays.has(l.id))
         .map((l) => l.name);
-  const codesLink = { to: "/chains", label: "Open approval chains" };
+  const codesLink = { to: "/chains", label: "Open approval steps" };
   const balanceLink = BALANCES_FIX_LINK;
   return [
     listCheck(

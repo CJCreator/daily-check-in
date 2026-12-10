@@ -1,16 +1,7 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
@@ -18,7 +9,7 @@ import {
   ListCardRow,
   ResponsiveList,
 } from "@/components/ui/responsive-list";
-import { formatDateIst, formatRupees } from "@/lib/format";
+import { formatDayShortIst } from "@/lib/format";
 import { ClaimStatusChip } from "@/features/reimbursements/components/ClaimStatusChip";
 import { approvalProgress, formatClaimAmount } from "@/lib/reimbursements";
 import type { ClaimRow } from "@/lib/reimbursements.functions";
@@ -31,19 +22,19 @@ export function ClaimFlags({ claim }: { claim: ClaimRow }) {
     <div className="mt-1 flex flex-wrap gap-1.5">
       {claim.possible_duplicate_of && (
         <span
-          className="rounded-sm border border-amber-500/50 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+          className="rounded-sm border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-foreground"
           title="Matches an earlier claim by the same employee on amount, date and category, or on bill number."
         >
           Possible duplicate
         </span>
       )}
       {progress && (
-        <span className="rounded-sm border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="rounded-sm border px-1.5 py-0.5 text-xs text-muted-foreground">
           {progress}
         </span>
       )}
       {claim.taxable && (
-        <span className="rounded-sm border px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="rounded-sm border px-1.5 py-0.5 text-xs text-muted-foreground">
           Taxable
         </span>
       )}
@@ -62,7 +53,7 @@ export function ClaimsTable({
   claims: ClaimRow[];
   showEmployee?: boolean;
   onOpenReceipt: (claimId: string) => void;
-  onWithdraw?: (claimId: string) => void;
+  onWithdraw?: (claimId: string) => void | Promise<void>;
   withdrawing?: boolean;
 }) {
   const [confirming, setConfirming] = useState<ClaimRow | null>(null);
@@ -85,11 +76,11 @@ export function ClaimsTable({
                   {claim.category?.label ?? "Other"}
                 </div>
                 <div className="text-xs tabular-nums text-muted-foreground">
-                  {formatDateIst(claim.expense_date)}
+                  {formatDayShortIst(claim.expense_date)}
                 </div>
               </div>
               <div className="text-sm font-semibold tabular-nums">
-                {formatRupees(Number(claim.amount), { decimals: 2 })}
+                {formatClaimAmount(claim.amount)}
               </div>
             </div>
             {claim.description && (
@@ -104,7 +95,7 @@ export function ClaimsTable({
               </ListCardRow>
               {claim.status === "paid" && claim.paid_on && (
                 <ListCardRow label="Paid on">
-                  {formatDateIst(claim.paid_on)}
+                  {formatDayShortIst(claim.paid_on)}
                 </ListCardRow>
               )}
               {claim.decision_comment && (
@@ -176,7 +167,7 @@ export function ClaimsTable({
                       <div className="font-medium text-foreground">
                         {claim.category?.label ?? "Other"}
                         <span className="ml-2 font-normal tabular-nums text-muted-foreground">
-                          {claim.expense_date}
+                          {formatDayShortIst(claim.expense_date)}
                         </span>
                       </div>
                       <div className="max-w-xs truncate text-muted-foreground">
@@ -200,7 +191,7 @@ export function ClaimsTable({
                       <ClaimStatusChip status={claim.status} />
                       {claim.status === "paid" && claim.paid_on && (
                         <div className="mt-1 tabular-nums text-muted-foreground">
-                          Paid {claim.paid_on}
+                          Paid {formatDayShortIst(claim.paid_on)}
                         </div>
                       )}
                     </td>
@@ -238,35 +229,29 @@ export function ClaimsTable({
         }
       />
 
-      <AlertDialog
+      <ConfirmDialog
         open={confirming !== null}
         onOpenChange={(open) => {
           if (!open) setConfirming(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Withdraw this claim?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirming
-                ? `Your ${confirming.category?.label ?? "Other"} claim of ${formatClaimAmount(confirming.amount)} dated ${confirming.expense_date} will be withdrawn and won't be paid. To claim it again you will need to file a new claim.`
-                : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep the claim</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={withdrawing}
-              onClick={() => {
-                if (confirming && onWithdraw) onWithdraw(confirming.id);
-                setConfirming(null);
-              }}
-            >
-              Withdraw claim
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={
+          confirming
+            ? `Withdraw your ${confirming.category?.label ?? "Other"} claim?`
+            : "Withdraw this claim?"
+        }
+        description={
+          confirming
+            ? `Your ${confirming.category?.label ?? "Other"} claim of ${formatClaimAmount(confirming.amount)} dated ${formatDayShortIst(confirming.expense_date)} will be withdrawn and won't be paid. To claim it again you will need to file a new claim.`
+            : ""
+        }
+        tone="destructive"
+        irreversible
+        confirmLabel="Withdraw claim"
+        cancelLabel="Keep the claim"
+        onConfirm={async () => {
+          if (confirming && onWithdraw) await onWithdraw(confirming.id);
+        }}
+      />
     </>
   );
 }

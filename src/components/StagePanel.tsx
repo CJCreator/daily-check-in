@@ -1,3 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+
+import { isHrAdmin, meQuery } from "@/lib/data";
 import { formatDateTimeIst } from "@/lib/format";
 import { StatusChip } from "@/components/StatusChip";
 import { EVENT_ACTION_LABEL } from "@/lib/approval";
@@ -15,10 +19,19 @@ export function StagePanel({
   nameOf: (id: string | null) => string;
   compact?: boolean;
 }) {
+  const { data: me } = useQuery(meQuery);
+  const isHr = isHrAdmin(me?.roles ?? []);
   if (views.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        No approval chain configured.
+        No approver set yet.{" "}
+        {isHr ? (
+          <Link to="/chains" className="font-medium text-foreground underline">
+            Set up approval steps
+          </Link>
+        ) : (
+          "Ask your HR admin to set up approval steps."
+        )}
       </p>
     );
   }

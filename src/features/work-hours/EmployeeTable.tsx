@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ import { formatMinutes, istClock, shortTime } from "@/lib/worktime";
 // -----------------------------------------------------------------------------
 // Helper Table Component for Employees
 // -----------------------------------------------------------------------------
+
+const DEFAULT_ROW_HEIGHT = 44;
 
 export function EmployeeTable({
   employees,
@@ -30,6 +32,8 @@ export function EmployeeTable({
   const containerRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
+  // Rows grow when they show a "gross" line or wrap, so measure a real row.
+  const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -70,7 +74,7 @@ export function EmployeeTable({
     };
   }, []);
 
-  const ROW_HEIGHT = 44;
+  const ROW_HEIGHT = rowHeight;
   const OVERSCAN = 10;
   const totalRows = employees.length;
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
@@ -85,6 +89,19 @@ export function EmployeeTable({
     return employees.slice(startIndex, endIndex);
   }, [employees, startIndex, endIndex]);
 
+  useLayoutEffect(() => {
+    const rows = containerRef.current?.querySelectorAll<HTMLElement>(
+      "tr[data-employee-row]",
+    );
+    if (!rows || rows.length === 0) return;
+    let total = 0;
+    rows.forEach((r) => {
+      total += r.getBoundingClientRect().height;
+    });
+    const avg = Math.round(total / rows.length);
+    if (avg > 0 && Math.abs(avg - rowHeight) >= 2) setRowHeight(avg);
+  }, [visibleRows, rowHeight, showTeamCol, isHr]);
+
   const totalColumns = 8 + (showTeamCol ? 1 : 0) + (isHr ? 1 : 0);
 
   return (
@@ -94,17 +111,17 @@ export function EmployeeTable({
           <tr className="text-left border-b">
             <th className="px-3 py-2 font-medium">Employee</th>
             {showTeamCol && (
-              <th className="px-3 py-2 font-medium">Team &amp; Dept</th>
+              <th className="px-3 py-2 font-medium">Team and department</th>
             )}
-            <th className="px-3 py-2 font-medium">Live Status</th>
+            <th className="px-3 py-2 font-medium">Live status</th>
             <th className="px-3 py-2 font-medium">Shift</th>
-            <th className="px-3 py-2 font-medium">Check In</th>
-            <th className="px-3 py-2 font-medium">Check Out</th>
-            <th className="px-3 py-2 text-right font-medium">Daily Hours</th>
+            <th className="px-3 py-2 font-medium">Check in</th>
+            <th className="px-3 py-2 font-medium">Check out</th>
+            <th className="px-3 py-2 text-right font-medium">Daily hours</th>
             <th className="px-3 py-2 text-right font-medium">Breaks</th>
             <th className="px-3 py-2 text-right font-medium">Lunch</th>
             <th className="px-3 py-2 text-center font-medium">Log</th>
-            {isHr && <th className="px-3 py-2 font-medium">Custom Shift</th>}
+            {isHr && <th className="px-3 py-2 font-medium">Custom shift</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-border/60">
@@ -129,13 +146,14 @@ export function EmployeeTable({
             return (
               <tr
                 key={rec.employee.id}
+                data-employee-row=""
                 className="hover:bg-muted/20 transition-colors"
               >
                 <td className="px-3 py-2 font-medium text-foreground">
                   <div className="flex items-center gap-1.5">
                     <span>{rec.employee.name}</span>
                     {rec.employee.employee_code && (
-                      <span className="text-[11px] text-muted-foreground font-mono">
+                      <span className="text-xs text-muted-foreground font-mono">
                         [{rec.employee.employee_code}]
                       </span>
                     )}
@@ -144,8 +162,8 @@ export function EmployeeTable({
 
                 {showTeamCol && (
                   <td className="px-3 py-2 text-muted-foreground">
-                    <div>{rec.team?.name ?? "Direct / Unassigned"}</div>
-                    <div className="text-[11px]">{rec.department}</div>
+                    <div>{rec.team?.name ?? "No team"}</div>
+                    <div className="text-xs">{rec.department}</div>
                   </td>
                 )}
 
@@ -172,13 +190,13 @@ export function EmployeeTable({
                     <div className="flex items-center gap-1">
                       <span>{istClock(s.check_out_at)}</span>
                       {s.auto_checked_out && (
-                        <span className="rounded border px-1 text-[11px] text-muted-foreground">
+                        <span className="rounded border px-1 text-xs text-muted-foreground">
                           auto
                         </span>
                       )}
                     </div>
                   ) : s ? (
-                    <span className="text-emerald-800 dark:text-emerald-400 font-medium">
+                    <span className="text-success-text font-medium">
                       active
                     </span>
                   ) : (
@@ -193,7 +211,7 @@ export function EmployeeTable({
                   </div>
                   {rec.grossMinutes > 0 &&
                     rec.grossMinutes !== rec.workedMinutes && (
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {formatMinutes(rec.grossMinutes)} gross
                       </div>
                     )}
@@ -203,10 +221,10 @@ export function EmployeeTable({
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                   {rec.breakMinutes > 0 ? (
                     <div>
-                      <span className="font-medium text-amber-800 dark:text-amber-400">
+                      <span className="font-medium text-warning-text">
                         {formatMinutes(rec.breakMinutes)}
                       </span>
-                      <span className="ml-1 text-[11px] text-muted-foreground">
+                      <span className="ml-1 text-xs text-muted-foreground">
                         ({rec.regularBreaks.length})
                       </span>
                     </div>
@@ -218,7 +236,7 @@ export function EmployeeTable({
                 {/* Lunch */}
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                   {rec.lunchMinutes > 0 ? (
-                    <span className="font-medium text-purple-700 dark:text-purple-400">
+                    <span className="font-medium text-info-text">
                       {formatMinutes(rec.lunchMinutes)}
                     </span>
                   ) : (
@@ -231,9 +249,9 @@ export function EmployeeTable({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="relative h-6 w-6 p-0 text-muted-foreground hover:text-foreground min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-6 sm:w-6 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
+                    className="relative h-6 w-6 p-0 text-muted-foreground hover:text-foreground min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:h-8 sm:w-8 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
                     onClick={() => onViewTimeline(rec)}
-                    title="View detailed daily timeline"
+                    aria-label={`View daily timeline for ${rec.employee.name}`}
                   >
                     <Eye className="size-3.5" />
                   </Button>
@@ -271,16 +289,6 @@ export function EmployeeTable({
               />
             </tr>
           )}
-          {employees.length === 0 && (
-            <tr>
-              <td
-                colSpan={totalColumns}
-                className="px-3 py-6 text-center text-muted-foreground"
-              >
-                No employee records found.
-              </td>
-            </tr>
-          )}
         </tbody>
       </table>
     </div>
@@ -290,18 +298,18 @@ export function EmployeeTable({
 const LIVE_STATUS_CHIP_MAP: Record<
   LiveAttendanceStatus,
   {
-    intent: "success" | "warning" | "info" | "neutral" | "danger";
+    intent: "success" | "warning" | "info" | "neutral" | "destructive";
     label: string;
   }
 > = {
   working: { intent: "success", label: "Working" },
-  on_break: { intent: "warning", label: "On Break" },
-  on_lunch: { intent: "info", label: "On Lunch" },
-  checked_out: { intent: "neutral", label: "Checked Out" },
-  not_checked_in: { intent: "danger", label: "Not In" },
-  week_off: { intent: "neutral", label: "Week Off" },
+  on_break: { intent: "warning", label: "On break" },
+  on_lunch: { intent: "info", label: "On lunch" },
+  checked_out: { intent: "neutral", label: "Checked out" },
+  not_checked_in: { intent: "destructive", label: "Not checked in" },
+  week_off: { intent: "neutral", label: "Week off" },
   holiday: { intent: "info", label: "Holiday" },
-  on_leave: { intent: "warning", label: "On Leave" },
+  on_leave: { intent: "warning", label: "On leave" },
 };
 
 function StatusPill({ status }: { status: LiveAttendanceStatus }) {
@@ -309,7 +317,7 @@ function StatusPill({ status }: { status: LiveAttendanceStatus }) {
     intent: "neutral" as const,
     label: status,
   };
-  return <StatusChip variant={intent} label={label} />;
+  return <StatusChip tone={intent} label={label} />;
 }
 
 function EmployeeShiftEditor({
@@ -333,14 +341,14 @@ function EmployeeShiftEditor({
     <div className="flex items-center gap-1">
       <Input
         type="time"
-        className="h-6 w-24 text-[11px] p-1 min-h-[44px] sm:min-h-0 sm:h-6"
+        className="h-8 w-28 p-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
         aria-label={`Custom shift start time for ${employeeName}`}
         value={s}
         onChange={(ev) => setS(ev.target.value)}
       />
       <Input
         type="time"
-        className="h-6 w-24 text-[11px] p-1 min-h-[44px] sm:min-h-0 sm:h-6"
+        className="h-8 w-28 p-1 text-xs min-h-[44px] sm:min-h-0 sm:h-8"
         aria-label={`Custom shift end time for ${employeeName}`}
         value={e}
         onChange={(ev) => setE(ev.target.value)}
@@ -349,7 +357,7 @@ function EmployeeShiftEditor({
         size="sm"
         variant="ghost"
         disabled={!dirty}
-        className="relative h-6 px-1.5 text-[11px] min-h-[44px] sm:min-h-0 sm:h-6 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
+        className="relative h-8 px-2 text-xs min-h-[44px] sm:min-h-0 sm:h-8 flex items-center justify-center after:absolute after:-inset-2 after:content-['']"
         aria-label={`Save custom shift times for ${employeeName}`}
         onClick={() => onSave(s, e)}
       >

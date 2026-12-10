@@ -5,6 +5,8 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useDraftChanged, useReportDirty } from "@/components/policies/dirty";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
@@ -15,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -25,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { toastError } from "@/lib/friendly-error";
 import { codesQuery, teamsQuery } from "@/lib/data";
 import {
   listLeaveRules,
@@ -33,7 +37,11 @@ import {
 } from "@/lib/leave-rules.functions";
 
 /** Leave rules and allowances (moved from Organization Settings, behavior unchanged). */
-export function LeaveRulesPanel() {
+export function LeaveRulesPanel({
+  onDirtyChange,
+}: {
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const fetchLeaveRules = useServerFn(listLeaveRules);
   const mutateLeaveRule = useServerFn(saveLeaveRule);
@@ -43,7 +51,7 @@ export function LeaveRulesPanel() {
     queryKey: ["leave-rules"],
     queryFn: () => fetchLeaveRules(),
   });
-  const { data: _leaveRules = [] } = leaveRulesResult;
+  const existingRules = leaveRulesResult.data ?? [];
   const { data: codes = [] } = useQuery(codesQuery);
   const { data: teams = [] } = useQuery(teamsQuery);
 
@@ -59,6 +67,12 @@ export function LeaveRulesPanel() {
     sandwich_rule_enabled: boolean;
   } | null>(null);
 
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
+  useReportDirty(useDraftChanged(leaveRuleDraft), onDirtyChange);
+
   const saveLeaveRuleMutation = useMutation({
     mutationFn: async (d: NonNullable<typeof leaveRuleDraft>) => {
       await mutateLeaveRule({ data: d });
@@ -68,7 +82,7 @@ export function LeaveRulesPanel() {
       setLeaveRuleDraft(null);
       toast.success("Leave rule saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e) => toastError(e, "Could not save the leave rule."),
   });
 
   const deleteLeaveRuleMutation = useMutation({
@@ -79,17 +93,29 @@ export function LeaveRulesPanel() {
       queryClient.invalidateQueries({ queryKey: ["leave-rules"] });
       toast.success("Leave rule removed");
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   const teamName = (id: string | null) =>
     id
       ? (teams.find((t) => t.id === id)?.name ?? "Unknown team")
-      : "All teams (org default)";
+      : "All teams (company default)";
   const codeLabel = (id: string) => {
     const c = codes.find((code) => code.id === id);
-    return c ? `${c.label} (${c.short_code})` : id;
+    return c ? `${c.label} (${c.short_code})` : "Removed attendance code";
   };
+
+  const codeError =
+    leaveRuleDraft && !leaveRuleDraft.code_id
+      ? "Choose an attendance code."
+      : leaveRuleDraft &&
+          existingRules.some(
+            (r) =>
+              r.id !== leaveRuleDraft.id &&
+              r.code_id === leaveRuleDraft.code_id &&
+              (r.team_id ?? null) === leaveRuleDraft.team_id,
+          )
+        ? "A rule for this code and team already exists. Edit that rule instead."
+        : null;
 
   return (
     <>
@@ -97,18 +123,18 @@ export function LeaveRulesPanel() {
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
-              Leave Rules &amp; Allowances
+              Leave rules and allowances
             </h2>
             <p className="text-xs text-muted-foreground">
-              Define monthly accruals, annual limits, carry-forward caps, and
-              policy thresholds for each leave code.
+              Set how many days people earn each month, the yearly limit and how
+              many unused days carry into next year, for each leave code.
             </p>
           </div>
           <Button
             size="sm"
             onClick={() =>
               setLeaveRuleDraft({
-                code_id: codes[0]?.id ?? "",
+                code_id: "",
                 team_id: null,
                 monthly_allowance: 1.5,
                 annual_quota: null,
@@ -121,15 +147,15 @@ export function LeaveRulesPanel() {
             className="gap-1.5"
           >
             <Plus className="size-4" />
-            Add Leave Rule
+            Add leave rule
           </Button>
         </div>
 
         <QueryState
           query={leaveRulesResult}
           empty={{
-            heading: "No customized leave rules configured yet.",
-            subtext: "Default casual leave settings apply.",
+            heading: "No custom leave rules yet.",
+            subtext: "Default leave settings apply until you add one.",
           }}
           className="py-8"
         >
@@ -139,22 +165,20 @@ export function LeaveRulesPanel() {
                 <thead className="bg-muted/60 text-xs">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">
-                      Leave Code
+                      Leave code
                     </th>
-                    <th className="px-3 py-2 text-left font-medium">
-                      Team Scope
+                    <th className="px-3 py-2 text-left font-medium">Team</th>
+                    <th className="px-3 py-2 text-right font-medium">
+                      Days earned per month
                     </th>
                     <th className="px-3 py-2 text-right font-medium">
-                      Monthly Accrual
+                      Yearly limit
                     </th>
                     <th className="px-3 py-2 text-right font-medium">
-                      Annual Quota
-                    </th>
-                    <th className="px-3 py-2 text-right font-medium">
-                      Max Carry Forward
+                      Carry forward limit
                     </th>
                     <th className="px-3 py-2 text-center font-medium">
-                      Sandwich Rule
+                      Sandwich rule
                     </th>
                     <th className="px-3 py-2 text-right font-medium">
                       Actions
@@ -210,7 +234,10 @@ export function LeaveRulesPanel() {
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              deleteLeaveRuleMutation.mutate(rule.id)
+                              setDeleteTarget({
+                                id: rule.id,
+                                label: `${codeLabel(rule.code_id)} for ${teamName(rule.team_id)}`,
+                              })
                             }
                           >
                             Delete
@@ -232,24 +259,34 @@ export function LeaveRulesPanel() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {leaveRuleDraft?.id ? "Edit Leave Rule" : "New Leave Rule"}
+              {leaveRuleDraft?.id ? "Edit leave rule" : "New leave rule"}
             </DialogTitle>
             <DialogDescription>
-              Configure monthly allowances and carry-forward limits for an
-              attendance code.
+              Set how many days people earn and carry forward for one attendance
+              code.
             </DialogDescription>
           </DialogHeader>
           {leaveRuleDraft && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="lr-code">Attendance Code</Label>
+                <Label htmlFor="lr-code">
+                  Attendance code{" "}
+                  <span aria-hidden="true" className="text-destructive-text">
+                    *
+                  </span>
+                </Label>
                 <Select
                   value={leaveRuleDraft.code_id}
                   onValueChange={(val) =>
                     setLeaveRuleDraft({ ...leaveRuleDraft, code_id: val })
                   }
                 >
-                  <SelectTrigger id="lr-code">
+                  <SelectTrigger
+                    id="lr-code"
+                    aria-required="true"
+                    aria-invalid={!!codeError}
+                    aria-describedby={codeError ? "lr-code-err" : undefined}
+                  >
                     <SelectValue placeholder="Select code" />
                   </SelectTrigger>
                   <SelectContent>
@@ -260,10 +297,11 @@ export function LeaveRulesPanel() {
                     ))}
                   </SelectContent>
                 </Select>
+                <FieldError id="lr-code-err">{codeError}</FieldError>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="lr-team">Team Scope</Label>
+                <Label htmlFor="lr-team">Team</Label>
                 <Select
                   value={leaveRuleDraft.team_id ?? "all"}
                   onValueChange={(val) =>
@@ -278,7 +316,7 @@ export function LeaveRulesPanel() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">
-                      All teams (Organization Default)
+                      All teams (company default)
                     </SelectItem>
                     {teams.map((t) => (
                       <SelectItem key={t.id} value={t.id}>
@@ -291,7 +329,7 @@ export function LeaveRulesPanel() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="lr-monthly">Monthly Accrual (days)</Label>
+                  <Label htmlFor="lr-monthly">Days earned per month</Label>
                   <Input
                     id="lr-monthly"
                     type="number"
@@ -307,7 +345,7 @@ export function LeaveRulesPanel() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="lr-annual">Annual Quota</Label>
+                  <Label htmlFor="lr-annual">Yearly limit (days)</Label>
                   <Input
                     id="lr-annual"
                     type="number"
@@ -328,7 +366,7 @@ export function LeaveRulesPanel() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="lr-carry">Max Carry Forward (days)</Label>
+                <Label htmlFor="lr-carry">Carry forward limit (days)</Label>
                 <Input
                   id="lr-carry"
                   type="number"
@@ -346,7 +384,7 @@ export function LeaveRulesPanel() {
 
               <div className="flex items-center justify-between rounded-md border p-3">
                 <Label htmlFor="lr-check" className="text-sm font-normal">
-                  Enforce Balance Check
+                  Block requests above the balance
                 </Label>
                 <Switch
                   id="lr-check"
@@ -363,11 +401,12 @@ export function LeaveRulesPanel() {
               <div className="flex items-center justify-between rounded-md border p-3">
                 <div className="space-y-0.5">
                   <Label htmlFor="lr-sandwich" className="text-sm font-normal">
-                    Sandwich Rule
+                    Sandwich rule
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    Include intervening week-offs and company holidays as
-                    deducted leave
+                    Count week-offs and holidays between two leave days as leave
+                    too. Example: leave on Friday and Monday also uses Saturday
+                    and Sunday.
                   </p>
                 </div>
                 <Switch
@@ -391,13 +430,27 @@ export function LeaveRulesPanel() {
               onClick={() =>
                 leaveRuleDraft && saveLeaveRuleMutation.mutate(leaveRuleDraft)
               }
-              disabled={saveLeaveRuleMutation.isPending}
+              loading={saveLeaveRuleMutation.isPending}
+              disabled={saveLeaveRuleMutation.isPending || !!codeError}
             >
-              Save Rule
+              Save rule
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete the rule for ${deleteTarget?.label ?? "this leave code"}?`}
+        description="People covered by this rule fall back to the default leave settings."
+        tone="destructive"
+        irreversible
+        confirmLabel="Delete rule"
+        onConfirm={async () => {
+          if (deleteTarget)
+            await deleteLeaveRuleMutation.mutateAsync(deleteTarget.id);
+        }}
+      />
     </>
   );
 }

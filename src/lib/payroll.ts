@@ -40,6 +40,7 @@ import {
   type Summary,
 } from "@/lib/attendance";
 import { monthRange } from "@/lib/month";
+import { formatNumberIn } from "@/lib/format";
 import type { Json, Tables } from "@/integrations/supabase/types";
 import { round2 } from "@/lib/fnf";
 import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
@@ -1734,11 +1735,9 @@ export const PAYSLIP_DAY_COLUMNS: {
   { key: "payable_days", label: "Payable Days" },
 ];
 
+/** Amount with en-IN grouping and 2 decimals, no rupee sign (for table columns). */
 export function formatMoney(value: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(value ?? 0));
+  return formatNumberIn(Number(value ?? 0), { decimals: 2 });
 }
 
 /**

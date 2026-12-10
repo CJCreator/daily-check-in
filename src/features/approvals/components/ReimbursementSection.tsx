@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { useState } from "react";
 
@@ -20,6 +21,7 @@ import {
   useOpenReceipt,
 } from "@/features/reimbursements/hooks/useReimbursements";
 import { ClaimFlags } from "@/features/reimbursements/components/ClaimsTable";
+import { formatDayShortIst } from "@/lib/format";
 import { formatClaimAmount } from "@/lib/reimbursements";
 import type { ClaimRow } from "@/lib/reimbursements.functions";
 
@@ -44,7 +46,11 @@ export function ReimbursementSection() {
       </h2>
       <p className="mb-2 text-xs text-muted-foreground">
         Open the receipt before you decide. Approved claims are paid with the
-        next payroll run.
+        next payroll run. To see every claim, go to{" "}
+        <Link to="/reimbursements" className="underline underline-offset-2">
+          Reimbursements
+        </Link>
+        .
       </p>
       <div className="space-y-2.5">
         <QueryState
@@ -65,7 +71,7 @@ export function ReimbursementSection() {
                     {claim.category?.label ?? "Other"}
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">
-                    {claim.expense_date}
+                    {formatDayShortIst(claim.expense_date)}
                   </span>
                   <span className="text-sm font-medium tabular-nums">
                     {formatClaimAmount(claim.amount)}

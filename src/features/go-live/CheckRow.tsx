@@ -10,7 +10,7 @@ import {
 const INTENT: Record<ReadinessStatus, StatusIntent> = {
   pass: "success",
   warn: "warning",
-  fail: "danger",
+  fail: "destructive",
   not_checked: "neutral",
 };
 
@@ -20,7 +20,7 @@ export function CheckRow({ check }: { check: ReadinessCheck }) {
     <li className="flex flex-col gap-1.5 border-b border-border p-3.5 last:border-b-0 sm:flex-row sm:items-start sm:gap-4 print:break-inside-avoid">
       <div className="w-24 shrink-0">
         <StatusChip
-          variant={INTENT[check.status]}
+          tone={INTENT[check.status]}
           label={STATUS_LABELS[check.status]}
         />
       </div>

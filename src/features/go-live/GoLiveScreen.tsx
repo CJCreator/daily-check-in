@@ -21,14 +21,16 @@ import { useGoLiveReadiness } from "./useGoLive";
 const BANNER_INTENT: Record<Banner, StatusIntent> = {
   ready: "success",
   ready_with_warnings: "warning",
-  not_ready: "danger",
+  not_ready: "destructive",
 };
 
 const BANNER_TEXT: Record<Banner, string> = {
-  ready: "Nothing blocks cutover and nothing needs attention.",
+  ready:
+    "Nothing blocks going live and nothing needs attention. Next step: print or copy this report for your records, then tell your team you are ready to start.",
   ready_with_warnings:
-    "Nothing blocks cutover. Review the warnings before you go live.",
-  not_ready: "At least one failing check blocks cutover. Fix those first.",
+    "Nothing blocks going live. Next step: open each warning below and fix it, or decide it is fine to leave, then run the check again.",
+  not_ready:
+    "At least one failing check stops you from going live. Next step: open the failing checks below, fix them, then run the check again.",
 };
 
 function stamp(iso: string): string {
@@ -54,14 +56,11 @@ function Report({ data }: { data: GoLiveReadiness }) {
   };
   return (
     <div className="space-y-4">
-      <Panel
-        className="flex flex-wrap items-center justify-between gap-3 p-4"
-        role="status"
-      >
+      <Panel className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <StatusChip
-              variant={BANNER_INTENT[banner]}
+              tone={BANNER_INTENT[banner]}
               label={BANNER_LABELS[banner]}
             />
             <span className="text-xs text-muted-foreground">
@@ -119,17 +118,20 @@ export function GoLiveScreen() {
     <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          What still blocks cutover. A failing check blocks go-live; a warning
-          should be fixed. This page only reads data and changes nothing.
+          What still needs fixing before you go live. A failing check stops you
+          from going live; a warning should be fixed. This page only reads data
+          and changes nothing.
         </p>
         <Button
           variant="outline"
           size="sm"
           className="print:hidden"
-          disabled={query.isFetching}
+          loading={query.isFetching}
           onClick={() => void query.refetch()}
         >
-          <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+          {query.isFetching ? null : (
+            <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+          )}
           Run again
         </Button>
       </div>

@@ -447,7 +447,7 @@ test("WP1 / F89 & F102: getStageSummary generates honest, accurate status labels
     },
   ];
   const summarySkipped = getStageSummary(skippedEvents, "pending", { nameOf });
-  assert.equal(summarySkipped, "Stage 1 skipped • Awaiting stage 2");
+  assert.equal(summarySkipped, "Step 1 skipped • Waiting for step 2");
 
   // 5. Rejection with comment
   const rejectedEvents: RequestEvent[] = [

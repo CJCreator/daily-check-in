@@ -251,7 +251,7 @@ async function loadRun(db: AdminClient, runId: string) {
 }
 
 export const NEEDS_RECALC_MESSAGE =
-  "Attendance changed since this run was calculated. Recalculate first.";
+  "Something changed since this run was calculated, or it was reopened. Recalculate first.";
 
 /**
  * The finalize refusal for a run marked "needs recalculation" (migration 0134). Before 0134 the
@@ -3046,4 +3046,124 @@ export async function payslipDownloadUrlCore(
     .createSignedUrl((payslip as any).pdf_url as string, 120);
   if (error || !signed) throw new Error("Could not open the payslip.");
   return { url: signed.signedUrl };
+}
+
+/* ------------------------------------------------------------ reopen draft */
+
+/**
+ * Reopen draft (migration 0145): a finalized run goes back to draft until it is published.
+ * Publishing stays permanent. The database does the work in one transaction
+ * (reopen_payroll_run). It puts the claims the run paid back to approved, clears what
+ * finalize set, marks the run for recalculation and writes the critical audit row.
+ */
+export const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
+export const REOPEN_NOT_READY = `${FEATURE_NOT_READY_PREFIX} Reopening a finalized run isn't switched on yet. Ask your admin to finish the latest update, then try again.`;
+export const REOPEN_REASON_SHORT =
+  "Explain why this run is being reopened (at least 10 characters).";
+export const REOPEN_PUBLISHED =
+  "This payroll run is published. Published payroll can't be reopened.";
+export const REOPEN_NOT_FINALIZED = "Only a finalized run can be reopened.";
+const REOPEN_FAILED = "Could not reopen this payroll run. Try again.";
+const REOPEN_MIN_REASON = 10;
+
+/** Messages raised by reopen_payroll_run (0145) that are safe to show as they are. */
+const REOPEN_DB_MESSAGES: ReadonlySet<string> = new Set([
+  REOPEN_REASON_SHORT,
+  REOPEN_PUBLISHED,
+  REOPEN_NOT_FINALIZED,
+  "Payroll run not found.",
+  "Only HR / Admin can do this.",
+  "Sign in to reopen a payroll run.",
+  "A bank payment file was downloaded for this run. Cancel that payment batch first, then reopen the run.",
+  "A later payroll run is already finalized or published, and its tax figures build on this one. This run can't be reopened.",
+  "A full and final settlement was completed using this run's pay for the exit month. This run can't be reopened.",
+  "Two-Step Sign-In is required for HR and Admin. Sign in again and enter the code from your authenticator app.",
+]);
+
+/** True when the error means migration 0145 (reopen_payroll_run) has not been applied yet. */
+export function isReopenMissing(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const e = error as { code?: unknown; message?: unknown };
+  // PGRST202: the API can't find the function at all. Any other "does not exist" counts only
+  // when it names reopen_payroll_run itself; a missing helper inside it is a real error.
+  if (e.code === "PGRST202") return true;
+  const message = typeof e.message === "string" ? e.message : "";
+  return (
+    /reopen_payroll_run/.test(message) &&
+    /does not exist|could not find/i.test(message)
+  );
+}
+
+/** The Error to throw for a failed reopen_payroll_run call. */
+export function reopenError(error: unknown): Error {
+  if (isReopenMissing(error)) return new Error(REOPEN_NOT_READY);
+  const message =
+    error && typeof error === "object"
+      ? (error as { message?: unknown }).message
+      : undefined;
+  if (typeof message === "string" && REOPEN_DB_MESSAGES.has(message))
+    return new Error(message);
+  return dbError(error as { code?: string; message?: string }, REOPEN_FAILED);
+}
+
+/** Trimmed reason, or throws when it is too short. */
+export function reopenReason(reason: unknown): string {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (text.length < REOPEN_MIN_REASON) throw new Error(REOPEN_REASON_SHORT);
+  return text.slice(0, 1000);
+}
+
+/** Same rule as the database: only a finalized run, never a published one. */
+export function assertReopenable(run: { status: string }): void {
+  if (run.status === "published") throw new Error(REOPEN_PUBLISHED);
+  if (run.status !== "finalized") throw new Error(REOPEN_NOT_FINALIZED);
+}
+
+export async function reopenPayrollRunCore(
+  data: { runId: string; reason: string },
+  context: PayrollContext,
+) {
+  // Same permission as finalize.
+  await requirePermission(
+    context.supabase,
+    "payroll.run",
+    "Only HR / Admin can do this.",
+  );
+  const reason = reopenReason(data.reason);
+  const db = await admin();
+  const run = await loadRun(db, data.runId);
+  assertReopenable(run);
+
+  // Read the claims this run paid now: the RPC clears their run link, so they can't be found after.
+  const { claimsPaidByRun, notifyClaimsReversed } =
+    await import("@/lib/reimbursements.server");
+  const paidClaims = await claimsPaidByRun(db, run.id);
+
+  // Runs as the signed-in user, so the database checks auth.uid(), the permission and the
+  // two-step level itself. The RPC writes the critical audit row in the same transaction.
+  // reopen_payroll_run is not in the generated types yet.
+  const { data: result, error } = await (context.supabase as any).rpc(
+    "reopen_payroll_run",
+    { _run_id: run.id, _reason: reason },
+  );
+  if (error) throw reopenError(error);
+  const claimsReversed = Number(
+    (result as { claims_reversed?: unknown } | null)?.claims_reversed ?? 0,
+  );
+  // Owner's choice: employees hear that a paid claim moved to a later run. The reopen has
+  // already committed, so a failed notice is logged rather than reported as a failed reopen.
+  try {
+    await notifyClaimsReversed(db, paidClaims);
+  } catch (e) {
+    console.error("Could not notify reversed reimbursements:", e);
+  }
+  // No year-to-date rebuild here: the RPC clears the stored totals' pointer to this run (so the
+  // draft can be deleted), tax is worked out from the payslips, and the next finalize rebuilds.
+
+  return {
+    ok: true as const,
+    // Finalize refuses until the run is recalculated (needs_recalc, migration 0134).
+    needsRecalc: true as const,
+    claimsReversed,
+  };
 }

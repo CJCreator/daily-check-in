@@ -141,6 +141,7 @@ export function getStageSummary(
   },
 ): string {
   if (status === "withdrawn") return "Withdrawn by you";
+  if (status === "cancelled") return "Cancelled";
   if (status === "rejected") {
     const rejectEvent = events.find(
       (e) =>
@@ -197,17 +198,17 @@ export function getStageSummary(
       ? ROLE_LABEL[lastApprover.actor_role]
       : "Approver";
     const actor = resolvedName || roleLabel;
-    return `Signed off by ${actor} • Awaiting next stage`;
+    return `Signed off by ${actor} • Waiting for the next step`;
   }
 
   if (skipEvents.length > 0) {
     const lastSkipped = skipEvents.at(-1);
     const nextStage = (lastSkipped?.stage_order ?? 1) + 1;
-    return `Stage ${lastSkipped?.stage_order} skipped • Awaiting stage ${options?.currentStage ?? nextStage}`;
+    return `Step ${lastSkipped?.stage_order} skipped • Waiting for step ${options?.currentStage ?? nextStage}`;
   }
 
   if (options?.currentStage && options.currentStage > 1) {
-    return `Awaiting stage ${options.currentStage}`;
+    return `Waiting for step ${options.currentStage}`;
   }
 
   return "Waiting for first sign-off";

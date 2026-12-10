@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { DataRequestsScreen } from "@/features/retention/DataRequestsScreen";
+import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -27,12 +29,12 @@ function DataRequestsPage() {
 
   return (
     <AppShell title="Data Requests">
-      {isPending ? null : allowed ? (
+      {isPending ? (
+        <LoadingState message="Loading data requests" />
+      ) : allowed ? (
         <DataRequestsScreen />
       ) : (
-        <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          Only HR can see data requests and personal-data retention.
-        </div>
+        <AccessDenied reason="Only HR admins can see data requests and personal-data retention." />
       )}
     </AppShell>
   );

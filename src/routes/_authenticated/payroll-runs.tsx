@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createServerFn, useServerFn } from "@tanstack/react-start";
-import { Activity, ShieldAlert } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
@@ -29,23 +30,23 @@ import {
 } from "@/lib/data";
 import { monthLabel, previousMonthKey } from "@/lib/month";
 import { payrollScreenAccess } from "@/lib/permissions";
-import {
-  formatMoney,
-  type CustomDeductionItem,
-  type Payslip,
-} from "@/lib/payroll";
+import { type CustomDeductionItem, type Payslip } from "@/lib/payroll";
 import {
   listRunBlockers,
   listPayPeriodConflicts,
   publishPayrollRun,
 } from "@/lib/payroll.functions";
+import { formatDateTimeIst, plural } from "@/lib/format";
 import { toUserMessage } from "@/lib/user-message";
 import { AttentionPanel } from "@/features/payroll/components/AttentionPanel";
 import { BlockersPanel } from "@/features/payroll/components/BlockersPanel";
 import { ConflictsBanner } from "@/features/payroll/components/ConflictsBanner";
 import { RecalcBanner } from "@/features/payroll/components/RecalcBanner";
 import { DeleteDraftDialog } from "@/features/payroll/components/DeleteDraftDialog";
-import { FinalizeDialog } from "@/features/payroll/components/FinalizeDialog";
+import {
+  FinalizeDialog,
+  ReopenDraftDialog,
+} from "@/features/payroll/components/FinalizeDialog";
 import { ItemizedDeductionsDialog } from "@/features/payroll/components/ItemizedDeductionsDialog";
 import { PayslipTable } from "@/features/payroll/components/PayslipTable";
 import { PublishDialog } from "@/features/payroll/components/PublishDialog";
@@ -55,6 +56,7 @@ import { usePayrollExports } from "@/features/payroll/hooks/usePayrollExports";
 import { usePayrollMutations } from "@/features/payroll/hooks/usePayrollMutations";
 import {
   computePayslipTotals,
+  formatInr,
   initialCustomItems,
   PAGE_SIZE,
 } from "@/features/payroll/helpers";
@@ -62,13 +64,13 @@ import {
 export const Route = createFileRoute("/_authenticated/payroll-runs")({
   head: () => ({
     meta: [
-      { title: "Payroll Runs — CheckInDaily" },
+      { title: "Payroll runs — CheckInDaily" },
       {
         name: "description",
         content:
           "Create, review, finalize and publish payroll runs built from approved attendance.",
       },
-      { property: "og:title", content: "Payroll Runs" },
+      { property: "og:title", content: "Payroll runs" },
       {
         property: "og:description",
         content: "Review and publish payroll runs from approved attendance.",
@@ -135,18 +137,6 @@ const setPayrollOwner = createServerFn({ method: "POST" })
 
 const OWNER_CONFIRM_PHRASE = "PUBLISH AS OWNER";
 
-function formatIst(iso: string | null): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 function PayrollRunsPage() {
   const { data: me } = useQuery(meQuery);
   const access = payrollScreenAccess(me?.roles ?? []);
@@ -167,7 +157,7 @@ function HrPayrollRunsPage() {
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [finalizeModalOpen, setFinalizeModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [publishConfirmText, setPublishConfirmText] = useState("");
+  const [reopenModalOpen, setReopenModalOpen] = useState(false);
   const [editingPayslip, setEditingPayslip] = useState<Payslip | null>(null);
   const [customItems, setCustomItems] = useState<CustomDeductionItem[]>([]);
   const [viewMode, setViewMode] = useState<"summary" | "detailed">("summary");
@@ -206,6 +196,7 @@ function HrPayrollRunsPage() {
     deleteRunMutation,
     createRun,
     action,
+    reopen,
     forceLop,
     overrideSalary,
     saveDeduction,
@@ -224,7 +215,6 @@ function HrPayrollRunsPage() {
     onActionDone: () => {
       setPublishModalOpen(false);
       setFinalizeModalOpen(false);
-      setPublishConfirmText("");
     },
   });
   const {
@@ -257,26 +247,13 @@ function HrPayrollRunsPage() {
   if (!isHr) {
     return (
       <AppShell title="Payroll Runs">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can open payroll runs.
-        </p>
+        <AccessDenied reason="Only HR admins can open payroll runs." />
       </AppShell>
     );
   }
 
   return (
     <AppShell wide title="Payroll Runs">
-      {/* Cockpit Operational Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
-        <div className="flex items-center gap-2">
-          <Activity className="size-3.5 text-primary" />
-          <span className="font-semibold text-foreground">
-            HR Operations: Monthly Payroll &amp; Statutory Settlement Cockpit
-          </span>
-          <span>• Asia/Kolkata (IST)</span>
-        </div>
-      </div>
-
       <section className="mb-6 flex flex-wrap items-end gap-2 rounded-md border border-border/80 bg-card p-4 shadow-xs">
         <div className="space-y-1.5">
           <label
@@ -305,7 +282,7 @@ function HrPayrollRunsPage() {
             id="run-team"
             value={teamId}
             onChange={(e) => setTeamId(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums"
+            className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums max-md:h-11"
           >
             <option value="">All employees</option>
             {teams.map((t) => (
@@ -351,7 +328,7 @@ function HrPayrollRunsPage() {
             className="py-4"
             empty={{
               heading:
-                "Select a payroll run from the history or generate a new batch.",
+                "Pick a run from the list, or create a draft run for a month.",
             }}
           >
             {() =>
@@ -381,6 +358,7 @@ function HrPayrollRunsPage() {
                     onRecalculate={() => action.mutate("calculate")}
                     onOpenFinalize={() => setFinalizeModalOpen(true)}
                     onOpenPublish={() => setPublishModalOpen(true)}
+                    onOpenReopen={() => setReopenModalOpen(true)}
                     onOpenDelete={() => setDeleteModalOpen(true)}
                     handleExportRegister={handleExportRegister}
                     handleExportBank={handleExportBank}
@@ -412,21 +390,18 @@ function HrPayrollRunsPage() {
                       <>
                         {payslips.length > 0 && (
                           <StatRow className="mb-4">
+                            <Stat label="Employees" value={payslips.length} />
                             <Stat
-                              label="Total Employees"
-                              value={payslips.length}
+                              label="Gross pay"
+                              value={formatInr(totals.gross)}
                             />
                             <Stat
-                              label="Gross Remuneration"
-                              value={formatMoney(totals.gross)}
+                              label="Total deductions"
+                              value={formatInr(totals.gross - totals.net)}
                             />
                             <Stat
-                              label="Total Deductions"
-                              value={formatMoney(totals.gross - totals.net)}
-                            />
-                            <Stat
-                              label="Net Disbursable"
-                              value={formatMoney(totals.net)}
+                              label="Net pay"
+                              value={formatInr(totals.net)}
                             />
                           </StatRow>
                         )}
@@ -464,13 +439,11 @@ function HrPayrollRunsPage() {
       <PublishDialog
         open={publishModalOpen}
         onOpenChange={setPublishModalOpen}
-        selected={selected}
-        payslips={payslips}
-        totals={totals}
-        confirmText={publishConfirmText}
-        setConfirmText={setPublishConfirmText}
-        actionPending={action.isPending}
-        onConfirm={() => action.mutate("publish")}
+        periodStart={selected?.period_start}
+        periodEnd={selected?.period_end}
+        employeeCount={payslips.length}
+        netTotal={totals.net}
+        onConfirm={() => action.mutateAsync("publish")}
       />
       <FinalizeDialog
         open={finalizeModalOpen}
@@ -479,16 +452,19 @@ function HrPayrollRunsPage() {
         payslips={payslips}
         totals={totals}
         teamName={teamName}
-        actionPending={action.isPending}
-        onConfirm={() => action.mutate("finalize")}
+        onConfirm={() => action.mutateAsync("finalize")}
+      />
+      <ReopenDraftDialog
+        open={reopenModalOpen}
+        onOpenChange={setReopenModalOpen}
+        onConfirm={(reason) => reopen.mutateAsync(reason)}
       />
       <DeleteDraftDialog
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
         selected={selected}
         teamName={teamName}
-        deletePending={deleteRunMutation.isPending}
-        onConfirm={(id) => deleteRunMutation.mutate(id)}
+        onConfirm={(id) => deleteRunMutation.mutateAsync(id)}
       />
       <ItemizedDeductionsDialog
         editingPayslip={editingPayslip}
@@ -562,10 +538,16 @@ function OwnerPublishDialog({
   const publishFn = useServerFn(publishRunAsOwner);
   const [reason, setReason] = useState("");
   const [phrase, setPhrase] = useState("");
+  useEffect(() => {
+    if (!open) {
+      setReason("");
+      setPhrase("");
+    }
+  }, [open]);
   const mutation = useMutation({
     mutationFn: () => publishFn({ data: { runId, reason } }),
     onSuccess: (res) => {
-      toast.success(`Published ${res.count} payslips as owner`);
+      toast.success(`Published ${plural(res.count, "payslip")} as owner`);
       if (res.pdfLinkWarning) toast.warning(res.pdfLinkWarning);
       onOpenChange(false);
       setReason("");
@@ -587,7 +569,8 @@ function OwnerPublishDialog({
           <DialogDescription>
             Normally a second person checks payroll before it is published. Use
             this only when no other HR or Admin user can confirm. Your name and
-            reason go into the audit log as a critical event.
+            reason go into the audit log as a critical event. Publishing can't
+            be undone.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -659,20 +642,18 @@ function ConfirmOnlyPayrollPage() {
     runs[0] ??
     null;
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmText, setConfirmText] = useState("");
   const publishFn = useServerFn(publishPayrollRun);
+  // No error toast: the publish dialog shows the error inline.
   const publish = useMutation({
     mutationFn: (runId: string) => publishFn({ data: { runId } }),
     onSuccess: (res) => {
-      toast.success(`Published ${res.count} payslips`);
+      toast.success(`Published ${plural(res.count, "payslip")}`);
       if (res.pdfLinkWarning) toast.warning(res.pdfLinkWarning);
       setConfirmOpen(false);
-      setConfirmText("");
       void queryClient.invalidateQueries({
         queryKey: ["payroll-confirm-runs"],
       });
     },
-    onError: (e) => toast.error(toUserMessage(e, "Could not publish payroll.")),
   });
 
   return (
@@ -730,36 +711,43 @@ function ConfirmOnlyPayrollPage() {
                     size="sm"
                     onClick={() => setConfirmOpen(true)}
                     disabled={publish.isPending || selected.employees === 0}
+                    aria-describedby={
+                      selected.employees === 0
+                        ? "confirm-publish-reason"
+                        : undefined
+                    }
                   >
                     Publish payslips
                   </Button>
                 ) : (
                   <span className="text-xs text-muted-foreground">
-                    Published {formatIst(selected.published_at)}
+                    Published on {formatDateTimeIst(selected.published_at)}
                   </span>
                 )}
               </div>
+              {selected.status === "finalized" && selected.employees === 0 && (
+                <p
+                  id="confirm-publish-reason"
+                  className="text-xs text-muted-foreground"
+                >
+                  This run has no payslips, so there is nothing to publish.
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
-                Finalized {formatIst(selected.finalized_at)}
+                Finalized on {formatDateTimeIst(selected.finalized_at)}
                 {selected.preparedByName
                   ? ` by ${selected.preparedByName}`
                   : ""}
                 .
               </p>
               <StatRow>
-                <Stat label="Total Employees" value={selected.employees} />
+                <Stat label="Employees" value={selected.employees} />
+                <Stat label="Gross pay" value={formatInr(selected.gross)} />
                 <Stat
-                  label="Gross Remuneration"
-                  value={formatMoney(selected.gross)}
+                  label="Total deductions"
+                  value={formatInr(selected.deductions)}
                 />
-                <Stat
-                  label="Total Deductions"
-                  value={formatMoney(selected.deductions)}
-                />
-                <Stat
-                  label="Net Disbursable"
-                  value={formatMoney(selected.net)}
-                />
+                <Stat label="Net pay" value={formatInr(selected.net)} />
               </StatRow>
             </>
           )}
@@ -767,48 +755,17 @@ function ConfirmOnlyPayrollPage() {
         </div>
       </div>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive-text">
-              Confirm payroll publication
-            </DialogTitle>
-            <DialogDescription>
-              Publishing locks this run for good and sends every employee their
-              payslip. Net pay: {selected ? formatMoney(selected.net) : ""}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-1.5">
-            <label
-              className="text-xs font-medium text-muted-foreground"
-              htmlFor="confirm-publish"
-            >
-              Type PUBLISH to confirm
-            </label>
-            <Input
-              id="confirm-publish"
-              value={confirmText}
-              onChange={(e) => setConfirmText(e.target.value)}
-              autoComplete="off"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={
-                confirmText.trim() !== "PUBLISH" ||
-                publish.isPending ||
-                !selected
-              }
-              onClick={() => selected && publish.mutate(selected.id)}
-            >
-              Publish payslips
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PublishDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        periodStart={selected?.period_start}
+        periodEnd={selected?.period_end}
+        employeeCount={selected?.employees ?? 0}
+        netTotal={selected?.net ?? 0}
+        onConfirm={async () => {
+          if (selected) await publish.mutateAsync(selected.id);
+        }}
+      />
     </AppShell>
   );
 }
@@ -851,8 +808,7 @@ function PayrollOwnerCard() {
       </div>
       {!settings.data.available ? (
         <p className="text-muted-foreground">
-          This is not switched on yet. The database update for Owner Override
-          has to be applied first.
+          This is not switched on yet. Contact support.
         </p>
       ) : (
         <>

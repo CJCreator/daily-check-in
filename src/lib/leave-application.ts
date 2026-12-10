@@ -70,6 +70,35 @@ export function calculateLeaveWorkingDays(
   return dates.filter((d) => d >= firstWorking && d <= lastWorking).length;
 }
 
+export type LeaveSkippedDate = { date: string; reason: "holiday" | "week_off" };
+
+/**
+ * Dates in the range that are not counted as leave: company holidays and week-offs.
+ * Uses the same rule and 365-day cap as calculateLeaveWorkingDays. A date that is
+ * both is listed as a holiday.
+ */
+export function listLeaveSkippedDates(
+  startDate: string,
+  endDate: string,
+  holidays: string[] = [],
+  isWeekOffDay: (iso: string) => boolean = companyWeekOffTest([]),
+): LeaveSkippedDate[] {
+  if (!startDate || !endDate || startDate > endDate) return [];
+  const holidaySet = new Set(holidays);
+  const skipped: LeaveSkippedDate[] = [];
+  let current = startDate;
+  let iterations = 0;
+  while (current <= endDate && iterations < 365) {
+    iterations++;
+    if (holidaySet.has(current))
+      skipped.push({ date: current, reason: "holiday" });
+    else if (isWeekOffDay(current))
+      skipped.push({ date: current, reason: "week_off" });
+    current = addDaysIso(current, 1);
+  }
+  return skipped;
+}
+
 type ProjectedBalanceResult = {
   currentBalance: number;
   requestedDays: number;
@@ -170,7 +199,7 @@ export function validateLeaveApplication({
 
   if (startDate && endDate && startDate <= endDate && workingDays === 0) {
     errors.workingDays =
-      "Selected date range contains no working days (weekends or holidays only).";
+      "These dates have no working days to take leave on (only week-offs or holidays). Pick other dates.";
   }
 
   if (startDate && startDate < today && (!note || !note.trim())) {

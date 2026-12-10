@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { AuditLogScreen } from "@/features/audit-log/AuditLogScreen";
+import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -25,12 +27,12 @@ function AuditLogPage() {
 
   return (
     <AppShell title="Audit Log">
-      {isPending ? null : allowed ? (
+      {isPending ? (
+        <LoadingState message="Checking your access" />
+      ) : allowed ? (
         <AuditLogScreen />
       ) : (
-        <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You need the audit permission to view the audit log.
-        </div>
+        <AccessDenied reason="Only people with audit access can open the audit log." />
       )}
     </AppShell>
   );

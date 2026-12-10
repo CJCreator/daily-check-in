@@ -27,6 +27,8 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   reimbursement_approved: "/reimbursements",
   reimbursement_rejected: "/reimbursements",
   reimbursement_paid: "/reimbursements",
+  reimbursement_payment_reversed: "/reimbursements",
+  mfa_reset: "/mfa",
   payroll_ready: "/payroll-runs",
   account_first_login: "/employees",
   work_checkin_reminder: "/mark",

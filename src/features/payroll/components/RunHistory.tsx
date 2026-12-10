@@ -27,7 +27,7 @@ export function RunHistory({ runs, runId, teamName, setSelectedId }: Props) {
           <div className="font-medium">
             {monthLabel(run.period_start.slice(0, 7))}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="truncate max-w-[100px]">
               {teamName(run.team_id)}
             </span>

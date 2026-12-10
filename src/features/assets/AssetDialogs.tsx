@@ -67,9 +67,9 @@ export function AddAssetDialog({
             />
           </div>
           <div className="space-y-1">
-            <Label>Category</Label>
+            <Label htmlFor="asset-category">Category</Label>
             <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger>
+              <SelectTrigger id="asset-category">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -104,7 +104,7 @@ export function AddAssetDialog({
             Cancel
           </Button>
           <Button
-            disabled={actions.create.isPending}
+            disabled={actions.create.isPending || !tag.trim() || !name.trim()}
             onClick={() =>
               actions.create.mutate(
                 {
@@ -156,9 +156,9 @@ export function AssignDialog({
           <DialogDescription>Tag {asset?.tag}</DialogDescription>
         </DialogHeader>
         <div className="space-y-1">
-          <Label>Employee</Label>
+          <Label htmlFor="asset-assignee">Employee</Label>
           <Select value={employeeId} onValueChange={setEmployeeId}>
-            <SelectTrigger>
+            <SelectTrigger id="asset-assignee">
               <SelectValue placeholder="Choose an employee" />
             </SelectTrigger>
             <SelectContent>
@@ -224,7 +224,7 @@ export function EndAssignmentDialog({
           <DialogDescription>
             {isReturn
               ? `${holder?.employee_name} hands the asset back. It becomes available again.`
-              : `${holder?.employee_name} does not return the asset. The amount recovered is deducted in the F&F settlement and the asset is marked lost.`}
+              : `${holder?.employee_name} does not return the asset. The amount recovered is deducted in the full and final settlement and the asset is marked lost.`}
           </DialogDescription>
         </DialogHeader>
         {isReturn ? (

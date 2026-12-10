@@ -1,5 +1,6 @@
-import { StatusChip, type StatusIntent } from "@/components/StatusChip";
+import { StatusChip, type StatusTone } from "@/components/StatusChip";
 import { scopeLeaveBalancesToEmployee } from "@/lib/data";
+import { formatDateIst } from "@/lib/format";
 import {
   summarizeLeaveBalances,
   type LeaveBalanceLine,
@@ -24,23 +25,23 @@ type Props = {
 };
 
 function chipFor(line: LeaveBalanceLine): {
-  intent: StatusIntent;
+  tone: StatusTone;
   label: string;
 } {
   const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
   switch (line.state) {
     case "available":
-      return { intent: "success", label: `${days(line.daysLeft)} left` };
+      return { tone: "success", label: `${days(line.daysLeft)} left` };
     case "used_up":
-      return { intent: "warning", label: "None left" };
+      return { tone: "warning", label: "None left" };
     case "over":
-      return { intent: "danger", label: `${days(line.overBy)} over` };
+      return { tone: "destructive", label: `${days(line.overBy)} over` };
   }
 }
 
 /**
  * How much of each leave type the employee has left this year. Advisory only: a request beyond the
- * balance is still accepted, and payroll pays the excess as loss of pay (see the 2026-09-17 audit).
+ * balance is still accepted, and payroll pays the excess as LOP (see the 2026-09-17 audit).
  * Displays individual expiring comp-off tokens with expiry dates (Ticket 09 / ADR-0031).
  */
 export function LeaveBalanceSummary({
@@ -75,7 +76,7 @@ export function LeaveBalanceSummary({
             return (
               <li key={line.codeId} className="flex items-center gap-2">
                 <span className="font-medium">{line.label}</span>
-                <StatusChip variant={chip.intent} label={chip.label} />
+                <StatusChip tone={chip.tone} label={chip.label} />
               </li>
             );
           })}
@@ -88,8 +89,8 @@ export function LeaveBalanceSummary({
           data-testid="expiring-compoff-tokens"
         >
           <div className="flex items-center justify-between text-xs font-semibold text-foreground">
-            <span>Expiring Comp-Off Tokens</span>
-            <span className="text-[11px] font-normal text-muted-foreground">
+            <span>Expiring comp-off tokens</span>
+            <span className="text-xs font-normal text-muted-foreground">
               90-day rolling validity
             </span>
           </div>
@@ -97,24 +98,30 @@ export function LeaveBalanceSummary({
             {tokens.map((token) => (
               <li
                 key={token.id}
-                className="flex items-center justify-between rounded bg-muted/40 px-2 py-1 text-[11px]"
+                className="flex items-center justify-between rounded bg-muted/40 px-2 py-1 text-xs"
               >
                 <span>
                   Worked:{" "}
-                  <strong className="text-foreground">{token.date}</strong>
+                  <strong className="text-foreground">
+                    {formatDateIst(token.date)}
+                  </strong>
                 </span>
                 <span className="flex items-center gap-1.5">
                   {token.status === "expired" ? (
-                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
-                      Expired {token.expires_on ?? ""}
+                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive-text">
+                      Expired {formatDateIst(token.expires_on)}
                     </span>
                   ) : token.status === "pending" ? (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      Pending (expires {token.expires_on ?? "in 90 days"})
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                      Pending (expires{" "}
+                      {token.expires_on
+                        ? formatDateIst(token.expires_on)
+                        : "in 90 days"}
+                      )
                     </span>
                   ) : (
-                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
-                      Expires {token.expires_on ?? ""}
+                    <span className="rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
+                      Expires {formatDateIst(token.expires_on)}
                     </span>
                   )}
                 </span>
@@ -124,9 +131,9 @@ export function LeaveBalanceSummary({
         </div>
       )}
 
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         You can still apply for more than you have left. Days beyond your
-        balance are paid as loss of pay.
+        balance are paid as Loss of Pay (LOP).
       </p>
     </section>
   );
