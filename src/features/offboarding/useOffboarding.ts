@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { employeesQuery, isHrAdmin, meQuery, teamsQuery } from "@/lib/data";
@@ -328,12 +328,20 @@ export function useOffboarding() {
     }
   };
 
+  // Each open gets a number; a slower reply for an earlier employee is ignored, so it can
+  // never land in the dialog after HR has switched to someone else.
+  const settlementRequestRef = useRef(0);
+
   const openSettlementInspector = async (
     settlementId: string,
     empName: string,
   ) => {
+    const requestId = ++settlementRequestRef.current;
+    const isStale = () => requestId !== settlementRequestRef.current;
     setSelectedSettlementId(settlementId);
     setSelectedEmployeeName(empName);
+    // Drop the previous employee's figures so the dialog never shows or acts on them.
+    setActiveCalculation(null);
     setSettlementModalOpen(true);
     setCalcLoading(true);
     const stored =
@@ -351,12 +359,14 @@ export function useOffboarding() {
       const calc = await computeDraft({
         data: { settlement_id: settlementId },
       });
+      if (isStale()) return;
       setActiveCalculation(calc);
       setNoticeWaived(calc.notice_waived);
       // A death or disability exit is stored as a skipped tenure rule, not as an HR waiver.
       setGratuityWaived(cause ? false : calc.gratuity_waived);
       setOverrideTds(calc.settlement_tds);
     } catch (e) {
+      if (isStale()) return;
       const hrOnlyRefusal = /Only HR can prepare/i.test(
         String((e as Error)?.message ?? ""),
       );
@@ -374,11 +384,12 @@ export function useOffboarding() {
         setGratuityWaived(cause ? false : Boolean(stored.gratuity_waived));
         setOverrideTds(Number(stored.settlement_tds ?? 0));
       } else {
+        setActiveCalculation(null);
         toast.error((e as Error).message);
         setSettlementModalOpen(false);
       }
     } finally {
-      setCalcLoading(false);
+      if (!isStale()) setCalcLoading(false);
     }
   };
 

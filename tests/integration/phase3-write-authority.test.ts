@@ -8,7 +8,7 @@
  *
  * REM-041 (DB-08): the browser role holds no INSERT, UPDATE or DELETE on attendance_entries (0103).
  * Every attendance write now goes through a server function that uses the service role
- * (overrideAttendanceEntry, batchOverrideAttendanceEntries, punchAttendance, clearAttendanceEntry in
+ * (overrideAttendanceEntry, batchOverrideAttendanceEntries, and punchAttendance in
  * approvals.functions.ts). So the six cases below check that the browser's direct write is refused,
  * whatever the persona. The seventh checks that the service-role write path still works.
  *

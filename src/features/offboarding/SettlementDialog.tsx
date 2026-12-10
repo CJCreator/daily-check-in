@@ -523,7 +523,9 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
             <Button
               variant="secondary"
               onClick={() => saveDraftMutation.mutate()}
-              disabled={saveDraftMutation.isPending}
+              disabled={
+                saveDraftMutation.isPending || calcLoading || !activeCalculation
+              }
             >
               Save Draft
             </Button>
@@ -532,10 +534,12 @@ export function SettlementDialog({ o }: { o: OffboardingState }) {
                 setConfirmCheckbox(false);
                 setImpactModalOpen(true);
               }}
-              disabled={finalizeMutation.isPending}
+              disabled={
+                finalizeMutation.isPending || calcLoading || !activeCalculation
+              }
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
             >
-              {activeCalculation.prepared_by_user_id
+              {activeCalculation?.prepared_by_user_id
                 ? "Confirm Final Settlement"
                 : "Prepare Settlement for Review"}
             </Button>

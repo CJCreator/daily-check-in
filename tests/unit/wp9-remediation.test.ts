@@ -121,13 +121,13 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
       expect(content).not.toContain('from("attendance_codes")');
     });
 
-    it("mark.tsx uses clearAttendanceEntry server function instead of direct attendance_entries deletion", () => {
+    it("mark.tsx does not delete attendance_entries directly and offers no clearing (owner decision: corrections go through a request)", () => {
       const markPath = path.resolve(
         process.cwd(),
         "src/routes/_authenticated/mark.tsx",
       );
       const content = fs.readFileSync(markPath, "utf8");
-      expect(content).toContain("clearAttendanceEntry");
+      expect(content).not.toContain("clearAttendanceEntry");
       expect(content).not.toContain('from("attendance_entries")');
     });
 

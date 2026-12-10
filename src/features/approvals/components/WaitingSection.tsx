@@ -8,6 +8,7 @@ import { StagePanel } from "@/components/StagePanel";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { resolveVisibleStatus } from "@/lib/approval";
 import { weightOf } from "@/lib/attendance";
 import {
@@ -37,8 +38,6 @@ interface WaitingSectionProps {
   setSelectedIds: Setter<Set<string>>;
   open: string | null;
   setOpen: Setter<string | null>;
-  comment: string;
-  setComment: Setter<string>;
   focusedIndex: number;
   setFocusedIndex: Setter<number>;
   deepLinkRequestId: string | undefined;
@@ -77,8 +76,6 @@ export function WaitingSection({
   setSelectedIds,
   open,
   setOpen,
-  comment,
-  setComment,
   focusedIndex,
   setFocusedIndex,
   deepLinkRequestId,
@@ -103,6 +100,9 @@ export function WaitingSection({
   const [convertToLwpById, setConvertToLwpById] = useState<
     Record<string, boolean>
   >({});
+  // One comment per request, keyed by request id, so a note typed on one card
+  // can never be sent with another card's decision.
+  const [commentById, setCommentById] = useState<Record<string, string>>({});
   const { data: balances = [] } = useQuery(leaveBalancesQuery);
   const { data: codes = [] } = useQuery(codesQuery);
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
@@ -395,9 +395,19 @@ export function WaitingSection({
                                 request.id,
                                 request,
                                 false,
-                                undefined,
+                                commentById[request.id]?.trim() || null,
                                 !!convertToLwpById[request.id],
                               )
+                                .then(() =>
+                                  setCommentById((prev) => {
+                                    const { [request.id]: _sent, ...rest } =
+                                      prev;
+                                    return rest;
+                                  }),
+                                )
+                                // The mutation's onError already shows the failure; the
+                                // typed comment is kept so the approver can retry.
+                                .catch(() => {})
                             }
                             className="bg-primary hover:bg-primary/90 text-primary-foreground"
                           >
@@ -434,13 +444,28 @@ export function WaitingSection({
                             id ? (nameById.get(id) ?? "Someone") : "System"
                           }
                         />
-                        <Input
-                          value={comment}
-                          maxLength={300}
-                          placeholder="Comment (optional)"
-                          className="h-8 text-xs"
-                          onChange={(e) => setComment(e.target.value)}
-                        />
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor={`approval-comment-${request.id}`}
+                            className="text-xs text-muted-foreground"
+                          >
+                            Comment (optional)
+                          </Label>
+                          <Input
+                            id={`approval-comment-${request.id}`}
+                            aria-label={`Comment for ${nameById.get(request.employee_id) ?? "Employee"}'s request`}
+                            value={commentById[request.id] ?? ""}
+                            maxLength={300}
+                            placeholder="Comment (optional)"
+                            className="h-8 text-xs"
+                            onChange={(e) =>
+                              setCommentById((prev) => ({
+                                ...prev,
+                                [request.id]: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

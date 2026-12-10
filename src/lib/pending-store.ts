@@ -25,6 +25,17 @@ const NO_USER_STORE: PendingStore<never> = {
 // Every store created here, so sign-out can clear one user's records from all of them.
 const clearers = new Set<(userId: string) => void>();
 
+// Same idea for counting, so sign-out can warn before records are deleted.
+const counters = new Set<(userId: string) => number>();
+
+/** How many records this user still has waiting to upload, across every store. */
+export function countPendingRecords(userId: string | null | undefined): number {
+  if (!userId) return 0;
+  let total = 0;
+  for (const count of counters) total += count(userId);
+  return total;
+}
+
 /** Removes the signed-out user's pending records from every store. */
 export function clearPendingRecords(userId: string | null | undefined): void {
   if (!userId) return;
@@ -108,5 +119,6 @@ export function createPendingStore<T extends { id: string }>(
   };
 
   clearers.add((userId) => root.clear(userId));
+  counters.add((userId) => read(scopedKey(userId)).length);
   return root;
 }

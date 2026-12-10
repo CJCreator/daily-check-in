@@ -57,7 +57,6 @@ export const Route = createFileRoute("/_authenticated/approvals")({
 function ApprovalsPage() {
   const { request: deepLinkRequestId } = Route.useSearch();
   const [open, setOpen] = useState<string | null>(deepLinkRequestId ?? null);
-  const [comment, setComment] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchModalOpen, setBatchModalOpen] = useState(false);
@@ -103,9 +102,7 @@ function ApprovalsPage() {
   } = useApprovalsActions({
     nameById,
     visibleWaiting,
-    comment,
     setOpen,
-    setComment,
     setHiddenIds,
     setFocusedIndex,
     setSelectedIds,
@@ -235,8 +232,6 @@ function ApprovalsPage() {
         setSelectedIds={setSelectedIds}
         open={open}
         setOpen={setOpen}
-        comment={comment}
-        setComment={setComment}
         focusedIndex={focusedIndex}
         setFocusedIndex={setFocusedIndex}
         deepLinkRequestId={deepLinkRequestId}

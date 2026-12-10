@@ -27,7 +27,7 @@ import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -55,7 +55,17 @@ import {
   resolveRoleLabel,
   scopedRequestsQuery,
 } from "@/lib/data";
-import { clearPendingRecords } from "@/lib/pending-store";
+import { clearPendingRecords, countPendingRecords } from "@/lib/pending-store";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   findNavRoute,
   getContentLayout,
@@ -211,6 +221,10 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Set when a manual sign-out is waiting on the "not uploaded yet" confirmation.
+  const [pendingSignOutCount, setPendingSignOutCount] = useState<number | null>(
+    null,
+  );
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
@@ -246,13 +260,31 @@ export function AppShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileOpen]);
 
-  async function signOut() {
+  async function signOut(options?: { keepPendingRecords?: boolean }) {
     // Read the user id before the cache is cleared; clears only this user's pending records.
-    clearPendingRecords(queryClient.getQueryData(meQuery.queryKey)?.userId);
+    // An automatic (idle) sign-out keeps them: they stay keyed to this user and are sent the
+    // next time that user opens My Requests (requests.tsx replays them), so walking away
+    // never drops a leave withdrawal.
+    if (!options?.keepPendingRecords) {
+      clearPendingRecords(queryClient.getQueryData(meQuery.queryKey)?.userId);
+    }
     await queryClient.cancelQueries();
     queryClient.clear();
     await supabase.auth.signOut();
     navigate({ to: "/auth", replace: true });
+  }
+
+  // Manual sign-out button: warn first if a leave withdrawal (still in its undo window or
+  // in flight) hasn't finished sending; signing out clears it.
+  function requestSignOut() {
+    const count = countPendingRecords(
+      queryClient.getQueryData(meQuery.queryKey)?.userId,
+    );
+    if (count > 0) {
+      setPendingSignOutCount(count);
+      return;
+    }
+    void signOut();
   }
 
   const signOutRef = useRef(signOut);
@@ -321,7 +353,7 @@ export function AppShell({
             ? `${minutes / 60} hours`
             : `${minutes} minutes`;
         toast.error(`Session timed out after ${span} of inactivity.`);
-        signOutRef.current();
+        signOutRef.current({ keepPendingRecords: true });
       } else if (remainingMs <= WARNING_WINDOW_MS) {
         setCountdownSeconds(Math.ceil(remainingMs / 1000));
       } else {
@@ -497,7 +529,7 @@ export function AppShell({
             <ThemeToggle />
             <NotificationBell />
             <button
-              onClick={signOut}
+              onClick={requestSignOut}
               aria-label="Sign out"
               title="Sign out"
               className="h-11 w-11 min-h-[44px] min-w-[44px] flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -668,6 +700,39 @@ export function AppShell({
       {/* The one leave sheet; open it with useLeaveSheet() */}
       <LeaveSheetHost />
 
+      <AlertDialog
+        open={pendingSignOutCount !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingSignOutCount(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Leave withdrawal still being sent
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingSignOutCount === 1
+                ? "Your leave withdrawal hasn't finished sending. If you sign out now, it may not go through."
+                : `${pendingSignOutCount} leave withdrawals haven't finished sending. If you sign out now, they may not go through.`}{" "}
+              Wait a few seconds, then sign out.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>Stay signed in</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => {
+                setPendingSignOutCount(null);
+                void signOut();
+              }}
+            >
+              Sign out anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <Dialog
         open={countdownSeconds !== null}
         onOpenChange={(open) => {
@@ -699,7 +764,7 @@ export function AppShell({
               size="sm"
               onClick={() => {
                 setCountdownSeconds(null);
-                signOutRef.current();
+                requestSignOut();
               }}
             >
               Sign Out
