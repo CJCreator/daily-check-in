@@ -2,9 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useServerFn } from "@tanstack/react-start";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, Landmark } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { toastError } from "@/lib/friendly-error";
+import { toUserMessage } from "@/lib/user-message";
 import { announce } from "@/components/LiveAnnouncer";
 
 import { AppShell } from "@/components/AppShell";
@@ -67,11 +69,10 @@ export const Route = createFileRoute("/_authenticated/mark")({
         content:
           "Review your monthly attendance history, calendar and work session timeline.",
       },
-      { property: "og:title", content: "Attendance Calendar & Timeline" },
+      { property: "og:title", content: "Attendance calendar and timeline" },
       {
         property: "og:description",
-        content:
-          "Monthly attendance calendar, session timeline, and summaries.",
+        content: "Monthly attendance calendar, work sessions and summaries.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -263,8 +264,11 @@ function MarkPage() {
       if (context?.previous && context?.queryKey) {
         queryClient.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(e.message);
-      announce(e.message, "assertive");
+      toastError(e, "Could not save attendance. Try again.");
+      announce(
+        toUserMessage(e, "Could not save attendance. Try again."),
+        "assertive",
+      );
     },
     onSuccess: () => {
       toast.success("Attendance saved");
@@ -290,8 +294,11 @@ function MarkPage() {
       refresh();
     },
     onError: (err: Error) => {
-      toast.error(err.message);
-      announce(err.message, "assertive");
+      toastError(err, "Could not send the correction request. Try again.");
+      announce(
+        toUserMessage(err, "Could not send the correction request. Try again."),
+        "assertive",
+      );
     },
   });
 
@@ -376,19 +383,19 @@ function MarkPage() {
   if (isSettled) {
     return (
       <AppShell title="Attendance">
-        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-4 max-w-xl mx-auto my-8">
-          <div className="inline-flex items-center justify-center size-12 rounded-md bg-amber-500/20 text-amber-800 dark:text-amber-400 mx-auto text-xl">
-            🏛️
+        <div className="mx-auto my-8 max-w-xl space-y-4 rounded-md border border-warning/30 bg-warning/10 p-6 text-center">
+          <div className="mx-auto inline-flex size-12 items-center justify-center rounded-md bg-warning/20 text-warning-text">
+            <Landmark className="size-6" aria-hidden="true" />
           </div>
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-foreground">
-              Tenure Concluded — Attendance Retired
+              Attendance is closed for former employees
             </h2>
             <p className="text-xs text-muted-foreground">
-              Your employment tenure has concluded and your Full &amp; Final
-              (F&amp;F) settlement is finalized. Daily attendance marking is
-              disabled. Please visit the Alumni Vault on the home page to
-              download your official separation documents and past payslips.
+              Your employment has ended and your full and final settlement is
+              complete, so check in and check out are turned off. Open the
+              Alumni Vault on the home page to download your separation
+              documents and past payslips.
             </p>
           </div>
           <div>
@@ -434,7 +441,8 @@ function MarkPage() {
             variant="outline"
             size="sm"
             className="ml-1.5 min-h-11 gap-1.5 px-3 text-xs"
-            title="View Company Holidays"
+            title="View company holidays"
+            aria-label="Company holidays"
           >
             <Link to="/holidays">
               <Calendar className="size-4" />
@@ -478,7 +486,7 @@ function MarkPage() {
               {SUMMARY_COLUMNS.map((col) => (
                 <Stat
                   key={col.key}
-                  label={col.key === "payable" ? "Recorded Days" : col.label}
+                  label={col.key === "payable" ? "Recorded days" : col.label}
                   value={formatDays(summary[col.key])}
                 />
               ))}
@@ -497,8 +505,9 @@ function MarkPage() {
           />
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">
-        Days awaiting managerial approval remain neutral outline until approved.{" "}
+      <p className="mt-2 text-xs text-muted-foreground">
+        Days waiting for approval show a clock and stay plain until your
+        approver decides.{" "}
         <Link
           to="/requests"
           className="underline underline-offset-2 hover:text-foreground"

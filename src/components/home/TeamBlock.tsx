@@ -47,6 +47,8 @@ import {
   buildBulkMarkPlan,
   orderRoster,
 } from "@/lib/home-team";
+import { formatDayShortIst } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
@@ -263,7 +265,7 @@ export function TeamBlock() {
       setReason("");
       setSelected(emptyBulkSelection());
     },
-    onError: (err: Error) => toast.error(err.message || "Could not mark"),
+    onError: (err: Error) => toastError(err, "Could not mark attendance."),
   });
 
   if (noCoverage) {
@@ -322,7 +324,7 @@ export function TeamBlock() {
                         {emp?.name ?? "Employee"}
                       </span>
                       <span className="tabular-nums text-muted-foreground">
-                        {request.date}
+                        {formatDayShortIst(request.date)}
                       </span>
                       {code && (
                         <StatusChip
@@ -335,7 +337,7 @@ export function TeamBlock() {
                       to="/approvals"
                       search={approvalRequestSearch(request.id)}
                       data-testid="btn-review-request"
-                      className="rounded border border-border px-2 py-1 font-medium hover:bg-accent"
+                      className="inline-flex items-center rounded border border-border px-2 py-1 font-medium hover:bg-accent max-md:min-h-11"
                     >
                       Review
                     </Link>
@@ -348,7 +350,7 @@ export function TeamBlock() {
       </Panel>
 
       <Panel
-        title={`Team today — ${today}`}
+        title={`Team today, ${formatDayShortIst(today)}`}
         action={
           <Link
             to="/report"
@@ -465,7 +467,7 @@ export function TeamBlock() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-800 dark:text-amber-200" />
+              <AlertTriangle className="size-4 text-warning-text" />
               {summary.title}
             </DialogTitle>
             <DialogDescription>

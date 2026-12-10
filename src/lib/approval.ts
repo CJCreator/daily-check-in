@@ -71,7 +71,7 @@ export function validateChain(stages: ChainStage[]): {
   message?: string;
 } {
   if (stages.length === 0) {
-    return { ok: false, message: "Add at least one approval stage." };
+    return { ok: false, message: "Add at least one approval step." };
   }
   const ordered = [...stages].sort((a, b) => a.stage_order - b.stage_order);
   const last = ordered[ordered.length - 1]!;
@@ -79,14 +79,14 @@ export function validateChain(stages: ChainStage[]): {
     return {
       ok: false,
       message:
-        "The last stage must be a Manager or HR / Admin stage — a chain cannot end in a Team Lead stage.",
+        "The last step must be a Manager or HR step. It can't end with a Team Lead.",
     };
   }
   // The final stage is where a human decides; it can never time out (L6).
   if (last.timeout_days !== null) {
     return {
       ok: false,
-      message: "The last stage cannot have an auto-approve timeout.",
+      message: "The last step can't move on by itself. A person has to decide.",
     };
   }
   if (
@@ -148,8 +148,7 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   cancellation_approved: "Cancellation approved",
   [SKIP_OVERRIDE_APPROVE]: "Approved by skip-level manager (override)",
   [SKIP_OVERRIDE_REJECT]: "Rejected by skip-level manager (override)",
-  escalated_to_admin:
-    "Escalated to HR / Admin (no active approver on the chain)",
+  escalated_to_admin: "Escalated to HR / Admin (no approver was available)",
   needs_review: "Needs HR / Admin review (no eligible approver)",
 };
 

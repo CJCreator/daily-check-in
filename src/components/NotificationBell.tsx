@@ -10,17 +10,10 @@ import {
   notificationsQuery,
   type Notification,
 } from "@/lib/notifications";
+import { Button } from "@/components/ui/button";
+import { toastError } from "@/lib/friendly-error";
+import { formatRelativeIst } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-function when(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.round(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -51,12 +44,32 @@ export function NotificationBell() {
     };
   }, [queryClient]);
 
-  const { data: items = [], isError } = useQuery({
+  const {
+    data: items = [],
+    isError,
+    isPending,
+    refetch,
+  } = useQuery({
     ...notificationsQuery,
     refetchInterval: isDocVisible ? 60_000 : false,
   });
 
   const unread = items.filter((n) => !n.read_at);
+
+  // Announce to screen readers only when the unread count goes up, not on every refresh.
+  const prevUnread = useRef<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (isPending) return;
+    const count = unread.length;
+    const prev = prevUnread.current;
+    prevUnread.current = count;
+    if (prev !== null && count > prev) {
+      setAnnouncement(`${count} unread notifications`);
+    } else if (count === 0) {
+      setAnnouncement("");
+    }
+  }, [unread.length, isPending]);
 
   useEffect(() => {
     if (!open) return;
@@ -75,15 +88,18 @@ export function NotificationBell() {
     onMutate: (ids: string[]) => {
       // Optimistically mark notifications as read to preserve unread badge accuracy
       const idSet = new Set(ids);
-      queryClient.setQueryData<Notification[]>(["notifications"], (old = []) =>
-        old.map((item) =>
-          idSet.has(item.id) && !item.read_at
-            ? { ...item, read_at: new Date().toISOString() }
-            : item,
-        ),
+      queryClient.setQueriesData<Notification[]>(
+        { queryKey: ["notifications"] },
+        (old) =>
+          old?.map((item) =>
+            idSet.has(item.id) && !item.read_at
+              ? { ...item, read_at: new Date().toISOString() }
+              : item,
+          ),
       );
     },
-    onSuccess: () =>
+    onError: (error) => toastError(error, "Could not mark as read."),
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });
 
@@ -98,9 +114,11 @@ export function NotificationBell() {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <div className="relative">
         <Popover.Trigger asChild>
-          <button
+          <Button
             ref={triggerRef}
             type="button"
+            variant="outline"
+            size="icon"
             aria-label={
               unread.length > 0
                 ? `Notifications, ${unread.length} unread`
@@ -108,22 +126,21 @@ export function NotificationBell() {
             }
             aria-haspopup="dialog"
             aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="relative h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="relative text-muted-foreground hover:text-foreground"
           >
-            <Bell className="size-4" />
+            <Bell className="size-4" aria-hidden="true" />
             {unread.length > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -right-1 -top-1 min-w-4 rounded-sm bg-foreground px-1 text-[11px] font-semibold leading-4 text-background"
+                className="absolute -right-1 -top-1 min-w-4 rounded-sm bg-primary px-1 text-xs font-semibold leading-4 text-primary-foreground"
               >
                 {unread.length > 9 ? "9+" : unread.length}
               </span>
             )}
-          </button>
+          </Button>
         </Popover.Trigger>
         <span aria-live="polite" className="sr-only">
-          {unread.length > 0 ? `${unread.length} unread notifications` : ""}
+          {announcement}
         </span>
 
         {open && (
@@ -137,14 +154,16 @@ export function NotificationBell() {
             >
               <div className="flex items-center justify-between border-b px-3 py-2">
                 <span className="text-sm font-medium">Notifications</span>
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   disabled={unread.length === 0 || markRead.isPending}
                   onClick={() => markRead.mutate(unread.map((n) => n.id))}
-                  className="min-h-[44px] px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40 flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="text-muted-foreground hover:text-foreground"
                 >
-                  Mark all read
-                </button>
+                  Mark all as read
+                </Button>
               </div>
               <div className="border-b px-3 py-1">
                 <Link
@@ -169,22 +188,61 @@ export function NotificationBell() {
                           !item.read_at && "bg-muted/40",
                         )}
                       >
-                        <div className={cn(!item.read_at && "font-medium")}>
-                          {item.message}
+                        <div
+                          className={cn(
+                            "flex items-start gap-2",
+                            !item.read_at && "font-medium",
+                          )}
+                        >
+                          {!item.read_at && (
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="mt-1.5 size-2 shrink-0 rounded-full bg-info"
+                              />
+                              <span className="sr-only">Unread: </span>
+                            </>
+                          )}
+                          <span>{item.message}</span>
                         </div>
-                        <div className="text-[11px] tabular-nums text-muted-foreground">
-                          {when(item.created_at)}
+                        <div className="text-xs tabular-nums text-muted-foreground">
+                          {formatRelativeIst(item.created_at)}
                         </div>
                       </Link>
                     </li>
                   );
                 })}
-                {isError && (
-                  <li className="px-3 py-6 text-center text-xs text-destructive-text">
-                    Unable to load notifications.
+                {isPending && (
+                  <li
+                    role="status"
+                    aria-label="Loading notifications"
+                    className="space-y-3 px-3 py-3"
+                  >
+                    {[0, 1, 2].map((i) => (
+                      <div key={i} className="space-y-1.5" aria-hidden="true">
+                        <div className="h-3.5 w-full animate-pulse rounded bg-muted" />
+                        <div className="h-3 w-16 animate-pulse rounded bg-muted" />
+                      </div>
+                    ))}
                   </li>
                 )}
-                {!isError && items.length === 0 && (
+                {isError && (
+                  <li
+                    role="alert"
+                    className="space-y-2 px-3 py-6 text-center text-xs text-destructive-text"
+                  >
+                    <div>Unable to load notifications.</div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void refetch()}
+                    >
+                      Try again
+                    </Button>
+                  </li>
+                )}
+                {!isPending && !isError && items.length === 0 && (
                   <li className="px-3 py-6 text-center text-xs text-muted-foreground">
                     No notifications yet.
                   </li>

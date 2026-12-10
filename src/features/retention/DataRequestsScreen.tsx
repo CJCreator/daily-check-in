@@ -8,10 +8,18 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -21,6 +29,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import {
   anonymiseFormerEmployees,
   createDataRequest,
@@ -49,8 +59,7 @@ import {
 } from "./pii-retention";
 
 const queryKey = ["privacy", "data-requests"] as const;
-const selectClass =
-  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm";
+const NO_EMPLOYEE = "none";
 
 function useOverviewQuery() {
   const load = useServerFn(getDataRequestsOverview);
@@ -99,7 +108,7 @@ function NewRequestForm({
       setDetails("");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
 
   return (
@@ -112,24 +121,30 @@ function NewRequestForm({
     >
       <div className="space-y-1">
         <Label htmlFor="dr-employee">Employee (if they are one)</Label>
-        <select
-          id="dr-employee"
-          className={selectClass}
-          value={employeeId}
-          onChange={(e) => {
-            setEmployeeId(e.target.value);
-            const picked = employees.find((x) => x.id === e.target.value);
+        <Select
+          value={employeeId || NO_EMPLOYEE}
+          onValueChange={(v) => {
+            const id = v === NO_EMPLOYEE ? "" : v;
+            setEmployeeId(id);
+            const picked = employees.find((x) => x.id === id);
             if (picked && !name) setName(picked.name);
           }}
         >
-          <option value="">Not linked to an employee</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name}
-              {e.employee_code ? ` (${e.employee_code})` : ""}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="dr-employee">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_EMPLOYEE}>
+              Not linked to an employee
+            </SelectItem>
+            {employees.map((e) => (
+              <SelectItem key={e.id} value={e.id}>
+                {e.name}
+                {e.employee_code ? ` (${e.employee_code})` : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="space-y-1">
         <Label htmlFor="dr-name">Who asked</Label>
@@ -152,18 +167,21 @@ function NewRequestForm({
       </div>
       <div className="space-y-1">
         <Label htmlFor="dr-type">They want to</Label>
-        <select
-          id="dr-type"
-          className={selectClass}
+        <Select
           value={type}
-          onChange={(e) => setType(e.target.value as DataRequestType)}
+          onValueChange={(v) => setType(v as DataRequestType)}
         >
-          {DATA_REQUEST_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {DATA_REQUEST_TYPE_LABELS[t]}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="dr-type">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DATA_REQUEST_TYPES.map((t) => (
+              <SelectItem key={t} value={t}>
+                {DATA_REQUEST_TYPE_LABELS[t]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="space-y-1">
         <Label htmlFor="dr-received">Received on</Label>
@@ -223,7 +241,7 @@ function RequestRow({ request }: { request: DataRequest }) {
       toast.success("Data request updated.");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
 
   return (
@@ -247,7 +265,8 @@ function RequestRow({ request }: { request: DataRequest }) {
           formatIstDate(request.due_on)
         ) : (
           <Input
-            aria-label="Answer by"
+            aria-label={`Answer by for ${request.requester_name}`}
+            className="min-w-36"
             type="date"
             min={request.received_on}
             value={dueOn}
@@ -255,25 +274,31 @@ function RequestRow({ request }: { request: DataRequest }) {
           />
         )}
         {overdue ? (
-          <div className="mt-1 font-medium text-destructive">Overdue</div>
+          <div className="mt-1 font-medium text-destructive-text">Overdue</div>
         ) : null}
       </TableCell>
       <TableCell className="text-xs">
         {closed ? (
           DATA_REQUEST_STATUS_LABELS[request.status]
         ) : (
-          <select
-            aria-label="Status"
-            className={selectClass}
+          <Select
             value={status}
-            onChange={(e) => setStatus(e.target.value as DataRequestStatus)}
+            onValueChange={(v) => setStatus(v as DataRequestStatus)}
           >
-            {DATA_REQUEST_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {DATA_REQUEST_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              aria-label={`Status for ${request.requester_name}`}
+              className="min-w-36"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DATA_REQUEST_STATUSES.map((st) => (
+                <SelectItem key={st} value={st}>
+                  {DATA_REQUEST_STATUS_LABELS[st]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
       </TableCell>
       <TableCell className="text-xs">
@@ -281,7 +306,8 @@ function RequestRow({ request }: { request: DataRequest }) {
           <span className="whitespace-pre-wrap">{request.outcome}</span>
         ) : (
           <Textarea
-            aria-label="What was done"
+            aria-label={`What was done for ${request.requester_name}`}
+            className="min-h-20 min-w-56"
             maxLength={4000}
             value={outcome}
             onChange={(e) => setOutcome(e.target.value)}
@@ -293,6 +319,7 @@ function RequestRow({ request }: { request: DataRequest }) {
           <Button
             size="sm"
             variant="outline"
+            aria-label={`Save changes for ${request.requester_name}`}
             disabled={save.isPending}
             onClick={() => save.mutate()}
           >
@@ -304,26 +331,48 @@ function RequestRow({ request }: { request: DataRequest }) {
   );
 }
 
-function RetentionYearsForm({ years }: { years: number }) {
+function RetentionYearsForm({
+  years,
+  dueNow,
+}: {
+  years: number;
+  dueNow: number;
+}) {
   const refresh = useRefresh();
   const update = useServerFn(updateRetentionYears);
   const [value, setValue] = useState(String(years));
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const newYears = Number(value);
   const save = useMutation({
-    mutationFn: () => update({ data: { years: Number(value) } }),
+    mutationFn: () => update({ data: { years: newYears } }),
     onSuccess: () => {
       toast.success("Retention period saved.");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
   return (
     <form
       className="flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!save.isPending) save.mutate();
+        if (!save.isPending) setConfirmOpen(true);
       }}
     >
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`Change retention to ${plural(newYears, "year")}?`}
+        description={`Former employees' personal data will be kept for ${plural(newYears, "year")} after exit instead of ${plural(years, "year")}. ${
+          newYears < years
+            ? `Shortening this can make more people due for anonymisation. ${plural(dueNow, "person", "people")} ${dueNow === 1 ? "is" : "are"} due now. `
+            : ""
+        }Nothing is anonymised until you confirm it below.`}
+        confirmLabel="Change retention period"
+        onConfirm={async () => {
+          await save.mutateAsync();
+        }}
+      />
       <div className="space-y-1">
         <Label htmlFor="retention-years">Keep for (years after exit)</Label>
         <Input
@@ -341,7 +390,7 @@ function RetentionYearsForm({ years }: { years: number }) {
         type="submit"
         size="sm"
         variant="outline"
-        disabled={save.isPending || Number(value) === years}
+        disabled={save.isPending || newYears === years}
       >
         Save
       </Button>
@@ -357,16 +406,21 @@ function CandidatesSection({
   const refresh = useRefresh();
   const anonymise = useServerFn(anonymiseFormerEmployees);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [confirmation, setConfirmation] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const run = useMutation({
     mutationFn: () =>
       anonymise({
-        data: { employeeIds: [...picked], confirmation },
+        data: {
+          employeeIds: [...picked],
+          confirmation: ANONYMISE_CONFIRMATION_WORD,
+        },
       }),
     onSuccess: (result) => {
       if (result.done.length > 0) {
-        toast.success(`${result.done.length} people anonymised.`);
+        toast.success(
+          `${plural(result.done.length, "person", "people")} anonymised.`,
+        );
       }
       for (const f of result.failed) {
         const who =
@@ -375,17 +429,16 @@ function CandidatesSection({
         toast.error(`${who}: ${f.reason}`);
       }
       setPicked(new Set());
-      setConfirmation("");
       return refresh();
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: unknown) => toastError(err),
   });
 
   if (candidates.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        Nobody is due. Former employees appear here only once their retention
-        period after exit has ended.
+        Nobody is due. A former employee appears here only once the retention
+        period after their exit has ended.
       </p>
     );
   }
@@ -444,39 +497,37 @@ function CandidatesSection({
           ))}
         </TableBody>
       </Table>
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!run.isPending) run.mutate();
-        }}
+      <Button
+        size="sm"
+        variant="destructive"
+        disabled={run.isPending || picked.size === 0}
+        onClick={() => setConfirmOpen(true)}
       >
-        <div className="space-y-1">
-          <Label htmlFor="anonymise-confirm">
-            Type {ANONYMISE_CONFIRMATION_WORD} to confirm. This cannot be
-            undone.
-          </Label>
-          <Input
-            id="anonymise-confirm"
-            className="w-48"
-            autoComplete="off"
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-          />
-        </div>
-        <Button
-          type="submit"
-          size="sm"
-          variant="destructive"
-          disabled={
-            run.isPending ||
-            picked.size === 0 ||
-            confirmation !== ANONYMISE_CONFIRMATION_WORD
-          }
-        >
-          Anonymise {picked.size || ""} chosen
-        </Button>
-      </form>
+        Anonymise {plural(picked.size, "person", "people")}
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`Anonymise ${plural(picked.size, "former employee")}?`}
+        description={
+          <>
+            Their personal data (PAN, bank details, addresses, documents and
+            letters) will be removed for good:{" "}
+            {candidates
+              .filter((c) => picked.has(c.employee_id))
+              .map((c) => c.name)
+              .join(", ")}
+            .
+          </>
+        }
+        tone="destructive"
+        irreversible
+        typedWord={ANONYMISE_CONFIRMATION_WORD}
+        confirmLabel="Anonymise"
+        onConfirm={async () => {
+          await run.mutateAsync();
+        }}
+      />
     </div>
   );
 }
@@ -497,11 +548,11 @@ function Overview({
         </h2>
         <p className="text-xs text-muted-foreground">
           Log every request from an employee or former employee to see, correct
-          or erase their personal data (DPDP Act 2023). The answer-by date
-          defaults to {DATA_REQUEST_DEFAULT_DUE_DAYS} days after it was
-          received. Logging or closing an erase request does not erase anything
-          by itself: personal data still needed for statutory records is kept
-          until the retention period below ends.
+          or erase their personal data. The answer-by date defaults to{" "}
+          {DATA_REQUEST_DEFAULT_DUE_DAYS} days after it was received. Logging or
+          closing an erase request does not erase anything by itself: personal
+          data still needed for statutory records is kept until the retention
+          period below ends.
         </p>
         <NewRequestForm employees={data.employees} />
         {data.requests.length > 0 ? (
@@ -533,7 +584,7 @@ function Overview({
 
       <section aria-labelledby="pii-retention" className="space-y-3">
         <h2 id="pii-retention" className="text-sm font-medium">
-          Former employees' personal data
+          Former employee personal data
         </h2>
         <p className="text-xs text-muted-foreground">
           After someone leaves, their PAN, bank details, address, date of birth,
@@ -544,12 +595,13 @@ function Overview({
           payroll amounts are kept as they are, linked only to an anonymous
           record. Current employees are never listed.{" "}
           {data.retentionYears === 8
-            ? "8 years is a working assumption until the company's CA confirms the Statutory Retention Period."
+            ? "8 years is a working figure. Confirm it with your company accountant."
             : ""}
         </p>
         <RetentionYearsForm
           key={data.retentionYears}
           years={data.retentionYears}
+          dueNow={data.candidates.length}
         />
         <h3 className="text-xs font-medium">
           Due for anonymisation (nothing happens until you confirm)
@@ -569,8 +621,8 @@ export function DataRequestsScreen() {
           <Overview data={data} />
         ) : (
           <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-            Data requests and retention aren't switched on yet. Ask the admin to
-            apply the database update (0137).
+            Data requests and retention are not switched on yet. Contact
+            support.
           </div>
         )
       }

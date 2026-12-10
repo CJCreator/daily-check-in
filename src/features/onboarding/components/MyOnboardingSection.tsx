@@ -7,6 +7,7 @@ import {
   myOnboardingTasksQuery,
   useOnboardingMutations,
 } from "@/features/onboarding/hooks/useOnboarding";
+import { formatDateIst } from "@/lib/format";
 import { getTodayInIst } from "@/lib/timezone";
 
 /** The signed-in employee's own onboarding tasks. Hidden when there are none. */
@@ -36,7 +37,7 @@ export function MyOnboardingSection() {
                 <span>
                   <span className="font-medium">{t.title}</span>
                   <span className="ml-2 text-xs text-muted-foreground">
-                    Due {t.due_on}
+                    Due {formatDateIst(t.due_on)}
                   </span>
                 </span>
                 <span className="flex items-center gap-2">

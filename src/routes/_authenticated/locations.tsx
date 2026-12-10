@@ -15,6 +15,7 @@ import {
   type LocationDraft,
 } from "@/features/locations/LocationDialog";
 import { meQuery } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import {
   getLocationHeadcounts,
   saveLocation,
@@ -76,7 +77,7 @@ function LocationsPage() {
       setDraft(null);
       toast.success("Location saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const setActive = useMutation({
@@ -85,7 +86,7 @@ function LocationsPage() {
       refresh();
       toast.success(v.active ? "Location activated" : "Location deactivated");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   return (
@@ -179,9 +180,9 @@ function LocationsPage() {
                                   setActive.isPending ||
                                   (l.active && people > 0)
                                 }
-                                title={
+                                aria-describedby={
                                   l.active && people > 0
-                                    ? "Move the active employees to another location first"
+                                    ? `loc-note-${l.id}`
                                     : undefined
                                 }
                                 onClick={() =>
@@ -193,6 +194,15 @@ function LocationsPage() {
                               >
                                 {l.active ? "Deactivate" : "Activate"}
                               </Button>
+                              {l.active && people > 0 && (
+                                <span
+                                  id={`loc-note-${l.id}`}
+                                  className="self-center text-xs text-muted-foreground"
+                                >
+                                  Move the active employees to another location
+                                  first.
+                                </span>
+                              )}
                             </div>
                           </td>
                         </tr>

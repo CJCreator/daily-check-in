@@ -489,6 +489,22 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
     }));
   });
 
+/**
+ * EMP-06: why a pair of dates can't start an offboarding, or null when it's fine. The last
+ * working day can be the resignation day itself, never earlier. Plain YYYY-MM-DD strings
+ * compare correctly as text. Shared by the dialog and the server validator.
+ */
+export function lastWorkingDayError(
+  resignationDate: string,
+  lastWorkingDay: string,
+): string | null {
+  if (!resignationDate || !lastWorkingDay) return null;
+  if (lastWorkingDay < resignationDate) {
+    return "Last working day can't be before the resignation date.";
+  }
+  return null;
+}
+
 export function normalizeInitiateOffboardingInput(input: {
   employee_id: string;
   resignation_date: string;
@@ -499,6 +515,11 @@ export function normalizeInitiateOffboardingInput(input: {
   if (!input.employee_id) throw new Error("Employee ID is required.");
   if (!input.resignation_date) throw new Error("Resignation date is required.");
   if (!input.last_working_day) throw new Error("Last working day is required.");
+  const dateError = lastWorkingDayError(
+    String(input.resignation_date),
+    String(input.last_working_day),
+  );
+  if (dateError) throw new Error(dateError);
   return {
     employee_id: String(input.employee_id),
     resignation_date: String(input.resignation_date),
@@ -621,27 +642,88 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     return { ok: true as const, settlementId: settlement.id };
   });
 
+const CLEARANCE_STATUSES: readonly ClearanceStatus[] = [
+  "pending",
+  "cleared",
+  "waived",
+];
+
+/**
+ * EMP-07: the input of a clearance save. A recovery amount must be a real number of zero or
+ * more: an empty or non-numeric value is refused instead of being saved as 0. Notes are only
+ * written when sent; leaving them out keeps what is stored (they were wiped to null before).
+ */
+export function normalizeClearanceUpdateInput(input: {
+  clearance_id: string;
+  settlement_id: string;
+  status: ClearanceStatus;
+  recovery_amount: number | string;
+  notes?: string | null;
+}) {
+  if (!input?.clearance_id) throw new Error("Clearance ID is required.");
+  if (!input.settlement_id) throw new Error("Settlement ID is required.");
+  if (!CLEARANCE_STATUSES.includes(input.status)) {
+    throw new Error("Choose Pending, Cleared or Waived.");
+  }
+  const raw: unknown = input.recovery_amount;
+  const amount =
+    raw === null ||
+    raw === undefined ||
+    (typeof raw === "string" && raw.trim() === "")
+      ? Number.NaN
+      : Number(raw);
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("Enter a recovery amount of ₹0 or more.");
+  }
+  let notes: string | null | undefined;
+  if (input.notes === undefined) notes = undefined;
+  else notes = input.notes ? String(input.notes).trim() : null;
+  return {
+    clearance_id: String(input.clearance_id),
+    settlement_id: String(input.settlement_id),
+    status: input.status,
+    recovery_amount: amount,
+    notes,
+  };
+}
+
+type ClearancePatch = {
+  status?: ClearanceStatus;
+  recovery_amount?: number;
+  notes?: string | null;
+};
+
+/**
+ * EMP-07: what a clearance save really changes. Amounts are compared to the paisa, because the
+ * database returns numeric values as strings. An empty result means nothing changed.
+ */
+export function clearanceChanges(
+  current: {
+    status: string;
+    recovery_amount: number | string | null;
+    notes: string | null;
+  },
+  next: {
+    status: ClearanceStatus;
+    recovery_amount: number;
+    notes?: string | null | undefined;
+  },
+): ClearancePatch {
+  const paise = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+  const patch: ClearancePatch = {};
+  if (current.status !== next.status) patch.status = next.status;
+  if (paise(current.recovery_amount) !== paise(next.recovery_amount)) {
+    patch.recovery_amount = next.recovery_amount;
+  }
+  if (next.notes !== undefined && (current.notes ?? null) !== next.notes) {
+    patch.notes = next.notes;
+  }
+  return patch;
+}
+
 export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      clearance_id: string;
-      settlement_id: string;
-      status: ClearanceStatus;
-      recovery_amount: number;
-      notes?: string | null;
-    }) => {
-      if (!input.clearance_id) throw new Error("Clearance ID is required.");
-      if (!input.settlement_id) throw new Error("Settlement ID is required.");
-      return {
-        clearance_id: String(input.clearance_id),
-        settlement_id: String(input.settlement_id),
-        status: input.status,
-        recovery_amount: Math.max(0, Number(input.recovery_amount || 0)),
-        notes: input.notes ? String(input.notes).trim() : null,
-      };
-    },
-  )
+  .validator(normalizeClearanceUpdateInput)
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
@@ -652,21 +734,33 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     await requireHrPreparer(db, context.userId);
     await refuseOwnSettlement(db, data.settlement_id, context.userId);
 
-    // Only update a clearance that belongs to the settlement being acted on.
-    const { data: updated, error: updErr } = await db
+    // Only a clearance that belongs to the settlement being acted on.
+    const { data: current, error: curErr } = await db
       .from("fnf_clearances")
-      .update({
-        status: data.status,
-        recovery_amount: data.recovery_amount,
-        notes: data.notes,
-        updated_at: new Date().toISOString(),
-      })
+      .select("id, status, recovery_amount, notes")
       .eq("id", data.clearance_id)
       .eq("settlement_id", data.settlement_id)
-      .select("id");
-    if (updErr) throw dbError(updErr, "Could not load fnf clearances.");
-    if (!updated?.length)
+      .maybeSingle();
+    if (curErr) throw dbError(curErr, "Could not load fnf clearances.");
+    if (!current)
       throw new Error("That clearance does not belong to this settlement.");
+
+    const patch = clearanceChanges(current, data);
+    const changed = Object.keys(patch).length > 0;
+    // Status or amount: the settlement figures (or its clearance gate) changed.
+    const figuresChanged = "status" in patch || "recovery_amount" in patch;
+
+    if (changed) {
+      const { data: updated, error: updErr } = await db
+        .from("fnf_clearances")
+        .update({ ...patch, updated_at: new Date().toISOString() })
+        .eq("id", data.clearance_id)
+        .eq("settlement_id", data.settlement_id)
+        .select("id");
+      if (updErr) throw dbError(updErr, "Could not load fnf clearances.");
+      if (!updated?.length)
+        throw new Error("That clearance does not belong to this settlement.");
+    }
 
     // Recalculate total asset recovery on settlement
     const { data: allClearances } = await db
@@ -679,15 +773,22 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
       0,
     );
 
-    await db
-      .from("fnf_settlements")
-      .update({
-        asset_recovery_amount: totalAssetRecovery,
-        // The recovery total changed: an earlier preparation no longer covers it.
-        prepared_by_user_id: null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", data.settlement_id);
+    // Nothing changed: no write, no audit row, and a prepared settlement stays prepared.
+    if (!changed) {
+      return { ok: true as const, totalAssetRecovery, changed: false };
+    }
+
+    if (figuresChanged) {
+      await db
+        .from("fnf_settlements")
+        .update({
+          asset_recovery_amount: totalAssetRecovery,
+          // The recovery total changed: an earlier preparation no longer covers it.
+          prepared_by_user_id: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", data.settlement_id);
+    }
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -699,11 +800,14 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
         clearanceId: data.clearance_id,
         status: data.status,
         recoveryAmount: data.recovery_amount,
+        previousStatus: current.status,
+        previousRecoveryAmount: Number(current.recovery_amount ?? 0),
         totalAssetRecovery,
+        preparationCleared: figuresChanged,
       },
     });
 
-    return { ok: true as const, totalAssetRecovery };
+    return { ok: true as const, totalAssetRecovery, changed: true };
   });
 
 // ---------------------- SETTLEMENT CALCULATION ----------------------

@@ -3,7 +3,8 @@ import { Boxes, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { QueryState } from "@/components/QueryState";
-import { StatusChip, type StatusIntent } from "@/components/StatusChip";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { StatusChip, type StatusTone } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/assets";
 import type { AssetRow } from "@/lib/assets.functions";
 import { employeesQuery } from "@/lib/data";
+import { formatDateIst } from "@/lib/format";
 
 import {
   AddAssetDialog,
@@ -29,10 +31,10 @@ import {
 } from "./AssetDialogs";
 import { useAssetActions, useAssetRegister } from "./useAssets";
 
-const STATUS_INTENT: Record<AssetStatus, StatusIntent> = {
+const STATUS_TONE: Record<AssetStatus, StatusTone> = {
   available: "success",
   assigned: "info",
-  lost: "danger",
+  lost: "destructive",
   retired: "neutral",
 };
 
@@ -44,6 +46,10 @@ export function AssetRegister() {
   const [assignee, setAssignee] = useState<string>("all");
   const [adding, setAdding] = useState(false);
   const [assigning, setAssigning] = useState<AssetRow | null>(null);
+  const [changing, setChanging] = useState<{
+    asset: AssetRow;
+    status: AssetStatus;
+  } | null>(null);
   const [ending, setEnding] = useState<{
     asset: AssetRow;
     mode: "return" | "recover";
@@ -136,13 +142,13 @@ export function AssetRegister() {
                       <td className="px-3 py-2">{a.serial_number ?? "—"}</td>
                       <td className="px-3 py-2">
                         <StatusChip
-                          variant={STATUS_INTENT[a.status]}
+                          tone={STATUS_TONE[a.status]}
                           label={ASSET_STATUS_LABELS[a.status]}
                         />
                       </td>
                       <td className="px-3 py-2">
                         {a.holder
-                          ? `${a.holder.employee_name} since ${a.holder.assigned_on}`
+                          ? `${a.holder.employee_name} since ${formatDateIst(a.holder.assigned_on)}`
                           : "—"}
                       </td>
                       <td className="px-3 py-2">
@@ -182,13 +188,11 @@ export function AssetRegister() {
                             <Select
                               value=""
                               onValueChange={(s: AssetStatus) =>
-                                actions.setStatus.mutate({
-                                  data: { asset_id: a.id, status: s },
-                                })
+                                setChanging({ asset: a, status: s })
                               }
                             >
                               <SelectTrigger
-                                className="h-8 w-32 text-xs"
+                                className="h-8 w-32 text-xs max-md:h-11"
                                 aria-label={`Change status of ${a.tag}`}
                               >
                                 <SelectValue placeholder="Set status" />
@@ -213,6 +217,24 @@ export function AssetRegister() {
         }}
       </QueryState>
 
+      <ConfirmDialog
+        open={!!changing}
+        onOpenChange={(o) => !o && setChanging(null)}
+        title={
+          changing
+            ? `Mark ${changing.asset.name} (${changing.asset.tag}) as ${ASSET_STATUS_LABELS[changing.status].toLowerCase()}?`
+            : "Change asset status?"
+        }
+        description="The asset register and exit clearances will show the new status. You can change it again later."
+        confirmLabel="Change status"
+        tone={changing?.status === "available" ? "default" : "destructive"}
+        onConfirm={async () => {
+          if (!changing) return;
+          await actions.setStatus.mutateAsync({
+            data: { asset_id: changing.asset.id, status: changing.status },
+          });
+        }}
+      />
       <AddAssetDialog
         open={adding}
         onOpenChange={setAdding}

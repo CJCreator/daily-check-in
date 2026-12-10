@@ -10,7 +10,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
-import { dbError } from "@/lib/user-message";
+import { dbError, toUserMessage } from "@/lib/user-message";
 import type { Database, Tables } from "@/integrations/supabase/types";
 
 type ValidateInput = {
@@ -47,13 +47,14 @@ type Person = {
   code: string | null;
   active: boolean;
   teamId: string | null;
+  baseSalary: number | null;
 };
 type People = { byEmail: Map<string, Person>; byCode: Map<string, Person> };
 
 async function loadPeople(admin: SupabaseClient<Database>): Promise<People> {
   const { data } = await admin
     .from("employees")
-    .select("id, name, email, employee_code, active, team_id");
+    .select("id, name, email, employee_code, active, team_id, base_salary");
   const byEmail = new Map<string, Person>();
   const byCode = new Map<string, Person>();
   for (const e of (data ?? []) as Tables<"employees">[]) {
@@ -64,6 +65,7 @@ async function loadPeople(admin: SupabaseClient<Database>): Promise<People> {
       code: e.employee_code ? String(e.employee_code).toLowerCase() : null,
       active: !!e.active,
       teamId: e.team_id ?? null,
+      baseSalary: e.base_salary == null ? null : Number(e.base_salary),
     };
     byEmail.set(person.email, person);
     if (person.code) byCode.set(person.code, person);
@@ -88,7 +90,13 @@ async function salaryScope(
   throw new Error("Only HR / Admin can upload or adjust base salaries.");
 }
 
-type Resolved = { employeeId: string; name: string; baseSalary: number };
+type Resolved = {
+  employeeId: string;
+  name: string;
+  baseSalary: number;
+  /** Salary on file when the row was checked (null if none was set). */
+  currentSalary: number | null;
+};
 type BulkRow = Pick<
   Tables<"bulk_upload_rows">,
   "id" | "row_number" | "raw_data"
@@ -99,7 +107,11 @@ function checkRow(
   people: People,
   seen: Set<string>,
   scope: Scope,
-): { errors: Record<string, string>; resolved: Resolved | null } {
+): {
+  errors: Record<string, string>;
+  resolved: Resolved | null;
+  currentSalary: number | null;
+} {
   const errors: Record<string, string> = {};
 
   const email = (row["email"] ?? "").toLowerCase();
@@ -141,10 +153,18 @@ function checkRow(
   else if (Number(raw) <= 0) errors["base_salary"] = "Must be more than zero";
   else baseSalary = Number(raw);
 
-  if (Object.keys(errors).length || !person) return { errors, resolved: null };
+  const currentSalary = person ? person.baseSalary : null;
+  if (Object.keys(errors).length || !person)
+    return { errors, resolved: null, currentSalary };
   return {
     errors,
-    resolved: { employeeId: person.id, name: person.name, baseSalary },
+    currentSalary,
+    resolved: {
+      employeeId: person.id,
+      name: person.name,
+      baseSalary,
+      currentSalary,
+    },
   };
 }
 
@@ -159,15 +179,19 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
       await import("@/integrations/supabase/client.server");
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
-    const results: BulkRowResult[] = data.rows.map((row, index) => {
-      const { errors } = checkRow(row, people, seen, scope);
-      return {
-        row_number: index + 1,
-        data: row,
-        status: Object.keys(errors).length ? "invalid" : "valid",
-        errors,
-      };
-    });
+    const results: (BulkRowResult & { currentSalary: number | null })[] =
+      data.rows.map((row, index) => {
+        const { errors, currentSalary } = checkRow(row, people, seen, scope);
+        return {
+          row_number: index + 1,
+          data: row,
+          status: Object.keys(errors).length ? "invalid" : "valid",
+          errors,
+          // Only HR / Admin reach this point (salaryScope), so showing the
+          // current salary here exposes nothing the Employees screen does not.
+          currentSalary,
+        };
+      });
 
     let batchId = data.batchId;
     if (batchId) {
@@ -266,8 +290,13 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     // Re-check against the live records right before writing anything.
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
-    const created: { row_number: number; employeeId: string; name: string }[] =
-      [];
+    const created: {
+      row_number: number;
+      employeeId: string;
+      name: string;
+      oldSalary: number | null;
+      newSalary: number;
+    }[] = [];
     const failed: { row_number: number; error: string }[] = [];
 
     const validRows: { row: BulkRow; resolved: Resolved }[] = [];
@@ -301,7 +330,8 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
             if (updateError) {
               failed.push({
                 row_number: row.row_number,
-                error: updateError.message,
+                error: dbError(updateError, "Could not update this salary.")
+                  .message,
               });
               return;
             }
@@ -313,12 +343,13 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
               row_number: row.row_number,
               employeeId: resolved.employeeId,
               name: resolved.name,
+              oldSalary: resolved.currentSalary,
+              newSalary: resolved.baseSalary,
             });
           } catch (err) {
             failed.push({
               row_number: row.row_number,
-              error:
-                (err as { message?: string } | null)?.message ?? String(err),
+              error: toUserMessage(err, "Could not update this salary."),
             });
           }
         }),
@@ -350,6 +381,13 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         createdCount: created.length,
         failedCount: failed.length,
         employeeIds: created.map((c) => c.employeeId),
+        // Old and new monthly base salary (rupees) per person, so the audit
+        // trail shows what actually changed.
+        changes: created.map((c) => ({
+          employeeId: c.employeeId,
+          oldSalary: c.oldSalary,
+          newSalary: c.newSalary,
+        })),
       },
     });
 

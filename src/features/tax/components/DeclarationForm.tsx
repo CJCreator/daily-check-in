@@ -17,6 +17,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { amountProblem, parseAmountText } from "@/features/tax/amount";
+import { FieldError } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import {
   normalizeDeclaration,
@@ -97,6 +99,40 @@ const VERIFIED_KEYS: Record<AmountKey, keyof DeclarationFields> = {
   other_exemptions: "other_exemptions_verified",
 };
 
+const MONEY_KEYS = [
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "annual_rent_paid",
+  "other_exemptions",
+];
+
+/** The form with money typed as text turned into numbers, for saving and comparing. */
+function cleanForm(
+  form: Record<string, string | boolean | number>,
+): Record<string, string | boolean | number> {
+  const out = { ...form };
+  for (const k of MONEY_KEYS) {
+    const n = parseAmountText(form[k] ?? 0);
+    out[k] = Number.isNaN(n) ? String(form[k]) : n;
+  }
+  return out;
+}
+
+/**
+ * A typed amount as a number for the live comparison and labels. Amounts are shown grouped
+ * ("1,50,000") after blur, so plain Number() would give NaN. Text that isn't a number counts
+ * as 0 here; the field itself shows the error.
+ */
+function amountOf(value: string | boolean | number | undefined): number {
+  const n = parseAmountText(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
 const REGIMES = [
   ["new", "New regime", "Lower slab rates. No investment deductions."],
   ["old", "Old regime", "Higher slab rates. Claim the deductions below."],
@@ -113,10 +149,13 @@ interface Props {
   cutoff?: string | null;
   employeeId?: string;
   isHr?: boolean;
+  /** False until a declaration has been saved once, so the defaults can be saved as they are. */
+  saved?: boolean;
 }
 
 export function DeclarationForm({
   initial,
+  saved = true,
   readOnly,
   saving,
   onSave,
@@ -149,7 +188,10 @@ export function DeclarationForm({
   );
   const [error, setError] = useState<string | null>(null);
   // What was last saved (or loaded); anything different is an unsaved change.
-  const [baseline, setBaseline] = useState(() => JSON.stringify(form));
+  const [baseline, setBaseline] = useState(() =>
+    JSON.stringify(cleanForm(form)),
+  );
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [simulatedSalary, setSimulatedSalary] = useState<string>("1200000");
   const old = form["regime"] === "old";
   // After the company's tax cutoff (IST, default 15 Feb) the owner can no longer change anything.
@@ -159,7 +201,11 @@ export function DeclarationForm({
     Boolean(financialYear) &&
     isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
   const frozen = readOnly || locked;
-  useUnsavedChangesWarning(!frozen && JSON.stringify(form) !== baseline);
+  const dirty = JSON.stringify(cleanForm(form)) !== baseline;
+  const fieldErrors: Record<string, string | null> = {};
+  for (const k of MONEY_KEYS) fieldErrors[k] = amountProblem(form[k] ?? 0);
+  const hasFieldError = Object.values(fieldErrors).some(Boolean);
+  useUnsavedChangesWarning(!frozen && dirty);
 
   // Proof documents state
   const [proofDocs, setProofDocs] = useState<TaxProofDocument[]>(
@@ -213,15 +259,29 @@ export function DeclarationForm({
   const [hrNote, setHrNote] = useState<string>("");
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
+  /** On leaving an amount box, show it grouped the Indian way (1,50,000). */
+  function blurAmount(key: string) {
+    setTouched((t) => ({ ...t, [key]: true }));
+    const n = parseAmountText(form[key] ?? 0);
+    if (!Number.isNaN(n) && n >= 0)
+      setForm((f) => ({ ...f, [key]: formatNumberIn(n) }));
+  }
+
   function set(key: string, value: string | boolean) {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
   function submit() {
+    if (hasFieldError) {
+      setTouched(Object.fromEntries(MONEY_KEYS.map((k) => [k, true])));
+      setError("Fix the amounts marked below, then save.");
+      return;
+    }
     try {
-      const declaration = normalizeDeclaration(form);
+      const cleaned = cleanForm(form);
+      const declaration = normalizeDeclaration(cleaned);
       setError(null);
-      const snapshot = JSON.stringify(form);
+      const snapshot = JSON.stringify(cleaned);
       const result = onSave(declaration);
       // Reset the baseline only after the server confirms; a failed save keeps the warning.
       if (result && typeof (result as Promise<unknown>).then === "function") {
@@ -260,8 +320,15 @@ export function DeclarationForm({
     }
     setIsUploadingProof(true);
     try {
-      const parsedAmount = Number(uploadAmount);
-      const hasAmount = Boolean(uploadAmount && !Number.isNaN(parsedAmount));
+      const parsedAmount = parseAmountText(uploadAmount);
+      if (Number.isNaN(parsedAmount) || parsedAmount < 0) {
+        toast.error(
+          "Enter the claimed amount as a number, for example 50,000.",
+        );
+        setIsUploadingProof(false);
+        return;
+      }
+      const hasAmount = Boolean(uploadAmount.trim());
       const bytes = new Uint8Array(await uploadFile.arrayBuffer());
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000)
@@ -349,16 +416,16 @@ export function DeclarationForm({
 
   const currentDeclarations: Partial<TaxDeclarations> = {
     regime: "old",
-    section_80c: Number(form["section_80c"] || 0),
-    section_80d: Number(form["section_80d"] || 0),
-    section_80ccd_1b: Number(form["section_80ccd_1b"] || 0),
-    section_80e: Number(form["section_80e"] || 0),
-    section_80g: Number(form["section_80g"] || 0),
-    section_80tta: Number(form["section_80tta"] || 0),
-    section_24b: Number(form["section_24b"] || 0),
-    annual_rent_paid: Number(form["annual_rent_paid"] || 0),
+    section_80c: amountOf(form["section_80c"]),
+    section_80d: amountOf(form["section_80d"]),
+    section_80ccd_1b: amountOf(form["section_80ccd_1b"]),
+    section_80e: amountOf(form["section_80e"]),
+    section_80g: amountOf(form["section_80g"]),
+    section_80tta: amountOf(form["section_80tta"]),
+    section_24b: amountOf(form["section_24b"]),
+    annual_rent_paid: amountOf(form["annual_rent_paid"]),
     metro_city: Boolean(form["metro_city"]),
-    other_exemptions: Number(form["other_exemptions"] || 0),
+    other_exemptions: amountOf(form["other_exemptions"]),
   };
 
   const newRegimeSim = calculateProjectedMonthlyTds({
@@ -400,61 +467,72 @@ export function DeclarationForm({
         submit();
       }}
     >
+      {locked && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning-text"
+        >
+          <Clock className="h-4 w-4 shrink-0" />
+          This declaration is locked. Changes closed on{" "}
+          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something
+          needs to change.
+        </p>
+      )}
+
       {/* Verification Status Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-border/80 bg-muted/20 p-3.5">
         <div className="space-y-0.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Tax Investment Verification Status
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Tax proof check status
           </span>
           <p className="text-xs text-foreground font-medium">
             {initial.verification_status === "verified"
-              ? "All investment proofs have been audited and approved by HR."
+              ? "All investment proofs have been checked and approved by HR."
               : initial.verification_status === "partially_verified"
-                ? "Some investment proofs have been audited. See approved amounts below."
+                ? "HR has checked some of your proofs. See approved amounts below."
                 : initial.verification_status === "rejected"
                   ? "Submitted investment proofs were rejected by HR. Deductions drop to zero."
-                  : "Provisional planned declaration. Awaiting HR audit of investment proofs."}
+                  : "This is your planned declaration. HR has not checked your proofs yet."}
           </p>
         </div>
         <div className="self-start sm:self-auto shrink-0">
           {initial.verification_status === "verified" ? (
-            <Badge className="border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 gap-1 font-medium">
+            <Badge className="border-success/40 bg-success/10 text-success-text gap-1 font-medium">
               <CheckCircle2 className="h-3 w-3" /> Verified by HR
             </Badge>
           ) : initial.verification_status === "partially_verified" ? (
-            <Badge className="border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300 gap-1 font-medium">
-              <Clock className="h-3 w-3" /> Partially Verified
+            <Badge className="border-warning/40 bg-warning/10 text-warning-text gap-1 font-medium">
+              <Clock className="h-3 w-3" /> Partly verified
             </Badge>
           ) : initial.verification_status === "rejected" ? (
             <Badge variant="destructive" className="gap-1 font-medium">
-              <AlertTriangle className="h-3 w-3" /> Proofs Rejected
+              <AlertTriangle className="h-3 w-3" /> Proofs rejected
             </Badge>
           ) : (
             <Badge
               variant="outline"
               className="border-muted-foreground/30 gap-1 text-muted-foreground font-medium"
             >
-              <Clock className="h-3 w-3" /> Pending HR Audit
+              <Clock className="h-3 w-3" /> Waiting for HR check
             </Badge>
           )}
         </div>
       </div>
 
-      {/* Real-time Side-by-Side Tax Regime Simulator (F-04 / E-01) */}
+      {/* Real-time Side-by-Side Tax regime comparison (F-04 / E-01) */}
       <div className="rounded-md border border-border bg-card p-4 space-y-4 shadow-none">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/70">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
-              Tax Regime Simulator
+              Tax regime comparison
             </h3>
             <p className="text-xs text-muted-foreground">
-              Real-time projection under Section 115BAC (New Regime) vs. Old
-              Regime
+              Estimated yearly tax under the new regime and the old regime
             </p>
           </div>
           <div className="flex items-center gap-2">
             <Label htmlFor="simSalary" className="text-xs whitespace-nowrap">
-              Simulated Gross:
+              Yearly salary to try (₹):
             </Label>
             <div className="relative">
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
@@ -474,7 +552,7 @@ export function DeclarationForm({
 
         {/* Side-by-Side Comparison Grid */}
         <div className="grid gap-3 sm:grid-cols-2">
-          {/* Section 115BAC - New Regime */}
+          {/* New regime */}
           <div
             className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
               form["regime"] === "new"
@@ -483,11 +561,14 @@ export function DeclarationForm({
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">
-                Section 115BAC (New Regime)
+              <span
+                className="text-xs font-semibold text-foreground"
+                title="The new regime is set by Section 115BAC of the Income Tax Act."
+              >
+                New regime
               </span>
               {recommendedRegime === "new" && (
-                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
                   Recommended
                 </span>
               )}
@@ -495,7 +576,7 @@ export function DeclarationForm({
 
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Standard Deduction:</span>
+                <span>Standard deduction:</span>
                 <span className="font-medium text-foreground">
                   ₹
                   {formatNumberIn(
@@ -504,7 +585,7 @@ export function DeclarationForm({
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
-                <span>Net Taxable Income:</span>
+                <span>Taxable income:</span>
                 <span className="font-medium text-foreground">
                   ₹
                   {formatNumberIn(
@@ -513,12 +594,12 @@ export function DeclarationForm({
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
-                <span>Projected Annual Tax:</span>
+                <span>Estimated yearly tax:</span>
                 <span className="text-primary tabular-nums">
                   ₹{formatNumberIn(newAnnualTax)}
                 </span>
               </div>
-              <div className="flex justify-between text-[11px] text-muted-foreground">
+              <div className="flex justify-between text-xs text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
                   ₹{formatNumberIn(newMonthlyTds)}/mo
@@ -533,13 +614,13 @@ export function DeclarationForm({
                 className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
               >
                 {form["regime"] === "new"
-                  ? "✓ Currently Selected"
-                  : "Switch to New Regime"}
+                  ? "✓ Selected"
+                  : "Switch to new regime"}
               </button>
             )}
           </div>
 
-          {/* Old Regime */}
+          {/* Old regime */}
           <div
             className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
               form["regime"] === "old"
@@ -549,10 +630,10 @@ export function DeclarationForm({
           >
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-foreground">
-                Old Regime
+                Old regime
               </span>
               {recommendedRegime === "old" && (
-                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
                   Recommended
                 </span>
               )}
@@ -560,14 +641,14 @@ export function DeclarationForm({
 
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-muted-foreground">
-                <span>Total Deductions:</span>
+                <span>Total deductions:</span>
                 <span className="font-medium text-foreground">
                   ₹
                   {formatNumberIn(oldRegimeSim.annualTaxResult.totalDeductions)}
                 </span>
               </div>
               <div className="flex justify-between text-muted-foreground">
-                <span>Net Taxable Income:</span>
+                <span>Taxable income:</span>
                 <span className="font-medium text-foreground">
                   ₹
                   {formatNumberIn(
@@ -576,12 +657,12 @@ export function DeclarationForm({
                 </span>
               </div>
               <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
-                <span>Projected Annual Tax:</span>
+                <span>Estimated yearly tax:</span>
                 <span className="text-primary tabular-nums">
                   ₹{formatNumberIn(oldAnnualTax)}
                 </span>
               </div>
-              <div className="flex justify-between text-[11px] text-muted-foreground">
+              <div className="flex justify-between text-xs text-muted-foreground">
                 <span>Monthly TDS:</span>
                 <span className="font-medium tabular-nums">
                   ₹{formatNumberIn(oldMonthlyTds)}/mo
@@ -596,8 +677,8 @@ export function DeclarationForm({
                 className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
               >
                 {form["regime"] === "old"
-                  ? "✓ Currently Selected"
-                  : "Switch to Old Regime"}
+                  ? "✓ Selected"
+                  : "Switch to old regime"}
               </button>
             )}
           </div>
@@ -607,8 +688,8 @@ export function DeclarationForm({
         <div className="rounded-md bg-muted/40 border border-border/60 p-2.5 text-xs text-muted-foreground">
           {recommendedRegime === "new" ? (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong>{" "}
-              Section 115BAC (New Regime with ₹75k standard deduction) saves{" "}
+              <strong className="text-foreground">Comparison:</strong> The new
+              regime (with the ₹75,000 standard deduction) saves{" "}
               <strong className="text-foreground">
                 ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
@@ -616,12 +697,12 @@ export function DeclarationForm({
               <strong className="text-foreground">
                 ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
-              TDS variance) over Old Regime.
+              TDS difference) over the old regime.
             </p>
           ) : recommendedRegime === "old" ? (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong> Old
-              Regime saves{" "}
+              <strong className="text-foreground">Comparison:</strong> The old
+              regime saves{" "}
               <strong className="text-foreground">
                 ₹{formatNumberIn(annualVariance)}
               </strong>{" "}
@@ -629,13 +710,12 @@ export function DeclarationForm({
               <strong className="text-foreground">
                 ₹{formatNumberIn(monthlyVariance)}/mo
               </strong>{" "}
-              TDS variance) with your declared investments.
+              TDS difference) with your declared investments.
             </p>
           ) : (
             <p>
-              <strong className="text-foreground">Variance Insight:</strong>{" "}
-              Both regimes yield identical tax liability (₹0) for this simulated
-              income level.
+              <strong className="text-foreground">Comparison:</strong> Both
+              regimes give the same tax for this salary.
             </p>
           )}
         </div>
@@ -682,7 +762,7 @@ export function DeclarationForm({
                   <div className="flex items-center justify-between">
                     <Label htmlFor={key}>{label}</Label>
                     {verifiedAmount > 0 && (
-                      <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                      <span className="text-xs font-semibold text-success-text">
                         Verified by HR: ₹{formatNumberIn(verifiedAmount)}
                       </span>
                     )}
@@ -692,8 +772,19 @@ export function DeclarationForm({
                     inputMode="decimal"
                     value={String(form[key] ?? 0)}
                     onChange={(e) => set(key, e.target.value)}
+                    onBlur={() => blurAmount(key)}
+                    aria-invalid={Boolean(touched[key] && fieldErrors[key])}
+                    aria-describedby={`${key}-hint ${key}-err`}
                   />
-                  <p className="text-xs text-muted-foreground">{hint}</p>
+                  <p
+                    id={`${key}-hint`}
+                    className="text-xs text-muted-foreground"
+                  >
+                    {hint}
+                  </p>
+                  <FieldError id={`${key}-err`}>
+                    {touched[key] ? fieldErrors[key] : null}
+                  </FieldError>
                 </div>
               );
             })}
@@ -704,7 +795,7 @@ export function DeclarationForm({
               <div className="flex items-center justify-between">
                 <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
                 {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
-                  <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
+                  <span className="text-xs font-semibold text-success-text">
                     Verified by HR: ₹
                     {formatNumberIn(Number(initial.annual_rent_paid_verified))}
                   </span>
@@ -715,10 +806,24 @@ export function DeclarationForm({
                 inputMode="decimal"
                 value={String(form["annual_rent_paid"] ?? 0)}
                 onChange={(e) => set("annual_rent_paid", e.target.value)}
+                onBlur={() => blurAmount("annual_rent_paid")}
+                aria-invalid={Boolean(
+                  touched["annual_rent_paid"] &&
+                  fieldErrors["annual_rent_paid"],
+                )}
+                aria-describedby="annual_rent_paid-hint annual_rent_paid-err"
               />
-              <p className="text-xs text-muted-foreground">
+              <p
+                id="annual_rent_paid-hint"
+                className="text-xs text-muted-foreground"
+              >
                 Used for the HRA exemption.
               </p>
+              <FieldError id="annual_rent_paid-err">
+                {touched["annual_rent_paid"]
+                  ? fieldErrors["annual_rent_paid"]
+                  : null}
+              </FieldError>
             </div>
             <div className="space-y-1">
               <Label htmlFor="landlord_pan">Landlord PAN</Label>
@@ -756,11 +861,11 @@ export function DeclarationForm({
         <div className="border-b pb-2">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
             <FileText className="h-4 w-4 text-primary" />
-            Investment Proof Documents
+            Investment proof documents
           </h3>
           <p className="text-xs text-muted-foreground">
-            Attach documentary evidence (receipts, premium certificates, rent
-            agreements) for HR audit.
+            Attach receipts, premium certificates or rent agreements for HR to
+            check.
           </p>
         </div>
 
@@ -779,12 +884,12 @@ export function DeclarationForm({
                 >
                   <div className="space-y-0.5">
                     <div className="font-medium text-foreground flex items-center gap-1.5">
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono font-semibold uppercase">
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono font-semibold uppercase">
                         {doc.section}
                       </span>
                       <span>{doc.fileName}</span>
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-xs text-muted-foreground">
                       Uploaded: {formatDateIst(doc.uploadedAt)}
                       {doc.amount !== undefined && doc.amount > 0 && (
                         <span className="ml-2 font-medium text-foreground">
@@ -799,7 +904,7 @@ export function DeclarationForm({
                       onClick={() => void openProof(doc.fileUrl)}
                       className="text-xs text-primary font-medium hover:underline flex items-center gap-1 shrink-0"
                     >
-                      View / Download
+                      View or download
                     </button>
                   )}
                 </div>
@@ -812,13 +917,13 @@ export function DeclarationForm({
         {!frozen && (
           <div className="rounded-md border border-dashed border-border/80 bg-muted/20 p-3 space-y-3">
             <h4 className="text-xs font-semibold text-foreground flex items-center gap-1">
-              <UploadCloud className="h-3.5 w-3.5 text-primary" /> Attach New
-              Investment Proof
+              <UploadCloud className="h-3.5 w-3.5 text-primary" /> Attach a new
+              investment proof
             </h4>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="proof-section" className="text-xs">
-                  Deduction Section
+                  Deduction section
                 </Label>
                 <select
                   id="proof-section"
@@ -834,17 +939,17 @@ export function DeclarationForm({
                   <option value="section_80tta">Section 80TTA</option>
                   <option value="section_24b">Section 24(b)</option>
                   <option value="annual_rent_paid">Rent / HRA</option>
-                  <option value="other_exemptions">Other Exemptions</option>
+                  <option value="other_exemptions">Other exemptions</option>
                 </select>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="proof-amount" className="text-xs">
-                  Claimed Amount (₹)
+                  Claimed amount (₹)
                 </Label>
                 <Input
                   id="proof-amount"
                   inputMode="decimal"
-                  placeholder="e.g. 50,000"
+                  placeholder="For example 50,000"
                   className="h-8 text-xs"
                   value={uploadAmount}
                   onChange={(e) => setUploadAmount(e.target.value)}
@@ -852,7 +957,7 @@ export function DeclarationForm({
               </div>
               <div className="space-y-1">
                 <Label htmlFor="proof-file" className="text-xs">
-                  Select Document File
+                  Document file
                 </Label>
                 <Input
                   id="proof-file"
@@ -863,7 +968,7 @@ export function DeclarationForm({
               </div>
             </div>
             {uploadFileName && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Selected:{" "}
                 <span className="font-medium text-foreground">
                   {uploadFileName}
@@ -891,11 +996,11 @@ export function DeclarationForm({
             <div>
               <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-primary" />
-                HR Investment Proof Audit & Verification
+                HR check of investment proofs
               </h3>
               <p className="text-xs text-muted-foreground">
-                Audit uploaded receipts and approve verified deductions for TDS
-                shortfall recovery.
+                Check the uploaded receipts and approve the amounts that are
+                correct.
               </p>
             </div>
             <Button
@@ -905,20 +1010,20 @@ export function DeclarationForm({
               className="h-7 text-xs self-start sm:self-auto"
               onClick={() => {
                 setHrVerified({
-                  section_80c: Number(form["section_80c"] || 0),
-                  section_80d: Number(form["section_80d"] || 0),
-                  section_80ccd_1b: Number(form["section_80ccd_1b"] || 0),
-                  section_80e: Number(form["section_80e"] || 0),
-                  section_80g: Number(form["section_80g"] || 0),
-                  section_80tta: Number(form["section_80tta"] || 0),
-                  section_24b: Number(form["section_24b"] || 0),
-                  annual_rent_paid: Number(form["annual_rent_paid"] || 0),
-                  other_exemptions: Number(form["other_exemptions"] || 0),
+                  section_80c: amountOf(form["section_80c"]),
+                  section_80d: amountOf(form["section_80d"]),
+                  section_80ccd_1b: amountOf(form["section_80ccd_1b"]),
+                  section_80e: amountOf(form["section_80e"]),
+                  section_80g: amountOf(form["section_80g"]),
+                  section_80tta: amountOf(form["section_80tta"]),
+                  section_24b: amountOf(form["section_24b"]),
+                  annual_rent_paid: amountOf(form["annual_rent_paid"]),
+                  other_exemptions: amountOf(form["other_exemptions"]),
                 });
                 toast.info("Populated with declared amounts");
               }}
             >
-              Copy Declared Amounts
+              Copy declared amounts
             </Button>
           </div>
 
@@ -929,9 +1034,9 @@ export function DeclarationForm({
                   htmlFor={`hr-${key}`}
                   className="text-xs flex justify-between"
                 >
-                  <span>{label} Verified:</span>
+                  <span>{label} approved:</span>
                   <span className="text-muted-foreground font-normal">
-                    Decl: ₹{formatNumberIn(Number(form[key] || 0))}
+                    Decl: ₹{formatNumberIn(amountOf(form[key]))}
                   </span>
                 </Label>
                 <Input
@@ -950,9 +1055,9 @@ export function DeclarationForm({
             ))}
             <div className="space-y-1">
               <Label htmlFor="hr-rent" className="text-xs flex justify-between">
-                <span>Rent Verified:</span>
+                <span>Rent approved:</span>
                 <span className="text-muted-foreground font-normal">
-                  Decl: ₹{formatNumberIn(Number(form["annual_rent_paid"] || 0))}
+                  Decl: ₹{formatNumberIn(amountOf(form["annual_rent_paid"]))}
                 </span>
               </Label>
               <Input
@@ -972,7 +1077,7 @@ export function DeclarationForm({
 
           <div className="space-y-1">
             <Label htmlFor="hr-audit-note" className="text-xs">
-              Audit Note (Optional)
+              Note (optional)
             </Label>
             <Input
               id="hr-audit-note"
@@ -990,9 +1095,9 @@ export function DeclarationForm({
               size="sm"
               disabled={isVerifying}
               onClick={() => submitHrVerification("verified")}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8"
+              className="text-xs h-8"
             >
-              {isVerifying ? "Saving..." : "Approve & Mark Verified"}
+              {isVerifying ? "Saving..." : "Approve and mark verified"}
             </Button>
             <Button
               type="button"
@@ -1000,9 +1105,9 @@ export function DeclarationForm({
               size="sm"
               disabled={isVerifying}
               onClick={() => submitHrVerification("partially_verified")}
-              className="border-amber-500 text-amber-800 hover:bg-amber-50 dark:text-amber-300 text-xs h-8"
+              className="border-warning/40 text-warning-text hover:bg-warning/10 text-xs h-8"
             >
-              Partially Verify
+              Partly verify
             </Button>
             <Button
               type="button"
@@ -1012,7 +1117,7 @@ export function DeclarationForm({
               onClick={() => submitHrVerification("rejected")}
               className="text-xs h-8"
             >
-              Reject Proofs
+              Reject proofs
             </Button>
           </div>
         </div>
@@ -1023,20 +1128,13 @@ export function DeclarationForm({
           {error}
         </p>
       )}
-      {locked && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-        >
-          <Clock className="h-4 w-4 shrink-0" />
-          This declaration is locked. Changes closed on{" "}
-          {cutoffLabel(financialYear as string, cutoff)}. Ask HR if something
-          needs to change.
-        </p>
-      )}
       {!frozen && (
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving..." : "Save declaration"}
+        <Button
+          type="submit"
+          loading={saving}
+          disabled={saving || (saved && !dirty)}
+        >
+          Save declaration
         </Button>
       )}
     </form>

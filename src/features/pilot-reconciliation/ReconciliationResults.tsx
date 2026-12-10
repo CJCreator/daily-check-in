@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { StatusChip, type StatusIntent } from "@/components/StatusChip";
@@ -51,18 +51,30 @@ function downloadCsv(content: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-function days(n: number | null): string {
-  return n === null ? "-" : String(n);
+function NoValue() {
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">No value</span>
+    </>
+  );
 }
 
-function money(n: number | null): string {
-  return n === null ? "-" : formatMoney(n);
+function days(n: number | null): ReactNode {
+  return n === null ? <NoValue /> : String(n);
 }
 
-function signed(n: number | null, fmt: (v: number) => string = String): string {
-  if (n === null) return "-";
+function money(n: number | null): ReactNode {
+  return n === null ? <NoValue /> : formatMoney(n);
+}
+
+function signed(
+  n: number | null,
+  fmt: (v: number) => string = String,
+): ReactNode {
+  if (n === null) return <NoValue />;
   if (n === 0) return "0";
-  return `${n > 0 ? "+" : "-"}${fmt(Math.abs(n))}`;
+  return `${n > 0 ? "+" : "−"}${fmt(Math.abs(n))}`;
 }
 
 function Cause({ row }: { row: ReconRow }) {
@@ -70,7 +82,11 @@ function Cause({ row }: { row: ReconRow }) {
   if (row.fileNotes) lines.push(`File note: ${row.fileNotes}`);
   const text = lines.filter(Boolean);
   if (text.length === 0)
-    return <span className="text-muted-foreground">-</span>;
+    return (
+      <span className="text-muted-foreground">
+        <NoValue />
+      </span>
+    );
   return (
     <ul className="space-y-1 text-xs">
       {text.map((t, i) => (

@@ -30,7 +30,7 @@ describe("idle sign-out keeps pending leave withdrawals", () => {
   });
 
   it("the idle popup's Sign out button uses the warning path", () => {
-    const popup = shell.slice(shell.indexOf("Session Inactivity Warning"));
+    const popup = shell.slice(shell.indexOf("Session inactivity warning"));
     expect(popup).toContain("requestSignOut()");
   });
 });

@@ -3,9 +3,26 @@ import { Download } from "lucide-react";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  ListCard,
+  ListCardRow,
+  ResponsiveList,
+} from "@/components/ui/responsive-list";
 import { ExpiryChip } from "@/features/documents/components/ExpiryChip";
 import { formatSize } from "@/lib/documents";
 import type { EmployeeDocumentRow } from "@/lib/documents.functions";
+import { formatDateIst } from "@/lib/format";
+
+type DocumentListProps = {
+  documents: EmployeeDocumentRow[];
+  today: string;
+  showEmployee?: boolean;
+  onOpen: (id: string) => void;
+  renderActions?: (doc: EmployeeDocumentRow) => React.ReactNode;
+};
+
+const dateOrDash = (value: string | null) =>
+  value ? formatDateIst(value) || "—" : "—";
 
 export function DocumentTable({
   documents,
@@ -13,13 +30,7 @@ export function DocumentTable({
   showEmployee = false,
   onOpen,
   renderActions,
-}: {
-  documents: EmployeeDocumentRow[];
-  today: string;
-  showEmployee?: boolean;
-  onOpen: (id: string) => void;
-  renderActions?: (doc: EmployeeDocumentRow) => React.ReactNode;
-}) {
+}: DocumentListProps) {
   return (
     <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
       <table className="w-full text-xs">
@@ -54,11 +65,15 @@ export function DocumentTable({
                 </div>
               </td>
               <td className="px-4 py-3">{doc.type?.label ?? ""}</td>
-              <td className="px-4 py-3 tabular-nums">{doc.issued_on ?? ""}</td>
-              <td className="px-4 py-3 tabular-nums">{doc.expires_on ?? ""}</td>
+              <td className="px-4 py-3 tabular-nums">
+                {dateOrDash(doc.issued_on)}
+              </td>
+              <td className="px-4 py-3 tabular-nums">
+                {dateOrDash(doc.expires_on)}
+              </td>
               <td className="px-4 py-3">
                 {doc.archived_at ? (
-                  <StatusChip variant="neutral" label="Archived" />
+                  <StatusChip tone="neutral" label="Archived" />
                 ) : (
                   <ExpiryChip expiresOn={doc.expires_on} today={today} />
                 )}
@@ -71,7 +86,7 @@ export function DocumentTable({
                     className="h-7 gap-1 text-xs"
                     onClick={() => onOpen(doc.id)}
                   >
-                    <Download className="size-3" />
+                    <Download className="size-3" aria-hidden="true" />
                     Open
                   </Button>
                   {renderActions?.(doc)}
@@ -82,5 +97,65 @@ export function DocumentTable({
         </tbody>
       </table>
     </DataTableFrame>
+  );
+}
+
+/** The table from tablet width up; stacked cards on phones. */
+export function DocumentList(props: DocumentListProps) {
+  const {
+    documents,
+    today,
+    showEmployee = false,
+    onOpen,
+    renderActions,
+  } = props;
+  return (
+    <ResponsiveList
+      table={<DocumentTable {...props} />}
+      cards={documents.map((doc) => (
+        <ListCard key={doc.id}>
+          {showEmployee && (
+            <div className="text-xs text-muted-foreground">
+              {doc.employee?.name ?? ""}
+              {doc.employee?.employee_code
+                ? ` (${doc.employee.employee_code})`
+                : ""}
+            </div>
+          )}
+          <div className="text-sm font-medium text-foreground">{doc.title}</div>
+          <div className="mb-2 text-xs text-muted-foreground">
+            {doc.file_name} ({formatSize(doc.size_bytes)})
+          </div>
+          <div className="space-y-1">
+            <ListCardRow label="Type">{doc.type?.label ?? "—"}</ListCardRow>
+            <ListCardRow label="Issued">
+              {dateOrDash(doc.issued_on)}
+            </ListCardRow>
+            <ListCardRow label="Expires">
+              {dateOrDash(doc.expires_on)}
+            </ListCardRow>
+            <ListCardRow label="Status">
+              {doc.archived_at ? (
+                <StatusChip tone="neutral" label="Archived" />
+              ) : (
+                <ExpiryChip expiresOn={doc.expires_on} today={today} />
+              )}
+            </ListCardRow>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11 flex-1 gap-1"
+              onClick={() => onOpen(doc.id)}
+            >
+              <Download className="size-3" aria-hidden="true" />
+              Open
+            </Button>
+            {renderActions?.(doc)}
+          </div>
+        </ListCard>
+      ))}
+    />
   );
 }

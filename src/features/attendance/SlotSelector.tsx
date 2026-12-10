@@ -1,6 +1,13 @@
-import { cn } from "@/lib/utils";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 import type { AttendanceSlot } from "@/lib/attendance";
 
+const SLOT_OPTIONS: { value: AttendanceSlot; label: string }[] = [
+  { value: "full_day", label: "Full day" },
+  { value: "first_half", label: "First half" },
+  { value: "second_half", label: "Second half" },
+];
+
+/** Which part of the day a check-in covers. One choice at a time; arrow keys move between them. */
 export function SlotSelector({
   selected,
   onSelect,
@@ -9,49 +16,14 @@ export function SlotSelector({
   onSelect: (slot: AttendanceSlot) => void;
 }) {
   return (
-    <div
-      data-testid="slot-selector"
-      className="flex items-center justify-between gap-1 rounded-md border border-border/80 bg-muted/40 p-1"
-    >
-      <button
-        type="button"
-        data-testid="slot-btn-full-day"
-        onClick={() => onSelect("full_day")}
-        className={cn(
-          "flex-1 rounded py-1 text-center text-xs transition-colors",
-          selected === "full_day"
-            ? "bg-background text-foreground shadow-xs font-semibold"
-            : "text-muted-foreground hover:text-foreground font-medium",
-        )}
-      >
-        Full Day
-      </button>
-      <button
-        type="button"
-        data-testid="slot-btn-first-half"
-        onClick={() => onSelect("first_half")}
-        className={cn(
-          "flex-1 rounded py-1 text-center text-xs transition-colors",
-          selected === "first_half"
-            ? "bg-background text-foreground shadow-xs font-semibold"
-            : "text-muted-foreground hover:text-foreground font-medium",
-        )}
-      >
-        1st Half
-      </button>
-      <button
-        type="button"
-        data-testid="slot-btn-second-half"
-        onClick={() => onSelect("second_half")}
-        className={cn(
-          "flex-1 rounded py-1 text-center text-xs transition-colors",
-          selected === "second_half"
-            ? "bg-background text-foreground shadow-xs font-semibold"
-            : "text-muted-foreground hover:text-foreground font-medium",
-        )}
-      >
-        2nd Half
-      </button>
+    <div data-testid="slot-selector">
+      <ToggleGroup
+        label="Part of the day"
+        value={selected}
+        onValueChange={onSelect}
+        options={SLOT_OPTIONS}
+        className="flex w-full [&>button]:min-h-11 [&>button]:flex-1"
+      />
     </div>
   );
 }

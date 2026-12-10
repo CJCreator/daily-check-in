@@ -1,23 +1,15 @@
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
 import { type PayrollRun } from "@/lib/payroll";
-import type { TeamNameFn } from "../helpers";
+import { formatPeriodRange, type TeamNameFn } from "../helpers";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selected: PayrollRun | null;
   teamName: TeamNameFn;
-  deletePending: boolean;
-  onConfirm: (runId: string) => void;
+  /** Use a mutateAsync call so a failure stays visible inside the dialog. */
+  onConfirm: (runId: string) => Promise<unknown>;
 }
 
 export function DeleteDraftDialog({
@@ -25,46 +17,23 @@ export function DeleteDraftDialog({
   onOpenChange,
   selected,
   teamName,
-  deletePending,
   onConfirm,
 }: Props) {
+  const label = selected
+    ? `${formatPeriodRange(selected.period_start, selected.period_end)} (${teamName(selected.team_id)})`
+    : "this run";
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-destructive-text">
-            Delete Draft Payroll Run
-          </DialogTitle>
-          <DialogDescription>
-            Are you sure you want to delete this draft run? All calculated
-            payslips and custom deduction overrides in this draft will be
-            removed.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive-text">
-          Period: {selected?.period_start} to {selected?.period_end} (
-          {teamName(selected?.team_id ?? null)})
-        </div>
-
-        <DialogFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={deletePending || !selected}
-            onClick={() => selected && onConfirm(selected.id)}
-          >
-            Delete Draft Run
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Delete the draft run for ${label}?`}
+      description="Every calculated payslip and deduction change in this draft will be removed."
+      tone="destructive"
+      irreversible
+      confirmLabel="Delete draft run"
+      onConfirm={async () => {
+        if (selected) await onConfirm(selected.id);
+      }}
+    />
   );
 }

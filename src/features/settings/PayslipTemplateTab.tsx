@@ -36,7 +36,7 @@ export function PayslipTemplateTab({
                 })
               }
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Header title rendered on the payslip (e.g. PAYSLIP or SALARY
               SLIP).
             </p>
@@ -56,7 +56,7 @@ export function PayslipTemplateTab({
                 })
               }
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Description for manual/variable deductions line item.
             </p>
           </div>
@@ -90,7 +90,7 @@ export function PayslipTemplateTab({
               <Label htmlFor="toggle-late" className="text-sm font-normal">
                 Show Late Arrivals Count
               </Label>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Displays employee late check-in count and deduction calculation
                 on the payslip.
               </p>
@@ -112,7 +112,7 @@ export function PayslipTemplateTab({
               <Label htmlFor="toggle-comp" className="text-sm font-normal">
                 Show Comp-Off Leave Balances
               </Label>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Displays earned compensatory off balance alongside casual leave
                 on the payslip.
               </p>
@@ -134,7 +134,7 @@ export function PayslipTemplateTab({
               >
                 Optional Holiday Quota (per year)
               </Label>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 How many optional holidays an employee may claim per year.
                 Claims still go through the normal approval chain.
               </p>
@@ -166,7 +166,7 @@ export function PayslipTemplateTab({
               >
                 Tax Proof Verification Cutoff (MM-DD)
               </Label>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 After this cutoff date, TDS calculation switches strictly to
                 HR-verified proofs. Unverified declarations drop to zero for Q4
                 shortfall recovery.
@@ -222,7 +222,7 @@ export function PayslipTemplateTab({
                 .filter(Boolean)
                 .join(", ") || "Registered Office Address"}
             </div>
-            <div className="flex flex-wrap gap-x-4 text-[11px] text-muted-foreground pt-1">
+            <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground pt-1">
               {profileDraft.cin && <span>CIN: {profileDraft.cin}</span>}
               {profileDraft.gstin && <span>GSTIN: {profileDraft.gstin}</span>}
               {profileDraft.pan && <span>PAN: {profileDraft.pan}</span>}

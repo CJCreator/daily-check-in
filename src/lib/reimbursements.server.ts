@@ -131,6 +131,47 @@ export async function notifyClaimsPaid(db: Db, runId: string): Promise<void> {
   await notify(db, rows);
 }
 
+/** The paid claims a run settled; read before a reopen moves them back to approved. */
+export async function claimsPaidByRun(
+  db: Db,
+  runId: string,
+): Promise<{ id: string; employee_id: string; amount: number | string }[]> {
+  const { data } = await db
+    .from("reimbursement_claims")
+    .select("id, employee_id, amount")
+    .eq("payroll_run_id", runId)
+    .eq("status", "paid");
+  return (data ?? []) as {
+    id: string;
+    employee_id: string;
+    amount: number | string;
+  }[];
+}
+
+/** Owner's choice: tell each employee when a reopened run moves their paid claim back. */
+export function claimReversedMessage(amount: number): string {
+  return `Your reimbursement of ${formatClaimAmount(amount)} will now be paid in a later payroll run.`;
+}
+
+export async function notifyClaimsReversed(
+  db: Db,
+  claims: { id: string; employee_id: string; amount: number | string }[],
+): Promise<void> {
+  if (claims.length === 0) return;
+  const { notify, employeeUserId } = await import("@/lib/notify.server");
+  const rows = [];
+  for (const claim of claims) {
+    rows.push({
+      userId: await employeeUserId(db, claim.employee_id),
+      type: "reimbursement_payment_reversed",
+      entityType: "reimbursement_claim",
+      entityId: claim.id,
+      message: claimReversedMessage(Number(claim.amount)),
+    });
+  }
+  await notify(db, rows);
+}
+
 /** Everyone who can decide a claim for this employee (their managers and lead, and HR). */
 export async function claimApproverUserIds(
   db: Db,

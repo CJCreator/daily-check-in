@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { toast } from "sonner";
+import { authErrorMessage } from "@/lib/user-message";
 
 interface FriendlyError {
   /** One plain-English line that is safe to show to anyone. */
@@ -63,6 +64,15 @@ export function friendlyError(
 ): FriendlyError {
   const raw = rawText(error);
   if (!raw) return { message: fallback, details: "" };
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  const authText = authErrorMessage(
+    raw,
+    typeof code === "string" ? code : null,
+  );
+  if (authText) return { message: authText, details: "" };
   for (const [pattern, message] of RULES) {
     if (pattern.test(raw)) {
       return { message, details: raw === message ? "" : raw };

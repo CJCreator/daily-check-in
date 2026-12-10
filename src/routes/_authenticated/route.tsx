@@ -4,8 +4,6 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { toast } from "sonner";
 
 import { HealthGate } from "@/components/HealthGate";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,16 +11,16 @@ import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { decideTwoStep } from "@/lib/mfa";
 import {
+  findNavRoute,
+  getContentLayout,
   LEGACY_REDIRECTS,
   resolveGuardRedirect,
   type NavPath,
 } from "@/lib/nav";
 import {
-  ACCESS_DENIED_NOTICE,
   flagAccessDenied,
   rememberReturnPath,
   safeReturnPath,
-  takeAccessDeniedNotice,
   takeReturnPath,
 } from "@/lib/session-return";
 
@@ -121,11 +119,8 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
-  // Show the "no access" notice once, on whichever page the redirect landed.
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  useEffect(() => {
-    if (takeAccessDeniedNotice()) toast.error(ACCESS_DENIED_NOTICE);
-  }, [pathname]);
+  // The "no access" notice is shown by AppShell (a banner that stays until dismissed), because the
+  // shell is where the page the redirect landed on is drawn.
   return (
     <HealthGate>
       <Outlet />
@@ -133,30 +128,42 @@ function AuthenticatedLayout() {
   );
 }
 
+// Same sizes as AppShell: a 44px-button header row (py-2), then <main> at the page's own width.
 function AuthenticatedPendingSkeleton() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const wide = findNavRoute(pathname) && getContentLayout(pathname) === "wide";
   return (
     <div
       className="min-h-screen bg-background text-foreground"
       data-testid="authenticated-pending-skeleton"
+      role="status"
+      aria-busy="true"
     >
-      <header className="sticky top-0 z-30 flex h-12 w-full items-center justify-between border-b bg-background/95 px-4 backdrop-blur">
-        <div className="flex items-center gap-3">
-          <div className="h-6 w-28 motion-safe:animate-pulse rounded bg-muted" />
-          <div className="hidden md:flex items-center gap-2">
-            <div className="h-4 w-12 motion-safe:animate-pulse rounded bg-muted" />
-            <div className="h-4 w-20 motion-safe:animate-pulse rounded bg-muted" />
-            <div className="h-4 w-16 motion-safe:animate-pulse rounded bg-muted" />
+      <span className="sr-only">Loading…</span>
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
+          <div className="flex items-center gap-3">
+            <div className="h-6 w-28 motion-safe:animate-pulse rounded bg-muted" />
+            <div className="hidden min-[1280px]:flex items-center gap-2">
+              <div className="h-4 w-12 motion-safe:animate-pulse rounded bg-muted" />
+              <div className="h-4 w-20 motion-safe:animate-pulse rounded bg-muted" />
+              <div className="h-4 w-16 motion-safe:animate-pulse rounded bg-muted" />
+            </div>
+          </div>
+          <div className="flex h-11 items-center gap-2">
+            {/* allowed exception: avatar skeleton */}
+            <div className="h-7 w-7 motion-safe:animate-pulse rounded-full bg-muted" />
+            <div className="h-7 w-16 motion-safe:animate-pulse rounded bg-muted" />
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          {/* allowed exception: avatar skeleton */}
-          <div className="h-7 w-7 motion-safe:animate-pulse rounded-full bg-muted" />
-          <div className="h-7 w-16 motion-safe:animate-pulse rounded bg-muted" />
-        </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="h-7 w-48 motion-safe:animate-pulse rounded bg-muted" />
+      <main
+        className={`mx-auto px-4 pt-6 pb-20 md:pb-6 space-y-4 ${
+          wide ? "max-w-[1600px]" : "max-w-3xl"
+        }`}
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <div className="h-6 w-48 motion-safe:animate-pulse rounded bg-muted" />
           <div className="h-8 w-24 motion-safe:animate-pulse rounded bg-muted" />
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

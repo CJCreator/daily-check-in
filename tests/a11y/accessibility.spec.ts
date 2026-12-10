@@ -119,6 +119,51 @@ test.describe("Accessibility: WCAG 2.1 AA Compliance & Keyboard Navigation (NFR-
       name: "HR Admin Onboard Employee",
       role: "hrAdmin" as const,
     },
+
+    // Added by the audit (PAY-33)
+    {
+      path: "/tax-declaration",
+      name: "Employee Tax Declaration",
+      role: "employee" as const,
+    },
+    {
+      path: "/reimbursements",
+      name: "Employee Reimbursements",
+      role: "employee" as const,
+    },
+    {
+      path: "/notifications",
+      name: "Employee Notifications",
+      role: "employee" as const,
+    },
+    {
+      path: "/mfa",
+      name: "Employee Two-step Sign-in",
+      role: "employee" as const,
+    },
+    {
+      path: "/set-password",
+      name: "Employee Set Password",
+      role: "employee" as const,
+    },
+    {
+      path: "/balances-import",
+      name: "HR Admin Leave Balances Import",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/pilot-reconciliation",
+      name: "HR Admin Pilot Reconciliation",
+      role: "hrAdmin" as const,
+    },
+    {
+      path: "/documents",
+      name: "HR Admin Documents",
+      role: "hrAdmin" as const,
+    },
+    { path: "/letters", name: "HR Admin Letters", role: "hrAdmin" as const },
+    { path: "/assets", name: "HR Admin Assets", role: "hrAdmin" as const },
+    { path: "/settings", name: "HR Admin Settings", role: "hrAdmin" as const },
   ];
 
   for (const screen of screens) {

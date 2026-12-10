@@ -5,13 +5,22 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Loader2,
+  MoreHorizontal,
 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { getTodayInIst } from "@/lib/timezone";
-import { StatusChip } from "@/components/StatusChip";
+import { CodeLegend } from "@/components/CodeLegend";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { toastError } from "@/lib/friendly-error";
 import { Input } from "@/components/ui/input";
 import type { Employee } from "@/lib/data";
 import { primaryRole } from "@/lib/roles";
@@ -61,6 +70,8 @@ export const Route = createFileRoute("/_authenticated/report")({
   component: ReportPage,
 });
 
+const SEARCH_DEBOUNCE_MS = 300;
+
 function ReportPage() {
   const searchParams = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -68,6 +79,12 @@ function ReportPage() {
   const month = searchParams.month || currentMonthKey();
   const team = searchParams.teamId || "all";
   const search = searchParams.search || "";
+
+  // Typing updates local state at once; the URL is written once typing pauses.
+  const [searchText, setSearchText] = useState(search);
+  useEffect(() => {
+    setSearchText(search);
+  }, [search]);
 
   const updateFilters = useCallback(
     (updates: { month?: string; teamId?: string; search?: string }) => {
@@ -91,6 +108,15 @@ function ReportPage() {
     },
     [navigate],
   );
+
+  useEffect(() => {
+    if (searchText.trim() === search.trim()) return;
+    const id = setTimeout(
+      () => updateFilters({ search: searchText }),
+      SEARCH_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(id);
+  }, [searchText, search, updateFilters]);
 
   const {
     employeesQ,
@@ -145,6 +171,19 @@ function ReportPage() {
   };
 
   const exportInput = { rows, days, teamById, codeById, month };
+  const [exporting, setExporting] = useState<"csv" | "excel" | null>(null);
+  async function runExport(kind: "csv" | "excel") {
+    if (exporting) return;
+    setExporting(kind);
+    try {
+      if (kind === "csv") exportCsv(exportInput);
+      else await exportExcel(exportInput);
+    } catch (e) {
+      toastError(e, "Couldn't create the file. Please try again.");
+    } finally {
+      setExporting(null);
+    }
+  }
   const today = getTodayInIst();
 
   const isLocked = useCallback(
@@ -225,8 +264,9 @@ function ReportPage() {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            value={search}
-            onChange={(e) => updateFilters({ search: e.target.value })}
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            aria-label="Search employee"
             placeholder="Search employee"
             className="h-8 w-44"
           />
@@ -266,47 +306,85 @@ function ReportPage() {
               <ChevronRight className="size-4" />
             </Button>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => exportCsv(exportInput)}
-          >
-            <Download className="mr-1.5 size-4" /> CSV
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void exportExcel(exportInput)}
-          >
-            <Download className="mr-1.5 size-4" /> Excel
-          </Button>
-          <Button
-            variant={bulkMode ? "default" : "outline"}
-            size="sm"
-            onClick={() => (bulkMode ? exitBulk() : setBulkMode(true))}
-          >
-            <CheckSquare className="mr-1.5 size-4" />
-            {bulkMode ? "Exit bulk edit" : "Bulk edit"}
-          </Button>
+          <div className="hidden items-center gap-2 md:flex">
+            <Button
+              variant="outline"
+              size="sm"
+              loading={exporting === "csv"}
+              disabled={exporting !== null}
+              onClick={() => void runExport("csv")}
+            >
+              <Download className="mr-1.5 size-4" /> CSV
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={exporting === "excel"}
+              disabled={exporting !== null}
+              onClick={() => void runExport("excel")}
+            >
+              <Download className="mr-1.5 size-4" /> Excel
+            </Button>
+            <Button
+              variant={bulkMode ? "default" : "outline"}
+              size="sm"
+              onClick={() => (bulkMode ? exitBulk() : setBulkMode(true))}
+            >
+              <CheckSquare className="mr-1.5 size-4" />
+              {bulkMode ? "Exit bulk edit" : "Bulk edit"}
+            </Button>
+          </div>
+          <div className="md:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="More actions"
+                  disabled={exporting !== null}
+                >
+                  {exporting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <MoreHorizontal className="size-4" />
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => void runExport("csv")}>
+                  <Download className="mr-2 size-4" /> Download CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void runExport("excel")}>
+                  <Download className="mr-2 size-4" /> Download Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => (bulkMode ? exitBulk() : setBulkMode(true))}
+                >
+                  <CheckSquare className="mr-2 size-4" />
+                  {bulkMode ? "Exit bulk edit" : "Bulk edit"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       }
     >
-      {/* Cockpit Operational Banner */}
+      {/* Scope banner: who this report covers */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
             {primary === "hr_admin"
-              ? "Organization-Wide Attendance Matrix"
+              ? "Everyone's attendance"
               : primary === "manager"
-                ? "Departmental Attendance Matrix"
-                : "Team Attendance Matrix"}
+                ? "Your department's attendance"
+                : "Your team's attendance"}
           </span>
-          <span>• Asia/Kolkata (IST)</span>
+          <span>• India time (IST)</span>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
-            {filtered.length} Employee{filtered.length === 1 ? "" : "s"}
+            {filtered.length} {filtered.length === 1 ? "employee" : "employees"}
           </span>
         </div>
       </div>
@@ -339,16 +417,9 @@ function ReportPage() {
         setDrawerEmployee={setDrawerEmployee}
       />
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {activeCodes.map((c) => (
-          <StatusChip
-            key={c.id}
-            code={c.short_code}
-            status={c.short_code}
-            label={`${c.short_code} — ${c.label}`}
-          />
-        ))}
-        <span className="ml-1 inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <CodeLegend codes={activeCodes} />
+        <span className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground">
           <span className="relative inline-block size-3 rounded-sm bg-muted">
             <span className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent" />
           </span>

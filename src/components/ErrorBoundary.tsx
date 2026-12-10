@@ -116,8 +116,8 @@ export class ErrorBoundary extends Component<
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(JSON.stringify(diagnostics, null, 2))
-        .then(() => toast.success("Diagnostic details copied to clipboard."))
-        .catch(() => toast.error("Failed to copy diagnostics."));
+        .then(() => toast.success("Technical details copied."))
+        .catch(() => toast.error("Could not copy the details."));
     }
   };
 
@@ -140,7 +140,6 @@ export class ErrorBoundary extends Component<
     return (
       <div
         role="alert"
-        aria-live="assertive"
         data-testid="error-boundary-fallback"
         className="my-6 mx-auto flex w-full max-w-2xl flex-col items-center justify-center rounded-md border border-destructive/30 bg-card p-6 shadow-xs sm:p-8 text-foreground"
       >
@@ -153,8 +152,9 @@ export class ErrorBoundary extends Component<
         </h2>
 
         <p className="mt-2 text-center text-xs sm:text-sm text-muted-foreground max-w-md">
-          An unexpected application error occurred while rendering this view.
-          Your session and data are intact.
+          An unexpected error stopped this page from showing. Try again, or
+          reload the page. If it keeps happening, copy the technical details and
+          send them to your HR admin.
         </p>
 
         {/* Primary Action Buttons */}
@@ -167,7 +167,7 @@ export class ErrorBoundary extends Component<
             data-testid="error-boundary-retry-button"
           >
             <RotateCcw className="size-3.5" />
-            Try Again
+            Try again
           </Button>
 
           <Button
@@ -181,7 +181,7 @@ export class ErrorBoundary extends Component<
             className="gap-1.5"
           >
             <RefreshCw className="size-3.5" />
-            Reload Page
+            Reload page
           </Button>
 
           <Button
@@ -195,7 +195,7 @@ export class ErrorBoundary extends Component<
             className="gap-1.5"
           >
             <Home className="size-3.5" />
-            Go to Dashboard
+            Go to Home
           </Button>
         </div>
 
@@ -203,6 +203,7 @@ export class ErrorBoundary extends Component<
         <div className="mt-6 w-full border-t border-border pt-4">
           <button
             type="button"
+            aria-expanded={isDetailsOpen}
             onClick={() => this.setState({ isDetailsOpen: !isDetailsOpen })}
             className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
           >
@@ -212,9 +213,9 @@ export class ErrorBoundary extends Component<
               ) : (
                 <ChevronRight className="size-3.5" />
               )}
-              Technical Diagnostic Details
+              Technical details
             </span>
-            <span className="text-[11px] font-mono text-destructive-text/80 truncate max-w-[200px]">
+            <span className="text-xs font-mono text-destructive-text/80 truncate max-w-[200px]">
               {error.name}: {error.message}
             </span>
           </button>
@@ -222,7 +223,7 @@ export class ErrorBoundary extends Component<
           {isDetailsOpen && (
             <div className="mt-3 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Timestamp: {formatTimeIst(new Date())}
                 </span>
                 <Button
@@ -232,11 +233,11 @@ export class ErrorBoundary extends Component<
                   className="h-7 text-xs gap-1.5 px-2.5"
                 >
                   <Copy className="size-3" />
-                  Copy Diagnostics
+                  Copy details
                 </Button>
               </div>
 
-              <div className="overflow-x-auto rounded-md bg-muted/60 p-3 font-mono text-[11px] text-foreground space-y-2 border border-border">
+              <div className="overflow-x-auto rounded-md bg-muted/60 p-3 font-mono text-xs text-foreground space-y-2 border border-border">
                 <div>
                   <span className="font-semibold text-destructive-text">
                     Error:{" "}
@@ -248,7 +249,7 @@ export class ErrorBoundary extends Component<
                     <span className="font-semibold text-muted-foreground">
                       Stack Trace:
                     </span>
-                    <pre className="mt-1 whitespace-pre-wrap text-[11px] leading-tight text-muted-foreground">
+                    <pre className="mt-1 whitespace-pre-wrap text-xs leading-tight text-muted-foreground">
                       {error.stack}
                     </pre>
                   </div>
@@ -258,7 +259,7 @@ export class ErrorBoundary extends Component<
                     <span className="font-semibold text-muted-foreground">
                       Component Stack:
                     </span>
-                    <pre className="mt-1 whitespace-pre-wrap text-[11px] leading-tight text-muted-foreground">
+                    <pre className="mt-1 whitespace-pre-wrap text-xs leading-tight text-muted-foreground">
                       {errorInfo.componentStack}
                     </pre>
                   </div>

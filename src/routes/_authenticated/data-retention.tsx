@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { RetentionScreen } from "@/features/retention/RetentionScreen";
+import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -25,12 +27,12 @@ function DataRetentionPage() {
 
   return (
     <AppShell title="Data Retention">
-      {isPending ? null : allowed ? (
+      {isPending ? (
+        <LoadingState message="Loading data retention" />
+      ) : allowed ? (
         <RetentionScreen />
       ) : (
-        <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You need the settings permission to manage data retention.
-        </div>
+        <AccessDenied reason="Only people with the settings permission can manage data retention." />
       )}
     </AppShell>
   );

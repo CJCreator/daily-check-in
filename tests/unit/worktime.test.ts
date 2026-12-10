@@ -31,10 +31,12 @@ describe("F-05 / E-03: CockpitHome Yesterday Auto-Checkout Anomaly Banner", () =
   });
 
   it("renders the exact specified urgent banner copy", () => {
-    const bannerCopy =
-      "Incomplete punch yesterday: Your shift was auto-closed. Submit a regularization request before payroll cutoff to avoid Loss of Pay.";
     // JSX text is wrapped across lines by the formatter; compare with whitespace collapsed.
-    expect(cockpitSrc.replace(/\s+/g, " ")).toContain(bannerCopy);
+    const collapsed = cockpitSrc.replace(/\s+/g, " ");
+    expect(collapsed).toContain("You did not check out yesterday");
+    expect(collapsed).toContain(
+      "Your shift was closed automatically. Ask for a correction before payroll cutoff to avoid Loss of Pay (LOP).",
+    );
   });
 
   it("provides a 1-click action to open the regularization dialog", () => {

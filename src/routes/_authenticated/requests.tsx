@@ -10,6 +10,7 @@ import { QueryState } from "@/components/QueryState";
 import { getTodayInIst } from "@/lib/timezone";
 import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
 import { RequestHistory } from "@/components/RequestHistory";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -23,11 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
-import {
-  formatDateRange,
-  groupLeaveRequests,
-  type LeaveRequestGroup,
-} from "@/lib/attendance";
+import { groupLeaveRequests, type LeaveRequestGroup } from "@/lib/attendance";
 import { resolveVisibleStatus, type RequestEvent } from "@/lib/approval";
 import { withdrawLeaveRequest } from "@/lib/approvals.functions";
 import {
@@ -40,6 +37,8 @@ import {
   type RequestWithEvents,
 } from "@/lib/data";
 import { getStageSummary } from "@/lib/stage-view";
+import { formatDayShortIst } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { createPendingStore } from "@/lib/pending-store";
 
 /** A withdrawal that is scheduled or running; `requestIds` shrinks as each one is withdrawn. */
@@ -53,16 +52,37 @@ const pendingWithdrawalStores = createPendingStore<PendingWithdrawal>(
   "checkindaily.pendingWithdrawals.v1",
 );
 
+/** Dates for people, for example "Wed 9 Dec" or "Wed 9 Dec to Fri 11 Dec". */
+function displayRange(startDate: string, endDate: string): string {
+  const start = formatDayShortIst(startDate) || startDate;
+  if (startDate === endDate) return start;
+  return `${start} to ${formatDayShortIst(endDate) || endDate}`;
+}
+
+/** One plain line that adds to the status chip instead of repeating it. */
+function statusLine(
+  status: string,
+  stageSummary: string,
+  cancellationRequested: boolean,
+): string {
+  if (status === "approved" && cancellationRequested) {
+    return "Cancellation requested. An approver will decide.";
+  }
+  if (status === "pending") return stageSummary || "Waiting for review";
+  if (status === "withdrawn") return stageSummary || "Withdrawn by you";
+  return stageSummary;
+}
+
 export const Route = createFileRoute("/_authenticated/requests")({
   head: () => ({
     meta: [
-      { title: "My Requests — CheckInDaily" },
+      { title: "My requests — CheckInDaily" },
       {
         name: "description",
         content:
           "Track the leave requests you have applied for and their sign-off history.",
       },
-      { property: "og:title", content: "My Requests" },
+      { property: "og:title", content: "My requests" },
       {
         property: "og:description",
         content: "Your leave requests and their approval history.",
@@ -108,6 +128,10 @@ function RequestsPage() {
     id: string;
     date: string;
     events: RequestEvent[];
+  } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{
+    group: LeaveRequestGroup<RequestWithEvents>;
+    dates: string;
   } | null>(null);
   const { openLeaveSheet } = useLeaveSheet();
   const [pendingWithdrawals, setPendingWithdrawals] = useState<
@@ -199,7 +223,7 @@ function RequestsPage() {
   >(new Map());
 
   /** Sends the withdrawals in a record; the durable record shrinks as each one succeeds. */
-  const runWithdrawal = async (record: PendingWithdrawal) => {
+  const runWithdrawal = async (record: PendingWithdrawal, dates?: string) => {
     activeWithdrawalsRef.current.set(record.id, { timeoutId: null, record });
     try {
       let outcome: string | undefined;
@@ -218,15 +242,14 @@ function RequestsPage() {
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+      const forDates = dates ? ` for ${dates}` : "";
       toast.success(
         outcome === "cancellation_requested"
-          ? "Cancellation requested. An approver will decide."
-          : "Request withdrawn.",
+          ? `Cancellation requested${forDates}. An approver will decide.`
+          : `Leave request${forDates} withdrawn.`,
       );
     } catch (err: unknown) {
-      toast.error(
-        (err instanceof Error && err.message) || "Failed to withdraw request",
-      );
+      toastError(err, "Could not withdraw the request. Try again.");
     } finally {
       pendingWithdrawalStore.remove(record.id);
       activeWithdrawalsRef.current.delete(record.id);
@@ -246,8 +269,9 @@ function RequestsPage() {
       id: group.key,
       requestIds: [...group.ids],
     };
+    const dates = displayRange(group.startDate, group.endDate);
     const timeoutId = setTimeout(() => {
-      void runWithdrawal(record);
+      void runWithdrawal(record, dates);
     }, 5000);
     activeWithdrawalsRef.current.set(record.id, { timeoutId, record });
     pendingWithdrawalStore.put(record);
@@ -261,7 +285,7 @@ function RequestsPage() {
         next.delete(record.id);
         return next;
       });
-      toast.info("Withdrawal cancelled.");
+      toast.info(`Withdrawal of ${dates} cancelled. Your request stays.`);
     };
 
     setPendingWithdrawals((prev) => {
@@ -270,13 +294,93 @@ function RequestsPage() {
       return next;
     });
 
-    toast("Withdrawal scheduled. 5 seconds to undo.", {
+    toast(`Withdrawing leave request for ${dates}. Undo within 5 seconds.`, {
       action: {
         label: "Undo",
         onClick: cancelFn,
       },
       duration: 5000,
     });
+  };
+
+  /** Files a cancellation request for approved leave; an approver decides. */
+  const requestCancellation = async (
+    group: LeaveRequestGroup<RequestWithEvents>,
+    dates: string,
+  ) => {
+    const record: PendingWithdrawal = {
+      id: group.key,
+      requestIds: [...group.ids],
+    };
+    pendingWithdrawalStore.put(record);
+    await runWithdrawal(record, dates);
+  };
+
+  const today = getTodayInIst();
+
+  /** History, withdraw, undo and cancel buttons for one grouped application. */
+  const renderActions = (
+    group: LeaveRequestGroup<RequestWithEvents>,
+    range: string,
+    compact: boolean,
+  ) => {
+    const request = group.requests[0]!;
+    const size = compact ? "min-h-[44px] sm:min-h-0 sm:h-7" : "min-h-[44px]";
+    const canCancelApproved =
+      group.requests.every(
+        (r) => r.status === "approved" && !r.cancellation_requested_at,
+      ) && group.startDate >= today;
+    return (
+      <>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`${size} gap-1 text-xs`}
+          aria-label={`View history for leave on ${range}`}
+          onClick={() =>
+            setActiveHistory({
+              id: group.key,
+              date: range,
+              events: request.events,
+            })
+          }
+        >
+          <History className="size-3.5" />
+          View history
+        </Button>
+        {pendingWithdrawals.has(group.key) ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className={`${size} gap-1 border-warning/40 text-xs text-warning-text`}
+            aria-label={`Undo withdrawal of leave on ${range}`}
+            onClick={() => pendingWithdrawals.get(group.key)?.cancelFn()}
+          >
+            <Undo2 className="size-3" /> Undo withdrawal
+          </Button>
+        ) : request.status === "pending" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className={`${size} text-xs`}
+            aria-label={`Withdraw leave request for ${range}`}
+            onClick={() => handleWithdrawWithUndo(group)}
+          >
+            Withdraw request
+          </Button>
+        ) : canCancelApproved ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className={`${size} text-xs`}
+            aria-label={`Request cancellation of approved leave on ${range}`}
+            onClick={() => setCancelTarget({ group, dates: range })}
+          >
+            Request cancellation
+          </Button>
+        ) : null}
+      </>
+    );
   };
 
   // Latest handlers for the mount-only effect below.
@@ -315,14 +419,14 @@ function RequestsPage() {
 
   return (
     <AppShell
-      title="My Requests"
+      title="My requests"
       actions={
         <Button
           size="sm"
           onClick={() => openLeaveSheet()}
           className="gap-1.5 min-h-[44px] sm:min-h-0"
         >
-          <Plus className="size-4" /> Apply for Leave
+          <Plus className="size-4" /> Apply for leave
         </Button>
       }
     >
@@ -340,13 +444,13 @@ function RequestsPage() {
             cards={
               groups.length === 0 ? (
                 <ListCard className="py-8 text-center text-xs text-muted-foreground">
-                  No leave requests submitted yet. Use the "Apply for Leave"
+                  No leave requests submitted yet. Use the "Apply for leave"
                   button above to request planned time off.
                 </ListCard>
               ) : (
                 groups.map((group) => {
                   const request = group.requests[0]!;
-                  const range = formatDateRange(group.startDate, group.endDate);
+                  const range = displayRange(group.startDate, group.endDate);
                   const code = codeById.get(request.code_id);
                   const visible = resolveVisibleStatus(
                     request.status,
@@ -366,7 +470,7 @@ function RequestsPage() {
                         <span className="text-sm font-medium tabular-nums text-foreground">
                           {range}
                           {group.days > 1 && (
-                            <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                            <span className="ml-2 text-xs font-normal text-muted-foreground">
                               {group.days} days
                             </span>
                           )}
@@ -383,55 +487,16 @@ function RequestsPage() {
                       </div>
                       <div className="mt-2 flex items-center gap-1.5 text-xs">
                         <StatusChip status={visible} />
-                        <span className="font-semibold text-foreground">
-                          {request.status === "pending"
-                            ? stageSummary
-                              ? `Pending: ${stageSummary}`
-                              : "Pending Review"
-                            : request.status === "approved"
-                              ? "Approved"
-                              : request.status === "rejected"
-                                ? "Rejected"
-                                : request.status}
+                        <span className="text-muted-foreground">
+                          {statusLine(
+                            request.status,
+                            stageSummary,
+                            !!request.cancellation_requested_at,
+                          )}
                         </span>
                       </div>
                       <div className="mt-3 flex flex-wrap gap-1.5">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-[44px] gap-1 text-xs"
-                          onClick={() =>
-                            setActiveHistory({
-                              id: group.key,
-                              date: range,
-                              events: request.events,
-                            })
-                          }
-                        >
-                          <History className="size-3.5" />
-                          View history
-                        </Button>
-                        {pendingWithdrawals.has(group.key) ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="min-h-[44px] gap-1 border-amber-500/40 text-xs text-amber-800 dark:text-amber-400"
-                            onClick={() =>
-                              pendingWithdrawals.get(group.key)?.cancelFn()
-                            }
-                          >
-                            <Undo2 className="size-3" /> Undo Withdrawal
-                          </Button>
-                        ) : request.status === "pending" ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="min-h-[44px] text-xs"
-                            onClick={() => handleWithdrawWithUndo(group)}
-                          >
-                            Withdraw request
-                          </Button>
-                        ) : null}
+                        {renderActions(group, range, false)}
                       </div>
                     </ListCard>
                   );
@@ -454,7 +519,7 @@ function RequestsPage() {
                           Leave type
                         </th>
                         <th className="px-3.5 py-2.5 text-left font-medium text-foreground">
-                          Status &amp; Stage
+                          Status and stage
                         </th>
                         <th className="px-3.5 py-2.5 text-right font-medium text-foreground">
                           Actions
@@ -480,7 +545,7 @@ function RequestsPage() {
                       )}
                       {visibleRows.map((group) => {
                         const request = group.requests[0]!;
-                        const range = formatDateRange(
+                        const range = displayRange(
                           group.startDate,
                           group.endDate,
                         );
@@ -506,7 +571,7 @@ function RequestsPage() {
                             <td className="px-3.5 py-3 tabular-nums font-medium text-foreground">
                               {range}
                               {group.days > 1 && (
-                                <span className="ml-2 text-[11px] font-normal text-muted-foreground">
+                                <span className="ml-2 text-xs font-normal text-muted-foreground">
                                   {group.days} days
                                 </span>
                               )}
@@ -528,68 +593,19 @@ function RequestsPage() {
                               <div className="space-y-1">
                                 <div className="flex items-center gap-1.5">
                                   <StatusChip status={visible} />
-                                  <span className="font-semibold text-foreground text-xs">
-                                    {request.status === "pending"
-                                      ? stageSummary
-                                        ? `Pending: ${stageSummary}`
-                                        : "Pending Review"
-                                      : request.status === "approved"
-                                        ? "Approved"
-                                        : request.status === "rejected"
-                                          ? "Rejected"
-                                          : request.status}
+                                  <span className="text-xs text-muted-foreground">
+                                    {statusLine(
+                                      request.status,
+                                      stageSummary,
+                                      !!request.cancellation_requested_at,
+                                    )}
                                   </span>
                                 </div>
-                                {request.status === "pending" &&
-                                  stageSummary && (
-                                    <div className="text-[11px] text-muted-foreground font-medium">
-                                      Workflow Step: {stageSummary}
-                                    </div>
-                                  )}
                               </div>
                             </td>
                             <td className="px-3.5 py-3 text-right">
                               <div className="flex justify-end items-center gap-1.5">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs gap-1"
-                                  onClick={() =>
-                                    setActiveHistory({
-                                      id: group.key,
-                                      date: range,
-                                      events: request.events,
-                                    })
-                                  }
-                                >
-                                  <History className="size-3.5" />
-                                  View history
-                                </Button>
-                                {pendingWithdrawals.has(group.key) ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs text-amber-800 dark:text-amber-400 border-amber-500/40 gap-1 animate-pulse"
-                                    onClick={() =>
-                                      pendingWithdrawals
-                                        .get(group.key)
-                                        ?.cancelFn()
-                                    }
-                                  >
-                                    <Undo2 className="size-3" /> Undo Withdrawal
-                                  </Button>
-                                ) : request.status === "pending" ? (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="min-h-[44px] sm:min-h-0 sm:h-7 text-xs"
-                                    onClick={() =>
-                                      handleWithdrawWithUndo(group)
-                                    }
-                                  >
-                                    Withdraw request
-                                  </Button>
-                                ) : null}
+                                {renderActions(group, range, true)}
                               </div>
                             </td>
                           </tr>
@@ -618,7 +634,7 @@ function RequestsPage() {
                             colSpan={4}
                           >
                             No leave requests submitted yet. Use the "Apply for
-                            Leave" button above to request planned time off.
+                            leave" button above to request planned time off.
                           </td>
                         </tr>
                       )}
@@ -631,6 +647,20 @@ function RequestsPage() {
         )}
       </QueryState>
 
+      <ConfirmDialog
+        open={!!cancelTarget}
+        onOpenChange={(open) => !open && setCancelTarget(null)}
+        title={`Request cancellation of leave on ${cancelTarget?.dates ?? ""}?`}
+        description="Your leave stays approved until an approver decides. You'll be told when they do."
+        confirmLabel="Request cancellation"
+        cancelLabel="Keep leave"
+        onConfirm={() =>
+          cancelTarget
+            ? requestCancellation(cancelTarget.group, cancelTarget.dates)
+            : undefined
+        }
+      />
+
       {/* Audit History Modal */}
       <Dialog
         open={!!activeHistory}
@@ -638,9 +668,9 @@ function RequestsPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Sign-off History — {activeHistory?.date}</DialogTitle>
+            <DialogTitle>Sign-off history — {activeHistory?.date}</DialogTitle>
             <DialogDescription>
-              Complete event timeline and approver sign-offs for this request.
+              Every step and approver sign-off for this request.
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">

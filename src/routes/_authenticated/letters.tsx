@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IssueLetterPanel } from "@/features/letters/IssueLetterPanel";
@@ -12,7 +13,7 @@ import { holdsAtLeast } from "@/lib/permissions";
 export const Route = createFileRoute("/_authenticated/letters")({
   head: () => ({
     meta: [
-      { title: "HR Letters — CheckInDaily" },
+      { title: "HR letters — CheckInDaily" },
       {
         name: "description",
         content:
@@ -27,15 +28,13 @@ function LettersPage() {
   const { data: me } = useQuery(meQuery);
   if (me && !holdsAtLeast(me.roles, "letters.issue", "org")) {
     return (
-      <AppShell title="HR Letters">
-        <p className="text-sm text-muted-foreground">
-          You do not have access to HR letters.
-        </p>
+      <AppShell title="HR letters">
+        <AccessDenied reason="Only HR can issue letters to employees." />
       </AppShell>
     );
   }
   return (
-    <AppShell title="HR Letters">
+    <AppShell title="HR letters">
       <Tabs defaultValue="issue" className="space-y-4">
         <TabsList>
           <TabsTrigger value="issue">Issue a letter</TabsTrigger>

@@ -14,6 +14,7 @@ import {
   previewLetter,
   updateLetterTemplate,
 } from "@/lib/letters.functions";
+import { toastError } from "@/lib/friendly-error";
 import type { LetterType } from "@/lib/letters";
 
 type LetterRequest = {
@@ -32,8 +33,7 @@ export const issuedLettersQuery = queryOptions({
   queryFn: () => listIssuedLetters(),
 });
 
-const fail = (e: unknown) =>
-  toast.error(e instanceof Error ? e.message : "That did not work.");
+const fail = (e: unknown) => toastError(e, "That did not work.");
 
 /** Opens an issued letter's PDF through a 60-second signed link. */
 export function useOpenLetter() {

@@ -55,7 +55,7 @@ export function TeamsSection({
                         department: e.target.value || null,
                       })
                     }
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    className="h-8 rounded-md border bg-background px-2 text-xs max-md:h-11"
                   >
                     <option value="">Unassigned</option>
                     <option value="Engineering">Engineering</option>
@@ -80,7 +80,7 @@ export function TeamsSection({
                         employeeId: e.target.value || null,
                       })
                     }
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    className="h-8 rounded-md border bg-background px-2 text-xs max-md:h-11"
                   >
                     <option value="">No lead</option>
                     {employees.map((e) => (
@@ -100,6 +100,7 @@ export function TeamsSection({
           value={teamName}
           onChange={(e) => setTeamName(e.target.value)}
           placeholder="New team name"
+          aria-label="New team name"
           className="h-9 w-56"
           maxLength={60}
         />
@@ -107,7 +108,7 @@ export function TeamsSection({
           aria-label="Department for new team"
           value={teamDepartment}
           onChange={(e) => setTeamDepartment(e.target.value)}
-          className="h-9 rounded-md border bg-background px-2 text-xs"
+          className="h-9 rounded-md border bg-background px-2 text-xs max-md:h-11"
         >
           <option value="">Select department (optional)</option>
           <option value="Engineering">Engineering</option>

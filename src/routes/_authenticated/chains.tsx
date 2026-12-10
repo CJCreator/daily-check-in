@@ -4,7 +4,9 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useServerFn } from "@tanstack/react-start";
 
 import {
@@ -34,21 +43,23 @@ import {
   meQuery,
   teamsQuery,
 } from "@/lib/data";
+import { plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export const Route = createFileRoute("/_authenticated/chains")({
   head: () => ({
     meta: [
-      { title: "Approval Chains — CheckInDaily" },
+      { title: "Approval steps — CheckInDaily" },
       {
         name: "description",
         content:
-          "Set who signs off each leave type, per team, and when a stage auto-advances.",
+          "Set who approves each leave type, per team, and when a step moves on by itself.",
       },
-      { property: "og:title", content: "Approval Chains" },
+      { property: "og:title", content: "Approval steps" },
       {
         property: "og:description",
-        content: "Sign-off stages for each leave type and team.",
+        content: "Approval steps for each leave type and team.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -78,6 +89,7 @@ function ChainsPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [chainToRemove, setChainToRemove] = useState<{
     id: string;
+    codeId: string;
     teamId: string | null;
   } | null>(null);
   const isHr = isHrAdmin(me?.roles ?? []);
@@ -104,6 +116,17 @@ function ChainsPage() {
     },
   });
 
+  const { data: removeImpact } = useQuery({
+    queryKey: ["chain-impact", chainToRemove?.codeId, chainToRemove?.teamId],
+    enabled: !!chainToRemove,
+    queryFn: async () => {
+      if (!chainToRemove) return { pendingCount: 0, requests: [] };
+      return previewChainImpactServer({
+        data: { codeId: chainToRemove.codeId, teamId: chainToRemove.teamId },
+      });
+    },
+  });
+
   const save = useMutation({
     mutationFn: async (d: Draft) => {
       await saveApprovalChainServer({
@@ -119,9 +142,9 @@ function ChainsPage() {
       queryClient.invalidateQueries({ queryKey: ["chains"] });
       queryClient.invalidateQueries({ queryKey: ["chain-impact"] });
       setDraft(null);
-      toast.success("Approval route saved");
+      toast.success("Approval steps saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const remove = useMutation({
@@ -132,10 +155,10 @@ function ChainsPage() {
       queryClient.invalidateQueries({ queryKey: ["chains"] });
       queryClient.invalidateQueries({ queryKey: ["chain-impact"] });
       toast.success(
-        "Team route removed — that team falls back to the default.",
+        "Team approval steps removed. That team now follows the default steps.",
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   function openFor(
@@ -169,20 +192,19 @@ function ChainsPage() {
 
   if (me && !isHr) {
     return (
-      <AppShell title="Approval Chains">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can view and change approval routes.
-        </p>
+      <AppShell title="Approval steps">
+        <AccessDenied reason="Only HR admins can view and change approval steps." />
       </AppShell>
     );
   }
 
   return (
-    <AppShell title="Approval Chains">
+    <AppShell title="Approval steps">
       <p className="mb-4 text-sm text-muted-foreground">
-        Each leave type has a default route for everyone, and you can give a
-        team its own route that replaces it. A team lead's approval signs a
-        request off. Stages with nobody available are skipped automatically.
+        Each leave type has default approval steps for everyone, and you can
+        give a team its own steps that replace them. Steps run in order and the
+        last step signs the request off, so it must be a Manager or HR. A step
+        with nobody available is skipped automatically.
       </p>
 
       <div className="space-y-4">
@@ -226,22 +248,26 @@ function ChainsPage() {
                                 {code.label}
                               </span>
                               {unusedTeams.length > 0 && (
-                                <select
-                                  className="ml-auto h-8 rounded-md border bg-background px-2 text-xs"
+                                <Select
                                   value=""
-                                  aria-label={`Add a team-specific approval route for ${code.label}`}
-                                  onChange={(e) =>
-                                    e.target.value &&
-                                    openFor(code.id, e.target.value, null)
+                                  onValueChange={(v) =>
+                                    v && openFor(code.id, v, null)
                                   }
                                 >
-                                  <option value="">Add a team route…</option>
-                                  {unusedTeams.map((t) => (
-                                    <option key={t.id} value={t.id}>
-                                      {t.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                  <SelectTrigger
+                                    className="ml-auto w-auto min-w-44 text-xs"
+                                    aria-label={`Add team-specific approval steps for ${code.label}`}
+                                  >
+                                    <SelectValue placeholder="Add steps for a team…" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {unusedTeams.map((t) => (
+                                      <SelectItem key={t.id} value={t.id}>
+                                        {t.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
                               )}
                             </div>
 
@@ -270,30 +296,31 @@ function ChainsPage() {
                                         </td>
                                         <td className="px-3 py-2">
                                           {stages.length === 0 ? (
-                                            <span className="text-xs text-muted-foreground">
-                                              Default org route active
-                                            </span>
+                                            <StatusChip
+                                              tone="warning"
+                                              label="No approver set"
+                                            />
                                           ) : (
                                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                               {stages.map((s, i) => (
                                                 <span
                                                   key={s.id ?? i}
-                                                  className="rounded border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground"
+                                                  className="rounded border bg-muted/40 px-1.5 py-0.5 text-xs font-medium text-foreground"
                                                 >
                                                   {i + 1}.{" "}
                                                   {ROLE_LABEL[s.approver_role]}
                                                   {s.timeout_days
-                                                    ? ` (${s.timeout_days}d timeout)`
+                                                    ? ` (moves on after ${s.timeout_days} days)`
                                                     : ""}
                                                   {i === stages.length - 1
-                                                    ? " (Final sign-off)"
+                                                    ? " (final sign-off)"
                                                     : ""}
                                                 </span>
                                               ))}
                                             </div>
                                           )}
                                           {!valid.ok && stages.length > 0 && (
-                                            <div className="mt-1 text-[11px] text-destructive-text">
+                                            <div className="mt-1 text-xs text-destructive-text">
                                               {valid.message}
                                             </div>
                                           )}
@@ -310,17 +337,20 @@ function ChainsPage() {
                                               )
                                             }
                                           >
-                                            {chain ? "Edit" : "Set up"}
+                                            {chain
+                                              ? "Edit steps"
+                                              : "Set up steps"}
                                           </Button>
                                           {chain && teamId && (
                                             <Button
                                               variant="ghost"
                                               size="icon"
                                               className="ml-1 size-11 min-h-[44px] min-w-[44px]"
-                                              aria-label="Remove team route"
+                                              aria-label={`Remove approval steps for ${teamName(teamId)}`}
                                               onClick={() =>
                                                 setChainToRemove({
                                                   id: chain.id,
+                                                  codeId: code.id,
                                                   teamId,
                                                 })
                                               }
@@ -351,20 +381,21 @@ function ChainsPage() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              Approval route — {draft ? teamName(draft.teamId) : ""}
+              Approval steps — {draft ? teamName(draft.teamId) : ""}
             </DialogTitle>
             <DialogDescription>
-              Stages run in order. The last stage signs the request off.
+              Steps run in order. The last step signs the request off.
             </DialogDescription>
           </DialogHeader>
           {draft && (
             <div className="space-y-3">
               {impactData && impactData.pendingCount > 0 && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                <div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning-text">
                   <span className="font-semibold">Impact Preview:</span>{" "}
-                  {impactData.pendingCount} pending request(s) are currently
-                  progressing under this route. Reducing stages or changing
-                  approvers will affect these in-flight requests.
+                  {plural(impactData.pendingCount, "pending request")}{" "}
+                  {impactData.pendingCount === 1 ? "is" : "are"} currently
+                  moving through these steps. Removing steps or changing
+                  approvers will affect them.
                 </div>
               )}
               {draft.stages.map((stage, i) => (
@@ -376,25 +407,33 @@ function ChainsPage() {
                     {i + 1}
                   </div>
                   <div className="flex-1 space-y-1">
-                    <Label className="text-xs">Approver</Label>
-                    <select
+                    <Label htmlFor={`step-${i}-approver`} className="text-xs">
+                      Approver
+                    </Label>
+                    <Select
                       value={stage.approver_role}
-                      aria-label={`Stage ${i + 1} approver role`}
-                      onChange={(e) =>
-                        patch(i, { approver_role: e.target.value as Role })
+                      onValueChange={(v) =>
+                        patch(i, { approver_role: v as Role })
                       }
-                      className="h-9 w-full rounded-md border bg-background px-2 text-sm"
                     >
-                      {STAGE_ROLES.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger id={`step-${i}-approver`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STAGE_ROLES.map((r) => (
+                          <SelectItem key={r} value={r}>
+                            {ROLE_LABEL[r]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="w-32 space-y-1">
-                    <Label className="text-xs">Auto after (days)</Label>
+                    <Label htmlFor={`step-${i}-timeout`} className="text-xs">
+                      Move on after (days)
+                    </Label>
                     <Input
+                      id={`step-${i}-timeout`}
                       type="number"
                       min={1}
                       value={stage.timeout_days ?? ""}
@@ -412,11 +451,13 @@ function ChainsPage() {
                     variant="outline"
                     size="icon"
                     className="mb-0.5 size-11 min-h-[44px] min-w-[44px]"
-                    aria-label="Remove stage"
+                    aria-label={`Remove step ${i + 1}`}
                     onClick={() =>
                       setDraft({
                         ...draft,
-                        stages: draft.stages.filter((_, idx) => idx !== i),
+                        stages: draft.stages
+                          .filter((_, idx) => idx !== i)
+                          .map((s, idx) => ({ ...s, stage_order: idx + 1 })),
                       })
                     }
                   >
@@ -441,10 +482,13 @@ function ChainsPage() {
                   })
                 }
               >
-                <Plus className="mr-1.5 size-4" /> Add stage
+                <Plus className="mr-1.5 size-4" /> Add step
               </Button>
               {!check.ok && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
+                <p
+                  className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive-text"
+                  role="alert"
+                >
                   {check.message}
                 </p>
               )}
@@ -455,48 +499,36 @@ function ChainsPage() {
               Cancel
             </Button>
             <Button
+              loading={save.isPending}
               onClick={() => draft && save.mutate(draft)}
               disabled={!check.ok || save.isPending}
             >
-              Save route
+              Save steps
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Remove Team Chain Confirmation Dialog */}
-      <Dialog
+      <ConfirmDialog
         open={!!chainToRemove}
         onOpenChange={(open) => !open && setChainToRemove(null)}
+        title={`Remove approval steps for ${chainToRemove ? teamName(chainToRemove.teamId) : ""}?`}
+        description="This team will follow the default approval steps instead."
+        tone="destructive"
+        confirmLabel="Remove steps"
+        onConfirm={async () => {
+          if (chainToRemove) await remove.mutateAsync(chainToRemove.id);
+        }}
       >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Remove Team Approval Route</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to remove the custom approval route for{" "}
-              {chainToRemove ? teamName(chainToRemove.teamId) : ""}? This team
-              will fall back to the organization default approval route.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setChainToRemove(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (chainToRemove) {
-                  remove.mutate(chainToRemove.id);
-                  setChainToRemove(null);
-                }
-              }}
-              disabled={remove.isPending}
-            >
-              Remove Route
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        {removeImpact && removeImpact.pendingCount > 0 && (
+          <div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning-text">
+            <span className="font-semibold">Impact preview:</span>{" "}
+            {plural(removeImpact.pendingCount, "pending request")}{" "}
+            {removeImpact.pendingCount === 1 ? "is" : "are"} moving through
+            these steps and will switch to the default steps.
+          </div>
+        )}
+      </ConfirmDialog>
     </AppShell>
   );
 }

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { QueryState } from "@/components/QueryState";
@@ -45,6 +46,13 @@ export function AllClaimsPanel() {
 
   return (
     <div className="space-y-4">
+      <p className="text-xs text-muted-foreground">
+        This list is read-only. To approve or reject pending claims, open{" "}
+        <Link to="/approvals" className="underline underline-offset-2">
+          Approvals
+        </Link>
+        .
+      </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
           <Label htmlFor="claims-status">Status</Label>

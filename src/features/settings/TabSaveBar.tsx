@@ -17,9 +17,9 @@ export function TabSaveBar({
 }) {
   return (
     <div className="flex items-center justify-end gap-3 border-t pt-4">
-      {dirty && (
-        <span className="text-xs text-muted-foreground">Unsaved changes</span>
-      )}
+      <span className="text-xs text-muted-foreground" aria-live="polite">
+        {dirty ? "Unsaved changes" : "No changes to save"}
+      </span>
       <Button
         size="sm"
         disabled={pending || !dirty}

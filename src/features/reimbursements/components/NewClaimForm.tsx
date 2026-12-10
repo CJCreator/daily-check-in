@@ -54,7 +54,7 @@ function FieldError({
 }) {
   if (!message) return null;
   return (
-    <p id={id} role="alert" className="text-xs text-destructive">
+    <p id={id} role="alert" className="text-xs text-destructive-text">
       {message}
     </p>
   );

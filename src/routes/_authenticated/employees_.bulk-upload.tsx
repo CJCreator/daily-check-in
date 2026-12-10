@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
@@ -18,6 +19,8 @@ import {
 } from "@/lib/bulk-onboarding.functions";
 import { createTeam as createTeamFn } from "@/lib/employee.functions";
 import { meQuery, teamsQuery } from "@/lib/data";
+import { plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
@@ -79,10 +82,7 @@ function BulkUploadPage() {
       await queryClient.invalidateQueries({ queryKey: ["teams"] });
       toast.success(`Team "${name}" created — re-check the rows`);
     } catch (err) {
-      toast.error(
-        (err as { message?: string } | null)?.message ||
-          "Failed to create team.",
-      );
+      toastError(err, "Could not create the team. Try again.");
     }
   }
 
@@ -97,9 +97,11 @@ function BulkUploadPage() {
   if (!canOnboard) {
     return (
       <AppShell title="Bulk onboarding">
-        <p className="text-sm text-muted-foreground">
-          You don't have access to onboarding.
-        </p>
+        <AccessDenied
+          reason="Your role can't add people to CheckInDaily."
+          homeTo="/employees"
+          homeLabel="Back to People"
+        />
       </AppShell>
     );
   }
@@ -108,12 +110,12 @@ function BulkUploadPage() {
     <AppShell
       wide
       title="Bulk onboarding"
-      actions={<BackLink to="/employees" label="Employees" />}
+      actions={<BackLink to="/employees" label="People" />}
     >
       <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
         Download the template, fill it in, then upload it. Nothing is created
-        until you review the rows and choose to add them — invalid rows can be
-        fixed right here and re-checked.
+        until you review the rows and choose to add them. Rows with problems can
+        be fixed right here and re-checked.
       </p>
 
       <BulkUploadFlow
@@ -150,18 +152,20 @@ function BulkUploadPage() {
       {justAdded.length > 0 && (
         <div className="mt-6 rounded-md border bg-card p-4">
           <h2 className="text-sm font-semibold">
-            {justAdded.length} accounts added
+            {plural(justAdded.length, "account")} added
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            They show as “Pending first login” until they sign in. Send them
-            their set-up email now if you like.
+            An email with a link to set a password was already sent to each
+            person when their account was created. They show as “Pending first
+            login” until they use it. If someone did not get it, you can send
+            the set-up email again.
           </p>
           <Button
             className="mt-3"
             size="sm"
             onClick={() => setNotifyOpen(true)}
           >
-            Send onboarding invitation
+            Send set-up email again
           </Button>
         </div>
       )}

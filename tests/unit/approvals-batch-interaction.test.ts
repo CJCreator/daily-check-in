@@ -180,8 +180,8 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
     );
 
     const html = await renderApprovals();
-    expect(html).toContain("Approve All (2)");
-    expect(html).toContain("Coverage Conflict");
+    expect(html).toContain("Approve all (2)");
+    expect(html).toContain("Coverage conflict");
   });
 
   it("renders reasoned rejection options with preset reasons", async () => {

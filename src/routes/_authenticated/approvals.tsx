@@ -32,7 +32,7 @@ import { holdsAtLeast } from "@/lib/permissions";
 export const Route = createFileRoute("/_authenticated/approvals")({
   head: () => ({
     meta: [
-      { title: "Approvals — Attendance Tracker" },
+      { title: "Approvals — CheckInDaily" },
       {
         name: "description",
         content: "Review and sign off leave requests waiting at your stage.",
@@ -202,12 +202,12 @@ function ApprovalsPage() {
     <AppShell title="Approvals">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <p>
-          Leave requests follow the configured chain for the employee's team. If
-          an approver has left, the request moves on to the next approver. A
-          request stuck on its final step goes to HR, and is never approved
-          automatically.
+          Leave requests go to the approvers set for the employee's team, one
+          step at a time. If an approver has left, the request moves to the next
+          approver. A request stuck on its last step goes to HR and is never
+          approved automatically.
         </p>
-        <div className="flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-[11px] font-mono">
+        <div className="flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-xs font-mono">
           <kbd className="font-semibold text-foreground">J</kbd>/
           <kbd className="font-semibold text-foreground">K</kbd> navigate •{" "}
           <kbd className="font-semibold text-foreground">A</kbd> approve •{" "}

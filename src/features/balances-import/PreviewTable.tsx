@@ -1,6 +1,5 @@
 import { StatusChip } from "@/components/StatusChip";
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -17,20 +16,29 @@ const STATUS = {
 
 const days = (n: number | undefined) => (n === undefined ? "" : String(n));
 
+// Sticky header cells. The shared Table wraps itself in its own scroller,
+// which would stop the header sticking, so this uses a plain <table> inside
+// the single scrolling box below.
+const HEAD = "sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--border)]";
+
 export function PreviewTable({ rows }: { rows: ValidatedRow[] }) {
   return (
     <div className="max-h-[28rem] overflow-auto rounded-md border">
-      <Table>
+      <table className="w-full caption-bottom text-sm">
         <TableHeader>
           <TableRow>
-            <TableHead>Line</TableHead>
-            <TableHead>Employee</TableHead>
-            <TableHead>Leave</TableHead>
-            <TableHead>Year</TableHead>
-            <TableHead className="text-right">Current balance</TableHead>
-            <TableHead className="text-right">Resulting balance</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Note</TableHead>
+            <TableHead className={HEAD}>Line</TableHead>
+            <TableHead className={HEAD}>Employee</TableHead>
+            <TableHead className={HEAD}>Leave</TableHead>
+            <TableHead className={HEAD}>Year</TableHead>
+            <TableHead className={`${HEAD} text-right`}>
+              Current balance
+            </TableHead>
+            <TableHead className={`${HEAD} text-right`}>
+              Resulting balance
+            </TableHead>
+            <TableHead className={HEAD}>Status</TableHead>
+            <TableHead className={HEAD}>Note</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -69,7 +77,7 @@ export function PreviewTable({ rows }: { rows: ValidatedRow[] }) {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </table>
     </div>
   );
 }

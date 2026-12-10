@@ -477,11 +477,13 @@ describe("Regression Tests: React Hook Rules & Error Boundary", () => {
       // 3. Renders user-friendly alert with Retry / Reload / Home actions
       const html = renderToString(boundary.render() as React.ReactElement);
       expect(html).toContain("Something went wrong");
-      expect(html).toContain("An unexpected application error occurred");
-      expect(html).toContain("Try Again");
-      expect(html).toContain("Reload Page");
-      expect(html).toContain("Go to Dashboard");
-      expect(html).toContain("Technical Diagnostic Details");
+      expect(html).toContain(
+        "An unexpected error stopped this page from showing",
+      );
+      expect(html).toContain("Try again");
+      expect(html).toContain("Reload page");
+      expect(html).toContain("Go to Home");
+      expect(html).toContain("Technical details");
 
       console.error = originalConsoleError;
     });

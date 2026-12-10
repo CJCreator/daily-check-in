@@ -1,10 +1,12 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
+import type { ReactNode } from "react";
 
 import {
   DEPARTMENT_METADATA,
   type DepartmentRollup,
   type EmployeeDayRecord,
 } from "@/lib/departments";
+import { plural } from "@/lib/format";
 import { formatMinutes } from "@/lib/worktime";
 
 import { EmployeeTable } from "./EmployeeTable";
@@ -18,6 +20,34 @@ interface DashboardGroupsProps {
   isHr: boolean;
   setSelectedTimelineEmp: (emp: EmployeeDayRecord | null) => void;
   saveShift: (input: { id: string; start: string; end: string }) => void;
+}
+
+/**
+ * Real button for a collapsible group header. The ::after layer stretches the
+ * click area over the whole header row (the row must be `relative`).
+ */
+function GroupToggle({
+  collapsed,
+  label,
+  onToggle,
+  children,
+}: {
+  collapsed: boolean;
+  label: string;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      aria-label={label}
+      onClick={onToggle}
+      className="flex min-h-11 items-center gap-2.5 text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:min-h-0"
+    >
+      {children}
+    </button>
+  );
 }
 
 /** Main Grouped Content Area: hierarchy, team-only and flat list views. */
@@ -51,11 +81,12 @@ export function DashboardGroups({
                 className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
               >
                 {/* Department Header */}
-                <div
-                  onClick={() => toggleCollapse(`dept-${dept.department}`)}
-                  className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 cursor-pointer select-none hover:bg-muted/60 transition-colors"
-                >
-                  <div className="flex items-center gap-2.5">
+                <div className="relative flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 transition-colors hover:bg-muted/60">
+                  <GroupToggle
+                    collapsed={isDeptCollapsed}
+                    label={`${dept.department} department`}
+                    onToggle={() => toggleCollapse(`dept-${dept.department}`)}
+                  >
                     {isDeptCollapsed ? (
                       <ChevronRight className="size-4 text-muted-foreground" />
                     ) : (
@@ -66,25 +97,23 @@ export function DashboardGroups({
                         <span className="text-sm font-bold text-foreground">
                           {dept.department}
                         </span>
-                        <span
-                          className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${meta.badgeColor}`}
-                        >
-                          {dept.totalEmployees} Members
+                        <span className="rounded border border-border bg-background px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                          {plural(dept.totalEmployees, "member")}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {meta.description}
                       </p>
                     </div>
-                  </div>
+                  </GroupToggle>
 
                   {/* Department Level Rollup Metrics */}
                   <div className="flex flex-wrap items-center gap-4 text-xs">
                     <div className="text-right">
                       <div className="font-semibold text-foreground">
-                        {dept.checkedInCount} / {dept.totalEmployees} Logged in
+                        {dept.checkedInCount} / {dept.totalEmployees} checked in
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {dept.workingCount} active now
                       </div>
                     </div>
@@ -93,27 +122,25 @@ export function DashboardGroups({
                       <div className="font-semibold text-foreground">
                         {formatMinutes(dept.totalWorkedMinutes)}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        Daily hours worked
+                      <div className="text-xs text-muted-foreground">
+                        Hours worked
                       </div>
                     </div>
                     <div className="h-6 w-px bg-border hidden sm:block" />
                     <div className="text-right">
-                      <div className="font-semibold text-amber-800 dark:text-amber-400">
+                      <div className="font-semibold text-warning-text">
                         {formatMinutes(dept.totalBreakMinutes)}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         Breaks
                       </div>
                     </div>
                     <div className="h-6 w-px bg-border hidden sm:block" />
                     <div className="text-right">
-                      <div className="font-semibold text-purple-700 dark:text-purple-400">
+                      <div className="font-semibold text-info-text">
                         {formatMinutes(dept.totalLunchMinutes)}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        Lunch
-                      </div>
+                      <div className="text-xs text-muted-foreground">Lunch</div>
                     </div>
                   </div>
                 </div>
@@ -131,11 +158,12 @@ export function DashboardGroups({
                           className="rounded-md border border-border/80 bg-background/50 overflow-hidden"
                         >
                           {/* Team Subheader */}
-                          <div
-                            onClick={() => toggleCollapse(teamKey)}
-                            className="flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-3 py-2 cursor-pointer select-none hover:bg-muted/40 transition-colors"
-                          >
-                            <div className="flex items-center gap-2">
+                          <div className="relative flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-3 py-2 transition-colors hover:bg-muted/40">
+                            <GroupToggle
+                              collapsed={isTeamCollapsed}
+                              label={`${team.teamName} team`}
+                              onToggle={() => toggleCollapse(teamKey)}
+                            >
                               {isTeamCollapsed ? (
                                 <ChevronRight className="size-3.5 text-muted-foreground" />
                               ) : (
@@ -145,26 +173,26 @@ export function DashboardGroups({
                                 {team.teamName}
                               </span>
                               {team.leadEmployee && (
-                                <span className="text-[11px] text-muted-foreground">
+                                <span className="text-xs text-muted-foreground">
                                   (Lead: {team.leadEmployee.name})
                                 </span>
                               )}
-                              <span className="rounded-sm bg-muted px-1.5 py-0.2 text-[11px] text-muted-foreground">
+                              <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                                 {team.employees.length}
                               </span>
-                            </div>
+                            </GroupToggle>
 
-                            <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                            <div className="flex items-center gap-3 text-xs text-muted-foreground">
                               <span>
                                 {team.checkedInCount} in ·{" "}
                                 {formatMinutes(team.totalWorkedMinutes)} worked
                               </span>
                               <span>·</span>
-                              <span className="text-amber-800 dark:text-amber-400">
+                              <span className="text-warning-text">
                                 {formatMinutes(team.totalBreakMinutes)} break
                               </span>
                               <span>·</span>
-                              <span className="text-purple-700 dark:text-purple-400">
+                              <span className="text-info-text">
                                 {formatMinutes(team.totalLunchMinutes)} lunch
                               </span>
                             </div>
@@ -212,11 +240,12 @@ export function DashboardGroups({
                   key={team.teamId ?? "unassigned"}
                   className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
                 >
-                  <div
-                    onClick={() => toggleCollapse(teamKey)}
-                    className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3 cursor-pointer select-none hover:bg-muted/50 transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
+                  <div className="relative flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3 transition-colors hover:bg-muted/50">
+                    <GroupToggle
+                      collapsed={isTeamCollapsed}
+                      label={`${team.teamName} team`}
+                      onToggle={() => toggleCollapse(teamKey)}
+                    >
                       {isTeamCollapsed ? (
                         <ChevronRight className="size-4 text-muted-foreground" />
                       ) : (
@@ -227,17 +256,17 @@ export function DashboardGroups({
                           <span className="text-sm font-semibold text-foreground">
                             {team.teamName}
                           </span>
-                          <span className="rounded border border-border/80 px-1.5 py-0.2 text-[11px] text-muted-foreground">
+                          <span className="rounded border border-border/80 px-1.5 py-0.5 text-xs text-muted-foreground">
                             {team.department}
                           </span>
                         </div>
                         {team.leadEmployee && (
-                          <p className="text-[11px] text-muted-foreground">
-                            Team Lead: {team.leadEmployee.name}
+                          <p className="text-xs text-muted-foreground">
+                            Team lead: {team.leadEmployee.name}
                           </p>
                         )}
                       </div>
-                    </div>
+                    </GroupToggle>
 
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                       <span className="font-semibold text-foreground">
@@ -248,11 +277,11 @@ export function DashboardGroups({
                         {formatMinutes(team.totalWorkedMinutes)} worked
                       </span>
                       <span>·</span>
-                      <span className="text-amber-800 dark:text-amber-400">
+                      <span className="text-warning-text">
                         {formatMinutes(team.totalBreakMinutes)} break
                       </span>
                       <span>·</span>
-                      <span className="text-purple-700 dark:text-purple-400">
+                      <span className="text-info-text">
                         {formatMinutes(team.totalLunchMinutes)} lunch
                       </span>
                     </div>

@@ -9,7 +9,7 @@ export function RecalcBanner({ needsRecalc, status }: Props) {
   return (
     <div
       role="alert"
-      className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+      className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
     >
       <p className="font-semibold">
         Attendance changed after this run was calculated

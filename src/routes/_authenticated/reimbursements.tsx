@@ -59,7 +59,9 @@ function MyClaims() {
             <ClaimsTable
               claims={claims}
               onOpenReceipt={(id) => void openReceipt(id)}
-              onWithdraw={(id) => withdraw.mutate({ data: { claimId: id } })}
+              onWithdraw={async (id) => {
+                await withdraw.mutateAsync({ data: { claimId: id } });
+              }}
               withdrawing={withdraw.isPending}
             />
           )}

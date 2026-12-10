@@ -51,9 +51,10 @@ export function PurgeDialog({
             Confirm retention purge
           </DialogTitle>
           <DialogDescription>
-            This removes the records below from live tables. Types set to
-            archive are copied to cold storage first; types set to purge are
-            deleted for good. Each run is written to the audit log.
+            This removes the records below from everyday use. Types set to
+            archive are copied to a separate archive first; types set to purge
+            are deleted for good and can't be recovered. Each run is written to
+            the audit log.
           </DialogDescription>
         </DialogHeader>
         <ul className="space-y-1 rounded border bg-muted/40 p-3 text-xs">
@@ -81,7 +82,7 @@ export function PurgeDialog({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={PURGE_CONFIRMATION_WORD}
-            className="h-8 font-mono text-xs"
+            className="font-mono text-xs"
           />
         </div>
         <DialogFooter>

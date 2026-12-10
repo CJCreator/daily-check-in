@@ -4,9 +4,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QueryState } from "@/components/QueryState";
 import { RuleFields } from "@/features/salary-rules/RuleFields";
+import {
+  statutoryChanges,
+  type StatutoryChange,
+} from "@/features/salary-rules/statutory-changes";
+import { toastError } from "@/lib/friendly-error";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -31,16 +38,16 @@ import {
 export const Route = createFileRoute("/_authenticated/salary-rules")({
   head: () => ({
     meta: [
-      { title: "Salary Rules — CheckInDaily" },
+      { title: "Salary rules — CheckInDaily" },
       {
         name: "description",
         content:
-          "Set the org-wide pay rule, statutory rates, week-off schedules, and per-team overrides.",
+          "Set the company pay rule, PF and ESI rates, week-off schedules, and per-team overrides.",
       },
-      { property: "og:title", content: "Salary Rules" },
+      { property: "og:title", content: "Salary rules" },
       {
         property: "og:description",
-        content: "Org-wide pay rule and per-team overrides.",
+        content: "Company pay rule and per-team overrides.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -58,6 +65,12 @@ function SalaryRulesPage() {
   const teams = teamsQueryResult.data ?? [];
   const [drafts, setDrafts] = useState<Record<string, RuleParams>>({});
   const [newTeamId, setNewTeamId] = useState("");
+  const [pendingSave, setPendingSave] = useState<{
+    rule: SalaryRule;
+    value: RuleParams;
+    changes: StatutoryChange[];
+  } | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<SalaryRule | null>(null);
 
   // F41: every write now goes through HR-checked, range-validated server
   // functions (src/lib/salary-rules.functions.ts) instead of the browser
@@ -123,7 +136,7 @@ function SalaryRulesPage() {
         "Salary rule saved. It applies to payroll runs created from now on.",
       );
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const addOverride = useMutation({
@@ -137,9 +150,9 @@ function SalaryRulesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
       setNewTeamId("");
-      toast.success("Team override added");
+      toast.success("Team override added.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const removeOverride = useMutation({
@@ -148,17 +161,24 @@ function SalaryRulesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["salary-rules"] });
-      toast.success("Override removed");
+      toast.success("Team override removed.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
+
+  const requestSave = (rule: SalaryRule) => {
+    const value = valueOf(rule);
+    // PF and ESI values are company-wide, so changing them gets a before/after check.
+    const changes =
+      rule.team_id === null ? statutoryChanges(resolvedOrgRule, value) : [];
+    if (changes.length > 0) setPendingSave({ rule, value, changes });
+    else save.mutate({ rule, value });
+  };
 
   if (!isHr) {
     return (
-      <AppShell title="Salary Rules">
-        <p className="text-sm text-muted-foreground">
-          Only HR / Admin can configure salary rules.
-        </p>
+      <AppShell title="Salary rules">
+        <AccessDenied reason="Only HR admins can change salary rules." />
       </AppShell>
     );
   }
@@ -168,7 +188,7 @@ function SalaryRulesPage() {
   );
 
   return (
-    <AppShell title="Salary Rules">
+    <AppShell title="Salary rules">
       <QueryState query={rulesQuery}>
         {() => (
           <div className="max-w-4xl space-y-6">
@@ -176,22 +196,21 @@ function SalaryRulesPage() {
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="font-semibold text-foreground">
-                    Organisation Default Rule
+                    Company default rule
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    Baseline pay parameters and statutory rates applied to all
-                    teams lacking an override.
+                    Pay settings and PF and ESI rates for every team that has no
+                    override.
                   </p>
                 </div>
                 {orgRule && (
                   <Button
                     size="sm"
                     disabled={save.isPending}
-                    onClick={() =>
-                      save.mutate({ rule: orgRule, value: valueOf(orgRule) })
-                    }
+                    loading={save.isPending}
+                    onClick={() => requestSave(orgRule)}
                   >
-                    Save Org Default
+                    Save company default
                   </Button>
                 )}
               </div>
@@ -206,7 +225,7 @@ function SalaryRulesPage() {
                 />
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  No organisation default rule found.
+                  No company default rule found.
                 </p>
               )}
             </div>
@@ -217,11 +236,11 @@ function SalaryRulesPage() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="font-semibold text-foreground">
-                        Team Overrides
+                        Team overrides
                       </h2>
                       <p className="text-xs text-muted-foreground">
-                        Custom parameters for specific teams. Statutory PF and
-                        ESI rates remain locked to the organisation standard.
+                        Different pay settings for specific teams. PF and ESI
+                        rates always follow the company default.
                       </p>
                     </div>
                     {teamsWithoutOverride.length > 0 && (
@@ -235,7 +254,7 @@ function SalaryRulesPage() {
                             className="w-[180px] h-8 text-xs"
                             aria-label="Select team to add salary rule override"
                           >
-                            <SelectValue placeholder="Add team override..." />
+                            <SelectValue placeholder="Add team override…" />
                           </SelectTrigger>
                           <SelectContent>
                             {teamsWithoutOverride.map((t) => (
@@ -255,7 +274,7 @@ function SalaryRulesPage() {
                           disabled={!newTeamId || addOverride.isPending}
                           onClick={() => addOverride.mutate(newTeamId)}
                         >
-                          Add Override
+                          Add override
                         </Button>
                       </div>
                     )}
@@ -264,7 +283,7 @@ function SalaryRulesPage() {
                   {teamRules.length === 0 ? (
                     <div className="rounded-md border border-dashed p-6 text-center text-xs text-muted-foreground">
                       No team overrides configured. All teams currently inherit
-                      the organisation default rule.
+                      the company default rule.
                     </div>
                   ) : (
                     <div className="space-y-4">
@@ -278,9 +297,9 @@ function SalaryRulesPage() {
                               <h3 className="font-semibold text-foreground">
                                 {teamName(rule.team_id)}
                               </h3>
-                              <p className="text-[11px] text-muted-foreground">
-                                Overrides the organisation default for members
-                                of this team.
+                              <p className="text-xs text-muted-foreground">
+                                Overrides the company default for members of
+                                this team.
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
@@ -289,7 +308,7 @@ function SalaryRulesPage() {
                                 size="sm"
                                 aria-label={`Remove override for ${teamName(rule.team_id)}`}
                                 disabled={removeOverride.isPending}
-                                onClick={() => removeOverride.mutate(rule.id)}
+                                onClick={() => setRemoveTarget(rule)}
                               >
                                 Remove
                               </Button>
@@ -297,11 +316,10 @@ function SalaryRulesPage() {
                                 size="sm"
                                 aria-label={`Save salary rule for ${teamName(rule.team_id)}`}
                                 disabled={save.isPending}
-                                onClick={() =>
-                                  save.mutate({ rule, value: valueOf(rule) })
-                                }
+                                loading={save.isPending}
+                                onClick={() => requestSave(rule)}
                               >
-                                Save Team Rule
+                                Save team rule
                               </Button>
                             </div>
                           </div>
@@ -323,6 +341,46 @@ function SalaryRulesPage() {
           </div>
         )}
       </QueryState>
+
+      <ConfirmDialog
+        open={pendingSave !== null}
+        onOpenChange={(o) => {
+          if (!o) setPendingSave(null);
+        }}
+        title="Change PF and ESI values?"
+        description="These apply to payroll runs created from now on. Runs already created keep their old values."
+        confirmLabel="Save changes"
+        onConfirm={async () => {
+          if (pendingSave)
+            await save.mutateAsync({
+              rule: pendingSave.rule,
+              value: pendingSave.value,
+            });
+        }}
+      >
+        <ul className="space-y-1 text-sm">
+          {pendingSave?.changes.map((c) => (
+            <li key={c.label}>
+              <span className="font-medium">{c.label}:</span> {c.from} to {c.to}
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={removeTarget !== null}
+        onOpenChange={(o) => {
+          if (!o) setRemoveTarget(null);
+        }}
+        title={`Remove the override for ${removeTarget ? teamName(removeTarget.team_id) : "this team"}?`}
+        description="This team will use the company default rule from now on."
+        tone="destructive"
+        irreversible
+        confirmLabel="Remove override"
+        onConfirm={async () => {
+          if (removeTarget) await removeOverride.mutateAsync(removeTarget.id);
+        }}
+      />
     </AppShell>
   );
 }

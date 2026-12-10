@@ -1,114 +1,60 @@
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 
-import { formatMoney, type PayrollRun, type Payslip } from "@/lib/payroll";
-import type { PayslipTotals } from "../helpers";
+import { formatMoney } from "@/lib/payroll";
+import { formatPeriodRange } from "../helpers";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  selected: PayrollRun | null;
-  payslips: Payslip[];
-  totals: PayslipTotals;
-  confirmText: string;
-  setConfirmText: (v: string) => void;
-  actionPending: boolean;
-  onConfirm: () => void;
+  /** Pay period, as plain YYYY-MM-DD dates. */
+  periodStart: string | null | undefined;
+  periodEnd: string | null | undefined;
+  employeeCount: number;
+  netTotal: number;
+  /** Use a mutateAsync call so a failure stays visible inside the dialog. */
+  onConfirm: () => Promise<unknown>;
 }
 
+/** The one publish confirmation, used by the HR screen and the confirm-only screen. */
 export function PublishDialog({
   open,
   onOpenChange,
-  selected,
-  payslips,
-  totals,
-  confirmText: publishConfirmText,
-  setConfirmText: setPublishConfirmText,
-  actionPending,
+  periodStart,
+  periodEnd,
+  employeeCount,
+  netTotal,
   onConfirm,
 }: Props) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-destructive-text">
-            Confirm Payroll Publication
-          </DialogTitle>
-          <DialogDescription>
-            Publishing this run permanently locks it into PostgreSQL as
-            immutable financial history.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-3 py-2 text-xs">
-          <div className="rounded border bg-muted/40 p-3 space-y-1">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Period:</span>
-              <span className="font-semibold">
-                {selected?.period_start} – {selected?.period_end}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Employees Included:</span>
-              <span className="font-semibold">{payslips.length}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">
-                Total Net Disbursement:
-              </span>
-              <span className="font-semibold">{formatMoney(totals.net)}</span>
-            </div>
-          </div>
-
-          <div className="rounded border border-destructive/30 bg-destructive/10 p-2.5 text-destructive-text">
-            <strong>Irrevocable Legal Lock:</strong> Once published, payslips
-            become visible to employees and database triggers permanently abort
-            any update or deletion. Future corrections must be processed as
-            adjustments in subsequent months.
-          </div>
-
-          <div className="space-y-1">
-            <Label htmlFor="confirm-publish" className="text-xs">
-              Type <strong className="text-foreground">PUBLISH</strong> to
-              confirm:
-            </Label>
-            <Input
-              id="confirm-publish"
-              value={publishConfirmText}
-              onChange={(e) => setPublishConfirmText(e.target.value)}
-              placeholder="PUBLISH"
-              className="h-8 text-xs font-mono"
-            />
-          </div>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Publish payslips?"
+      description="Publishing shows every payslip to its employee and locks the run for good. Changes after this have to go in as adjustments in a later month."
+      tone="destructive"
+      irreversible
+      typedWord="PUBLISH"
+      confirmLabel="Publish payslips"
+      onConfirm={async () => {
+        await onConfirm();
+      }}
+    >
+      <div className="space-y-1 rounded border bg-muted/40 p-3 text-xs">
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Period</span>
+          <span className="font-semibold">
+            {formatPeriodRange(periodStart, periodEnd)}
+          </span>
         </div>
-
-        <DialogFooter>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={actionPending || publishConfirmText !== "PUBLISH"}
-            onClick={() => onConfirm()}
-          >
-            Confirm &amp; Publish Run
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Employees included</span>
+          <span className="font-semibold">{employeeCount}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Net pay</span>
+          <span className="font-semibold">{formatMoney(netTotal)}</span>
+        </div>
+      </div>
+    </ConfirmDialog>
   );
 }

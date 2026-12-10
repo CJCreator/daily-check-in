@@ -12,40 +12,40 @@ import {
 import { type VisibleStatus } from "@/lib/approval";
 import { cn } from "@/lib/utils";
 
-export type StatusIntent =
-  "neutral" | "warning" | "info" | "success" | "danger";
+/**
+ * Tones: neutral, success, warning, info, destructive. "danger" is the legacy
+ * name for "destructive" and is kept so existing callers keep working.
+ */
+export type StatusTone =
+  "neutral" | "success" | "warning" | "info" | "destructive";
+export type StatusIntent = StatusTone | "danger";
 
 /**
- * All color values reference CSS custom properties from styles.css rather than
- * hardcoded Tailwind palette names, so they respect both light and dark themes
- * without manual dark: overrides where possible.
- *
- * The `danger` intent maps to the design system's `--color-destructive` token.
- * The `neutral` intent maps to `--color-muted` / `--color-muted-foreground`.
- * Warning/info/success remain amber/sky/emerald but with improved dark-mode text
- * contrast (dark:text-*-200 instead of dark:text-*-300) for WCAG AA compliance.
+ * Every tone uses the v2 semantic tokens from styles.css (tint /10, border /30,
+ * text via the *-text token), so light and dark themes need no dark: overrides.
  */
-export const INTENT_STYLES: Record<StatusIntent, string> = {
+export const INTENT_STYLES: Record<StatusTone, string> = {
   neutral: "bg-muted border-border text-muted-foreground",
-  warning:
-    "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200 dark:border-amber-500/40",
-  info: "bg-sky-500/10 border-sky-500/30 text-sky-800 dark:text-sky-200 dark:border-sky-500/40",
-  success:
-    "bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200 dark:border-emerald-500/40",
-  danger:
-    "bg-destructive/10 border-destructive/30 text-destructive-text dark:border-destructive/40",
+  success: "bg-success/10 border-success/30 text-success-text",
+  warning: "bg-warning/10 border-warning/30 text-warning-text",
+  info: "bg-info/10 border-info/30 text-info-text",
+  destructive: "bg-destructive/10 border-destructive/30 text-destructive-text",
 };
+
+function normalizeTone(intent: StatusIntent): StatusTone {
+  return intent === "danger" ? "destructive" : intent;
+}
 
 /**
  * Default leading icon per intent — satisfies CONTEXT.md:276 dual-channel requirement.
  * Terminal-status icons (approved ✓, rejected ✗, etc.) from getTerminalIcon take precedence.
  */
-export const INTENT_ICONS: Record<StatusIntent, React.ReactNode> = {
-  neutral: <Clock className="size-2.5 shrink-0" aria-hidden="true" />,
-  warning: <AlertTriangle className="size-2.5 shrink-0" aria-hidden="true" />,
-  info: <Info className="size-2.5 shrink-0" aria-hidden="true" />,
-  success: <CheckCircle2 className="size-2.5 shrink-0" aria-hidden="true" />,
-  danger: <XCircle className="size-2.5 shrink-0" aria-hidden="true" />,
+export const INTENT_ICONS: Record<StatusTone, React.ReactNode> = {
+  neutral: <Clock className="size-3 shrink-0" aria-hidden="true" />,
+  warning: <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />,
+  info: <Info className="size-3 shrink-0" aria-hidden="true" />,
+  success: <CheckCircle2 className="size-3 shrink-0" aria-hidden="true" />,
+  destructive: <XCircle className="size-3 shrink-0" aria-hidden="true" />,
 };
 
 export const CANONICAL_STATUS_MAP: Record<
@@ -55,14 +55,14 @@ export const CANONICAL_STATUS_MAP: Record<
   // Leave request workflow statuses
   applied: { intent: "warning", label: "Applied" },
   approved: { intent: "success", label: "Approved" },
-  rejected: { intent: "danger", label: "Rejected" },
+  rejected: { intent: "destructive", label: "Rejected" },
   withdrawn: { intent: "neutral", label: "Withdrawn" },
 
   // Stage & escalation milestones
   escalated_to_admin: { intent: "warning", label: "Escalated to HR / Admin" },
   skipped: { intent: "neutral", label: "Skipped" },
   auto_approved: { intent: "success", label: "Auto-approved" },
-  overdue: { intent: "danger", label: "Overdue" },
+  overdue: { intent: "destructive", label: "Overdue" },
   in_review: { intent: "info", label: "In review" },
 
   // Payroll run lifecycle & prerequisites
@@ -75,7 +75,7 @@ export const CANONICAL_STATUS_MAP: Record<
   // Account / Employee lifecycle
   active: { intent: "neutral", label: "Active" },
   pending_first_login: { intent: "warning", label: "Pending first login" },
-  offboarded: { intent: "danger", label: "Offboarded" },
+  offboarded: { intent: "destructive", label: "Former employee" },
 
   // Holiday designations
   mandatory: { intent: "success", label: "Company holiday" },
@@ -84,9 +84,9 @@ export const CANONICAL_STATUS_MAP: Record<
 
   // Override markers
   skip_level_override: { intent: "info", label: "Skip-level override" },
-  skip_level_rejected: { intent: "danger", label: "Skip-level rejected" },
+  skip_level_rejected: { intent: "destructive", label: "Skip-level rejected" },
   skip_level_override_rejected: {
-    intent: "danger",
+    intent: "destructive",
     label: "Skip-level rejected",
   },
 
@@ -100,7 +100,7 @@ export const CANONICAL_STATUS_MAP: Record<
   CL: { intent: "warning", label: "Casual leave" },
   WO: { intent: "neutral", label: "Week off" },
   HD: { intent: "warning", label: "Half day" },
-  LOP: { intent: "danger", label: "Loss of pay" },
+  LOP: { intent: "destructive", label: "Loss of pay" },
   OD: { intent: "info", label: "On duty" },
   CO: { intent: "info", label: "Comp off" },
   unmarked: { intent: "neutral", label: "Unmarked" },
@@ -110,15 +110,15 @@ function getTerminalIcon(status?: string | null): React.ReactNode | null {
   if (!status) return null;
   switch (status) {
     case "approved":
-      return <Check className="size-2.5 shrink-0" aria-hidden="true" />;
+      return <Check className="size-3 shrink-0" aria-hidden="true" />;
     case "rejected":
     case "skip_level_rejected":
     case "skip_level_override_rejected":
-      return <X className="size-2.5 shrink-0" aria-hidden="true" />;
+      return <X className="size-3 shrink-0" aria-hidden="true" />;
     case "overdue":
-      return <AlertTriangle className="size-2.5 shrink-0" aria-hidden="true" />;
+      return <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />;
     case "offboarded":
-      return <UserX className="size-2.5 shrink-0" aria-hidden="true" />;
+      return <UserX className="size-3 shrink-0" aria-hidden="true" />;
     default:
       return null;
   }
@@ -126,6 +126,9 @@ function getTerminalIcon(status?: string | null): React.ReactNode | null {
 
 interface StatusChipProps {
   status?: VisibleStatus | string | null | undefined;
+  /** Preferred name for the colour tone. */
+  tone?: StatusIntent | undefined;
+  /** @deprecated alias of `tone`, kept for existing callers. */
   variant?: StatusIntent | undefined;
   label?: string | null | undefined;
   code?: string | null | undefined;
@@ -141,6 +144,7 @@ interface StatusChipProps {
 
 export function StatusChip({
   status,
+  tone,
   variant,
   label,
   code,
@@ -150,7 +154,9 @@ export function StatusChip({
   className,
 }: StatusChipProps) {
   const mapped = status ? CANONICAL_STATUS_MAP[status] : undefined;
-  const resolvedIntent: StatusIntent = variant ?? mapped?.intent ?? "neutral";
+  const resolvedIntent: StatusTone = normalizeTone(
+    tone ?? variant ?? mapped?.intent ?? "neutral",
+  );
   const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
   // Priority: explicit icon prop > terminal status icon > intent default icon
   const terminalIcon = getTerminalIcon(status);
@@ -164,7 +170,7 @@ export function StatusChip({
         title ?? (typeof displayLabel === "string" ? displayLabel : undefined)
       }
       className={cn(
-        "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums select-none",
+        "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-xs font-medium leading-none tabular-nums select-none",
         INTENT_STYLES[resolvedIntent],
         className,
       )}

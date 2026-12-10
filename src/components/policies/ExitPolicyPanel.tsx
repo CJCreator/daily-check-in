@@ -5,6 +5,8 @@ import { Plus, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useDraftChanged, useReportDirty } from "@/components/policies/dirty";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
 import {
@@ -24,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toastError } from "@/lib/friendly-error";
 import {
   getFnfSettings,
   saveFnfSettings,
@@ -34,7 +37,11 @@ import {
 import type { FnfSettings } from "@/lib/fnf";
 
 /** Exit and settlement policy (moved from Organization Settings, behavior unchanged). */
-export function ExitPolicyPanel() {
+export function ExitPolicyPanel({
+  onDirtyChange,
+}: {
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const fetchFnf = useServerFn(getFnfSettings);
   const mutateFnf = useServerFn(saveFnfSettings);
@@ -68,15 +75,22 @@ export function ExitPolicyPanel() {
     sort_order: number;
   } | null>(null);
 
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const checkpointChanged = useDraftChanged(checkpointDraft);
+  useReportDirty(fnfDirty || checkpointChanged, onDirtyChange);
+
   const saveFnfMutation = useMutation({
     mutationFn: async (d: FnfSettings) => {
       await mutateFnf({ data: d });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["fnf-settings"] });
-      toast.success("Separation & F&F policies saved.");
+      toast.success("Exit policy saved.");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e) => toastError(e, "Could not save the exit policy."),
   });
 
   const saveCheckpointMutation = useMutation({
@@ -90,7 +104,7 @@ export function ExitPolicyPanel() {
       setCheckpointDraft(null);
       toast.success("Clearance checkpoint saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e) => toastError(e, "Could not save the checkpoint."),
   });
 
   const deleteCheckpointMutation = useMutation({
@@ -103,7 +117,6 @@ export function ExitPolicyPanel() {
       });
       toast.success("Clearance checkpoint removed");
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   return (
@@ -112,21 +125,21 @@ export function ExitPolicyPanel() {
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
-              Leave Encashment Policy
+              Leave encashment
             </h2>
             <p className="text-xs text-muted-foreground">
-              Determines how accrued, unavailed leaves are valued at employee
-              separation.
+              How unused leave is paid out when someone leaves.
             </p>
           </div>
           {fnfDraft && (
             <Button
               size="sm"
+              loading={saveFnfMutation.isPending}
               disabled={saveFnfMutation.isPending || !fnfDirty}
               onClick={() => saveFnfMutation.mutate(fnfDraft)}
               className="gap-1.5"
             >
-              <Save className="size-3.5" /> Save Policies
+              <Save className="size-3.5" /> Save exit policy
             </Button>
           )}
         </div>
@@ -134,7 +147,7 @@ export function ExitPolicyPanel() {
         {fnfDraft && (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="encash-basis">Encashment Wage Basis</Label>
+              <Label htmlFor="encash-basis">Pay used for encashment</Label>
               <Select
                 value={fnfDraft.encashment_wage_basis}
                 onValueChange={(val: "basic_only" | "gross_salary") =>
@@ -145,22 +158,19 @@ export function ExitPolicyPanel() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="basic_only">
-                    Basic Wage Only (Standard Corporate)
-                  </SelectItem>
-                  <SelectItem value="gross_salary">
-                    Gross Salary (Factories / Industrial Standard)
-                  </SelectItem>
+                  <SelectItem value="basic_only">Basic pay only</SelectItem>
+                  <SelectItem value="gross_salary">Gross salary</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Base salary component applied to calculate the daily leave
-                encashment rate.
+              <p className="text-xs text-muted-foreground">
+                Which part of salary is used to work out one day of leave pay.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="encash-divisor">Day Divisor Formula</Label>
+              <Label htmlFor="encash-divisor">
+                Days in a month for encashment
+              </Label>
               <Select
                 value={fnfDraft.encashment_divisor}
                 onValueChange={(
@@ -172,24 +182,24 @@ export function ExitPolicyPanel() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="standard_days">
-                    Standard Rule Days (from Team Salary Rule)
+                    Days from the team salary rule
                   </SelectItem>
-                  <SelectItem value="fixed_30_days">
-                    Fixed 30 Days Basis
-                  </SelectItem>
+                  <SelectItem value="fixed_30_days">Always 30 days</SelectItem>
                   <SelectItem value="calendar_days">
-                    Actual Calendar Days in Exit Month
+                    Actual days in the last month
                   </SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Denominator used to derive per-day wage value for leave
-                encashment.
+              <p className="text-xs text-muted-foreground">
+                Monthly pay is divided by this many days to get one day of leave
+                pay. Example: with 30 days, 30,000 a month is 1,000 a day.
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="notice-divisor">Notice pay divisor</Label>
+              <Label htmlFor="notice-divisor">
+                Days in a month for notice pay
+              </Label>
               <Select
                 value={fnfDraft.notice_divisor ?? "same"}
                 onValueChange={(
@@ -209,20 +219,19 @@ export function ExitPolicyPanel() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="same">Same as encashment</SelectItem>
+                  <SelectItem value="same">Same as leave encashment</SelectItem>
                   <SelectItem value="standard_days">
-                    Standard Rule Days (from Team Salary Rule)
+                    Days from the team salary rule
                   </SelectItem>
-                  <SelectItem value="fixed_30_days">
-                    Fixed 30 Days Basis
-                  </SelectItem>
+                  <SelectItem value="fixed_30_days">Always 30 days</SelectItem>
                   <SelectItem value="calendar_days">
-                    Actual Calendar Days in Exit Month
+                    Actual days in the last month
                   </SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Denominator for the per-day wage in the Notice Buyout.
+              <p className="text-xs text-muted-foreground">
+                Used the same way to get one day of pay when notice pay is
+                worked out.
               </p>
             </div>
           </div>
@@ -232,18 +241,17 @@ export function ExitPolicyPanel() {
       <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
-            Notice Period &amp; Gratuity Standards
+            Notice period and gratuity
           </h2>
           <p className="text-xs text-muted-foreground">
-            Statutory gratuity thresholds under Payment of Gratuity Act 1972 and
-            separation notice defaults.
+            Default notice period and the numbers used to work out gratuity.
           </p>
         </div>
 
         {fnfDraft && (
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
-              <Label htmlFor="fnf-notice">Default Notice Period (Days)</Label>
+              <Label htmlFor="fnf-notice">Default notice period (days)</Label>
               <Input
                 id="fnf-notice"
                 type="number"
@@ -259,7 +267,7 @@ export function ExitPolicyPanel() {
 
             <div className="space-y-1.5">
               <Label htmlFor="fnf-grat-years">
-                Gratuity Min Tenure (Years)
+                Years of service before gratuity is paid
               </Label>
               <Input
                 id="fnf-grat-years"
@@ -276,7 +284,7 @@ export function ExitPolicyPanel() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="fnf-grat-cap">Statutory Gratuity Cap (₹)</Label>
+              <Label htmlFor="fnf-grat-cap">Gratuity cap (₹)</Label>
               <Input
                 id="fnf-grat-cap"
                 type="number"
@@ -292,10 +300,13 @@ export function ExitPolicyPanel() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="fnf-grat-mult">Gratuity Days Multiplier</Label>
+              <Label htmlFor="fnf-grat-mult">
+                Days of pay per year of service
+              </Label>
               <Input
                 id="fnf-grat-mult"
                 type="number"
+                aria-describedby="fnf-grat-mult-help"
                 value={fnfDraft.gratuity_days_multiplier}
                 onChange={(e) =>
                   setFnfDraft({
@@ -304,13 +315,20 @@ export function ExitPolicyPanel() {
                   })
                 }
               />
+              <p
+                id="fnf-grat-mult-help"
+                className="text-xs text-muted-foreground"
+              >
+                Most companies use 15.
+              </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="fnf-grat-div">Gratuity Month Divisor</Label>
+              <Label htmlFor="fnf-grat-div">Days in a month for gratuity</Label>
               <Input
                 id="fnf-grat-div"
                 type="number"
+                aria-describedby="fnf-grat-div-help"
                 value={fnfDraft.gratuity_month_divisor}
                 onChange={(e) =>
                   setFnfDraft({
@@ -319,13 +337,20 @@ export function ExitPolicyPanel() {
                   })
                 }
               />
+              <p
+                id="fnf-grat-div-help"
+                className="text-xs text-muted-foreground"
+              >
+                Most companies use 26.
+              </p>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="fnf-alumni">Alumni Vault Access (Days)</Label>
+              <Label htmlFor="fnf-alumni">Former employee access (days)</Label>
               <Input
                 id="fnf-alumni"
                 type="number"
+                aria-describedby="fnf-alumni-help"
                 value={fnfDraft.alumni_portal_days}
                 onChange={(e) =>
                   setFnfDraft({
@@ -334,6 +359,10 @@ export function ExitPolicyPanel() {
                   })
                 }
               />
+              <p id="fnf-alumni-help" className="text-xs text-muted-foreground">
+                How long a former employee can still open their settlement
+                statement, payslips and certificates after their last day.
+              </p>
             </div>
           </div>
         )}
@@ -343,11 +372,11 @@ export function ExitPolicyPanel() {
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
-              Departmental Clearance Catalog
+              Exit clearance checklist
             </h2>
             <p className="text-xs text-muted-foreground">
-              Checkpoints automatically scaffolded when an employee enters
-              separation clearance.
+              These checkpoints are added automatically when someone starts exit
+              clearance.
             </p>
           </div>
           <Button
@@ -362,13 +391,13 @@ export function ExitPolicyPanel() {
             }
             className="gap-1.5"
           >
-            <Plus className="size-3.5" /> Add Checkpoint
+            <Plus className="size-3.5" /> Add checkpoint
           </Button>
         </div>
 
         <QueryState
           query={clearanceCatalogResult}
-          empty={{ heading: "No clearance checkpoints in catalog." }}
+          empty={{ heading: "No clearance checkpoints yet." }}
           className="py-8"
         >
           {(clearanceCatalog) => (
@@ -399,7 +428,7 @@ export function ExitPolicyPanel() {
                     >
                       <td className="px-3 py-2 font-medium">{c.title}</td>
                       <td className="px-3 py-2 text-xs">
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-medium uppercase text-[11px]">
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium uppercase">
                           {c.department}
                         </span>
                       </td>
@@ -430,7 +459,7 @@ export function ExitPolicyPanel() {
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              deleteCheckpointMutation.mutate(c.id)
+                              setDeleteTarget({ id: c.id, title: c.title })
                             }
                           >
                             Delete
@@ -453,22 +482,21 @@ export function ExitPolicyPanel() {
           <DialogHeader>
             <DialogTitle>
               {checkpointDraft?.id
-                ? "Edit Clearance Checkpoint"
-                : "New Clearance Checkpoint"}
+                ? "Edit clearance checkpoint"
+                : "New clearance checkpoint"}
             </DialogTitle>
             <DialogDescription>
-              Configure an offboarding clearance item automatically assigned
-              during separation.
+              A checklist item that is added when someone leaves.
             </DialogDescription>
           </DialogHeader>
           {checkpointDraft && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="cp-title">Checkpoint Title</Label>
+                <Label htmlFor="cp-title">Checkpoint title</Label>
                 <Input
                   id="cp-title"
                   value={checkpointDraft.title}
-                  placeholder="e.g. Laptop & Hardware Handover"
+                  placeholder="e.g. Laptop and hardware handover"
                   onChange={(e) =>
                     setCheckpointDraft({
                       ...checkpointDraft,
@@ -487,27 +515,25 @@ export function ExitPolicyPanel() {
                   }
                 >
                   <SelectTrigger id="cp-dept">
-                    <SelectValue placeholder="Select Department" />
+                    <SelectValue placeholder="Select department" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="IT">IT &amp; Assets</SelectItem>
+                    <SelectItem value="IT">IT and assets</SelectItem>
                     <SelectItem value="Finance">
-                      Finance &amp; Accounts
+                      Finance and accounts
                     </SelectItem>
                     <SelectItem value="Operations">Operations</SelectItem>
-                    <SelectItem value="HR">Human Resources</SelectItem>
+                    <SelectItem value="HR">Human resources</SelectItem>
                     <SelectItem value="Administration">
-                      Administration &amp; Facilities
+                      Administration and facilities
                     </SelectItem>
-                    <SelectItem value="Legal">
-                      Legal &amp; Compliance
-                    </SelectItem>
+                    <SelectItem value="Legal">Legal and compliance</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cp-desc">Description / Instructions</Label>
+                <Label htmlFor="cp-desc">Description or instructions</Label>
                 <Input
                   id="cp-desc"
                   value={checkpointDraft.description}
@@ -522,7 +548,7 @@ export function ExitPolicyPanel() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cp-sort">Sort Order</Label>
+                <Label htmlFor="cp-sort">Sort order</Label>
                 <Input
                   id="cp-sort"
                   type="number"
@@ -542,19 +568,34 @@ export function ExitPolicyPanel() {
               Cancel
             </Button>
             <Button
+              loading={saveCheckpointMutation.isPending}
               disabled={
-                !checkpointDraft?.title || saveCheckpointMutation.isPending
+                !checkpointDraft?.title.trim() ||
+                saveCheckpointMutation.isPending
               }
               onClick={() =>
                 checkpointDraft &&
                 saveCheckpointMutation.mutate(checkpointDraft)
               }
             >
-              Save Checkpoint
+              Save checkpoint
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete the "${deleteTarget?.title ?? "clearance"}" checkpoint?`}
+        description="It will no longer be added when someone starts exit clearance."
+        tone="destructive"
+        irreversible
+        confirmLabel="Delete checkpoint"
+        onConfirm={async () => {
+          if (deleteTarget)
+            await deleteCheckpointMutation.mutateAsync(deleteTarget.id);
+        }}
+      />
     </>
   );
 }

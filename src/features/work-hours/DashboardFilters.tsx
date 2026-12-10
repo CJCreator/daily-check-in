@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { OrgDailyDashboard } from "@/lib/departments";
+import { plural } from "@/lib/format";
 
 interface DashboardFiltersProps {
   dashboard: OrgDailyDashboard;
@@ -46,7 +47,7 @@ export function DashboardFilters({
         <Input
           type="search"
           aria-label="Search employees by name, employee code, or email"
-          placeholder="Search by name, employee code, or email..."
+          placeholder="Search by name, employee code or email"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="h-8 pl-8 text-xs"
@@ -63,7 +64,7 @@ export function DashboardFilters({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" className="text-xs">
-              All Departments ({dashboard.departments.length})
+              All departments ({dashboard.departments.length})
             </SelectItem>
             {dashboard.departments.map((d) => (
               <SelectItem
@@ -85,7 +86,7 @@ export function DashboardFilters({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" className="text-xs">
-              All Teams ({teams.length})
+              All teams ({teams.length})
             </SelectItem>
             {teams.map((t) => (
               <SelectItem key={t.id} value={t.id} className="text-xs">
@@ -102,26 +103,26 @@ export function DashboardFilters({
             aria-label="Filter by live status"
             className="h-8 text-xs"
           >
-            <SelectValue placeholder="Live Status" />
+            <SelectValue placeholder="Live status" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all" className="text-xs">
-              All Statuses
+              All statuses
             </SelectItem>
             <SelectItem value="working" className="text-xs">
               Working ({dashboard.workingCount})
             </SelectItem>
             <SelectItem value="on_break" className="text-xs">
-              On Break ({dashboard.onBreakCount})
+              On break ({dashboard.onBreakCount})
             </SelectItem>
             <SelectItem value="on_lunch" className="text-xs">
-              On Lunch ({dashboard.onLunchCount})
+              On lunch ({dashboard.onLunchCount})
             </SelectItem>
             <SelectItem value="checked_out" className="text-xs">
-              Checked Out ({dashboard.checkedOutCount})
+              Checked out ({dashboard.checkedOutCount})
             </SelectItem>
             <SelectItem value="not_checked_in" className="text-xs">
-              Not In ({dashboard.notCheckedInCount})
+              Not checked in ({dashboard.notCheckedInCount})
             </SelectItem>
           </SelectContent>
         </Select>
@@ -147,7 +148,8 @@ export function DashboardFilters({
       )}
 
       <div className="ml-auto text-xs text-muted-foreground font-medium">
-        Showing {allFilteredCount} of {dashboard.totalEmployees} employees
+        Showing {allFilteredCount} of{" "}
+        {plural(dashboard.totalEmployees, "employee")}
       </div>
     </div>
   );

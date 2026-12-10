@@ -22,13 +22,13 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {dashboard.totalEmployees}
         </div>
-        <p className="text-[11px] text-muted-foreground">Active in system</p>
+        <p className="text-xs text-muted-foreground">Active employees</p>
       </div>
 
       <div className="rounded-md border bg-card p-3 shadow-none">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Checked In</span>
-          <CheckCircle2 className="size-4 text-emerald-800 dark:text-emerald-400" />
+          <span className="text-xs font-medium">Checked in</span>
+          <CheckCircle2 className="size-4 text-success-text" />
         </div>
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {dashboard.checkedInCount}
@@ -42,57 +42,57 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
             %)
           </span>
         </div>
-        <p className="text-[11px] text-emerald-800 dark:text-emerald-400">
+        <p className="text-xs text-success-text">
           {dashboard.workingCount} currently working
         </p>
       </div>
 
       <div className="rounded-md border bg-card p-3 shadow-none">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Productive Hours</span>
-          <Clock className="size-4 text-blue-600 dark:text-blue-400" />
+          <span className="text-xs font-medium">Productive hours</span>
+          <Clock className="size-4 text-info-text" />
         </div>
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {formatMinutes(dashboard.totalWorkedMinutes)}
         </div>
-        <p className="text-[11px] text-muted-foreground">Net worked time</p>
+        <p className="text-xs text-muted-foreground">Net worked time</p>
       </div>
 
       <div className="rounded-md border bg-card p-3 shadow-none">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Total Breaks</span>
-          <Coffee className="size-4 text-amber-800 dark:text-amber-400" />
+          <span className="text-xs font-medium">Total breaks</span>
+          <Coffee className="size-4 text-warning-text" />
         </div>
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {formatMinutes(dashboard.totalBreakMinutes)}
         </div>
-        <p className="text-[11px] text-amber-800 dark:text-amber-400">
+        <p className="text-xs text-warning-text">
           {dashboard.onBreakCount} on break now
         </p>
       </div>
 
       <div className="rounded-md border bg-card p-3 shadow-none">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Total Lunch</span>
-          <Utensils className="size-4 text-purple-600 dark:text-purple-400" />
+          <span className="text-xs font-medium">Total lunch</span>
+          <Utensils className="size-4 text-info-text" />
         </div>
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {formatMinutes(dashboard.totalLunchMinutes)}
         </div>
-        <p className="text-[11px] text-purple-600 dark:text-purple-400">
+        <p className="text-xs text-info-text">
           {dashboard.onLunchCount} at lunch now
         </p>
       </div>
 
       <div className="rounded-md border bg-card p-3 shadow-none">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Attendance Gap</span>
-          <Building2 className="size-4 text-slate-500" />
+          <span className="text-xs font-medium">Not checked in</span>
+          <Building2 className="size-4 text-muted-foreground" />
         </div>
         <div className="mt-1 text-xl font-bold tracking-tight text-foreground">
           {dashboard.notCheckedInCount}
         </div>
-        <p className="text-[11px] text-muted-foreground">Not yet logged in</p>
+        <p className="text-xs text-muted-foreground">Not checked in yet</p>
       </div>
     </div>
   );

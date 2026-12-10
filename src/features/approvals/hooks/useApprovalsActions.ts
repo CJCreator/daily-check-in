@@ -10,6 +10,7 @@ import {
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
 import { scopedRequestsQuery, type RequestWithEvents } from "@/lib/data";
+import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 import { approveCompOffCredit } from "@/lib/leave-balance.functions";
 
@@ -92,7 +93,7 @@ export function useApprovalsActions({
           context.previous,
         );
       }
-      toast.error(e.message);
+      toastError(e);
     },
     onSuccess: (result) => {
       toast.success(
@@ -144,7 +145,7 @@ export function useApprovalsActions({
           context.previous,
         );
       }
-      toast.error(e.message);
+      toastError(e);
     },
     onSuccess: (result: unknown) => {
       toast.success(
@@ -201,7 +202,7 @@ export function useApprovalsActions({
           context.previous,
         );
       }
-      toast.error(e.message);
+      toastError(e);
     },
     onSuccess: (result) => {
       toast.success(`Successfully approved ${result.count} request(s).`);
@@ -227,7 +228,7 @@ export function useApprovalsActions({
         },
       }),
     onError: (e: Error) => {
-      toast.error(e.message);
+      toastError(e);
     },
     onSuccess: (result) => {
       toast.success(
@@ -250,7 +251,7 @@ export function useApprovalsActions({
     mutationFn: async (creditId: string) =>
       approveCredit({ data: { creditId } }),
     onError: (e: Error) => {
-      toast.error(e.message);
+      toastError(e);
     },
     onSuccess: () => {
       toast.success("Comp-off credit approved — the balance is updated.");

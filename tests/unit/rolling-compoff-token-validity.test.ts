@@ -410,13 +410,13 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
         }),
       );
 
-      expect(html).toContain("Expiring Comp-Off Tokens");
-      expect(html).toContain("2026-03-01");
-      expect(html).toContain("2026-05-30");
-      expect(html).toContain("2026-04-10");
-      expect(html).toContain("2026-07-09");
-      expect(html).toContain("2025-11-01");
-      expect(html).toContain("2026-01-30");
+      expect(html).toContain("Expiring comp-off tokens");
+      expect(html).toContain("1 Mar 2026");
+      expect(html).toContain("30 May 2026");
+      expect(html).toContain("10 Apr 2026");
+      expect(html).toContain("9 Jul 2026");
+      expect(html).toContain("1 Nov 2025");
+      expect(html).toContain("30 Jan 2026");
     });
   });
 });

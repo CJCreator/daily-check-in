@@ -10,9 +10,13 @@ import {
   finalizePayrollRun,
   overrideBlocker,
   publishPayrollRun,
+  reopenPayrollRun,
   setPayslipDeduction,
 } from "@/lib/payroll.functions";
+import { toastError } from "@/lib/friendly-error";
+import { isFeatureNotReady } from "@/lib/mfa-recovery.functions";
 import { queryKeys } from "@/lib/queryKeys";
+import { toUserMessage } from "@/lib/user-message";
 import { applyDeductionToPayslips } from "../helpers";
 
 interface Options {
@@ -59,7 +63,7 @@ export function usePayrollMutations({
       refresh();
       toast.success("Draft payroll run deleted");
     },
-    onError: (e: Error) => toast.error(e.message),
+    // No toast: the delete dialog shows the error inline.
   });
 
   const createRun = useMutation({
@@ -72,7 +76,7 @@ export function usePayrollMutations({
           await calculate({ data: { runId: result.runId } });
           calculated = true;
         } catch (err) {
-          calcError = err instanceof Error ? err.message : null;
+          calcError = toUserMessage(err, "Please recalculate the run.");
         }
       }
       return { ...result, calculated, calcError };
@@ -81,16 +85,16 @@ export function usePayrollMutations({
       onCreated(result.runId);
       refresh();
       if (result.existed) {
-        toast.info("That run already exists — opened it for you");
+        toast.info("That run already exists. Opened it for you.");
       } else if (result.calcError) {
         toast.warning(
-          `Draft run created with items requiring attention: ${result.calcError}`,
+          `Draft run created, but it needs attention: ${result.calcError}`,
         );
       } else {
         toast.success("Draft run created and calculated");
       }
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   const action = useMutation({
@@ -116,7 +120,32 @@ export function usePayrollMutations({
       onActionDone();
       toast.success(result.message);
     },
-    onError: (e: Error) => toast.error(e.message),
+    // Calculate shows a toast. Finalize and publish errors show inside their dialogs.
+    onError: (e: Error, kind) => {
+      if (kind === "calculate") toastError(e);
+    },
+  });
+
+  const reopenRun = useServerFn(reopenPayrollRun);
+  /** Finalized (not published) run back to draft. Errors show inside the reopen dialog. */
+  const reopen = useMutation({
+    mutationFn: async (reason: string) => {
+      if (!runId) throw new Error("Pick a run.");
+      try {
+        return await reopenRun({ data: { runId, reason } });
+      } catch (e) {
+        if (isFeatureNotReady(e)) {
+          throw new Error("Reopening isn't switched on yet. Contact support.");
+        }
+        throw e;
+      }
+    },
+    onSuccess: () => {
+      refresh();
+      toast.success(
+        "Run reopened as a draft. Recalculate wages, then finalize again.",
+      );
+    },
   });
 
   const forceLop = useMutation({
@@ -133,9 +162,9 @@ export function usePayrollMutations({
     },
     onSuccess: () => {
       refresh();
-      toast.success("Counted as loss of pay for this run");
+      toast.success("Counted as Loss of Pay (LOP) for this run");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   const overrideSalary = useMutation({
@@ -152,9 +181,9 @@ export function usePayrollMutations({
     },
     onSuccess: () => {
       refresh();
-      toast.success("Zero salary authorized for this run");
+      toast.success("Zero salary allowed for this run");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toastError(e),
   });
 
   const saveDeduction = useMutation({
@@ -195,7 +224,7 @@ export function usePayrollMutations({
       if (context?.previous && context?.queryKey) {
         queryClient.setQueryData(context.queryKey, context.previous);
       }
-      toast.error(e.message);
+      toastError(e);
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.payslips.all() });
@@ -206,6 +235,7 @@ export function usePayrollMutations({
     deleteRunMutation,
     createRun,
     action,
+    reopen,
     forceLop,
     overrideSalary,
     saveDeduction,

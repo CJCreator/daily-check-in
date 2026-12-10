@@ -9,16 +9,44 @@ import {
   type AuditFilters,
 } from "@/lib/audit-log";
 
+/** Record types the app writes to the log; shown as suggestions, any exact value still works. */
+const ENTITY_TYPE_SUGGESTIONS = [
+  "employees",
+  "leave_request",
+  "fnf_settlements",
+  "payroll_runs",
+  "work_session",
+  "employee_documents",
+  "teams",
+  "reimbursement_claims",
+  "salary_rules",
+  "attendance_codes",
+  "attendance_entries",
+  "user_roles",
+  "payment_batch",
+  "company_profile",
+  "company_holidays",
+  "payslips",
+  "leave_rules",
+  "approval_chains",
+];
+
 const FIELDS: {
   key: keyof AuditFilters;
   label: string;
   type?: "date";
   placeholder?: string;
+  suggestions?: boolean;
 }[] = [
   { key: "actor", label: "Actor name", placeholder: "Part of a name" },
   { key: "action", label: "Action", placeholder: "For example payroll" },
-  { key: "entityType", label: "Entity type", placeholder: "payroll_runs" },
-  { key: "entityId", label: "Entity id", placeholder: "Exact id" },
+  {
+    key: "entityType",
+    label: "Record type",
+    placeholder: "Pick or type a record type",
+    suggestions: true,
+  },
+  { key: "entityId", label: "Record ID", placeholder: "Exact ID" },
   { key: "from", label: "From (IST)", type: "date" },
   { key: "to", label: "To (IST)", type: "date" },
 ];
@@ -55,12 +83,18 @@ export function AuditFiltersBar({
               type={f.type ?? "text"}
               value={draft[f.key]}
               placeholder={f.placeholder}
+              list={f.suggestions ? "audit-entityType-options" : undefined}
               onChange={(e) =>
                 setDraft((d) => ({ ...d, [f.key]: e.target.value }))
               }
             />
           </div>
         ))}
+        <datalist id="audit-entityType-options">
+          {ENTITY_TYPE_SUGGESTIONS.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm">
@@ -81,11 +115,14 @@ export function AuditFiltersBar({
           type="button"
           size="sm"
           variant="outline"
-          disabled={exporting}
+          loading={exporting}
           onClick={onExport}
         >
-          {exporting ? "Exporting" : "Export CSV (up to 5,000 rows)"}
+          {exporting ? "Exporting" : "Export CSV"}
         </Button>
+        <p className="self-center text-xs text-muted-foreground">
+          Exports the current filters, newest first, up to 5,000 rows.
+        </p>
       </div>
     </form>
   );

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Download, Plus, Trash2, Upload } from "lucide-react";
+import { Download, MoreHorizontal, Plus, Trash2, Upload } from "lucide-react";
 import { useState, useRef } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,12 @@ import { QueryState } from "@/components/QueryState";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   assertUploadSize,
   downloadWorkbook,
@@ -29,6 +35,8 @@ import { OptionalHolidayCodeSetting } from "@/features/holidays/OptionalHolidayC
 import { describeLeaveOnHoliday, type Draft } from "@/features/holidays/types";
 import { LocationSelect } from "@/features/locations/LocationSelect";
 import { meQuery } from "@/lib/data";
+import { formatDayShortIst } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { holidaysForEmployee } from "@/lib/holidays";
 import { locationsQuery } from "@/lib/locations.queries";
 import {
@@ -49,13 +57,13 @@ import {
 export const Route = createFileRoute("/_authenticated/holidays")({
   head: () => ({
     meta: [
-      { title: "Company Holidays — CheckInDaily" },
+      { title: "Company holidays — CheckInDaily" },
       {
         name: "description",
         content:
           "Manage company holidays and optional holidays for the organization.",
       },
-      { property: "og:title", content: "Company Holidays" },
+      { property: "og:title", content: "Company holidays" },
     ],
   }),
   component: HolidaysPage,
@@ -97,7 +105,11 @@ function HolidaysPage() {
     queryFn: () => loadHolidaysFn({ data: { year: selectedYear } }),
   });
 
-  const { data: claimsData } = useQuery({
+  const {
+    data: claimsData,
+    isPending: claimsLoading,
+    isError: claimsFailed,
+  } = useQuery({
     queryKey: ["my-optional-holiday-claims", selectedYear],
     queryFn: () => getClaimsFn({ data: { year: selectedYear } }),
   });
@@ -110,9 +122,12 @@ function HolidaysPage() {
       queryClient.invalidateQueries({
         queryKey: ["my-optional-holiday-claims", selectedYear],
       });
-      toast.success("Optional holiday claimed successfully");
+      toast.success("Sent for approval", {
+        description:
+          "Your optional holiday request is pending. You will be told when it is decided.",
+      });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const saveMutation = useMutation({
@@ -134,7 +149,7 @@ function HolidaysPage() {
       if (leaveWarning) toast.warning(leaveWarning, { duration: 15_000 });
       else toast.success("Holiday saved");
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const deleteMutation = useMutation({
@@ -147,7 +162,6 @@ function HolidaysPage() {
       });
       toast.success("Holiday removed");
     },
-    onError: (e: Error) => toast.error(e.message),
   });
 
   const bulkMutation = useMutation({
@@ -172,13 +186,32 @@ function HolidaysPage() {
         queryKey: ["company-holidays", selectedYear],
       });
       setImportPreview(null);
-      toast.success(`Successfully imported ${res.count} holidays`);
+      toast.success(`Imported ${res.count} holidays`);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: unknown) => toastError(e),
   });
 
   const visibleHolidays = (rows: CompanyHoliday[]) =>
     locationFilter ? holidaysForEmployee(rows, locationFilter) : rows;
+
+  const pickFile = () => fileInputRef.current?.click();
+  const startAdd = () =>
+    setDraft({
+      holiday_date: `${selectedYear}-01-01`,
+      name: "",
+      is_optional: false,
+      location_id: locationFilter || null,
+    });
+  // A wider range of years, and always the year being viewed.
+  const yearOptions = Array.from(
+    new Set([
+      ...Array.from({ length: 6 }, (_, i) => currentYear - 2 + i),
+      selectedYear,
+    ]),
+  ).sort((a, b) => a - b);
+  const canClaim = !!me?.employee;
+  const quotaLeft = claimsData?.remainingQuota ?? 0;
+  const quotaTotal = quotaLeft + (claimsData?.claimedDates.length ?? 0);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -186,7 +219,7 @@ function HolidaysPage() {
     try {
       assertUploadSize(file);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "File rejected");
+      toastError(err, "This file could not be used.");
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
@@ -200,7 +233,7 @@ function HolidaysPage() {
         });
 
         if (rawJson.length === 0) {
-          toast.error("Spreadsheet has no data rows");
+          toast.error("The spreadsheet has no rows to import.");
           return;
         }
 
@@ -212,16 +245,14 @@ function HolidaysPage() {
 
         if (parsed.length === 0) {
           toast.error(
-            "Could not parse any valid holidays with Date and Name columns.",
+            "No valid holidays found. The sheet needs Date and Name columns.",
           );
           return;
         }
 
         setImportPreview(parsed);
       } catch (err) {
-        toast.error(
-          `Failed to read file: ${err instanceof Error ? err.message : "Unknown error"}`,
-        );
+        toastError(err, "We could not read that file.");
       } finally {
         if (fileInputRef.current) fileInputRef.current.value = "";
       }
@@ -237,15 +268,13 @@ function HolidaysPage() {
       });
       await downloadWorkbook(res.base64, res.filename);
     } catch (err) {
-      toast.error(
-        `Failed to download sample: ${err instanceof Error ? err.message : "Unknown error"}`,
-      );
+      toastError(err, "We could not download the template.");
     }
   };
 
   return (
     <AppShell
-      title="Company Holidays"
+      title="Company holidays"
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-2">
@@ -274,7 +303,7 @@ function HolidaysPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
+                {yearOptions.map((y) => (
                   <SelectItem key={y} value={String(y)} className="text-xs">
                     {y}
                   </SelectItem>
@@ -284,35 +313,46 @@ function HolidaysPage() {
           </div>
           {isHr && (
             <>
-              <Button size="sm" variant="outline" onClick={downloadSample}>
-                <Download className="mr-1.5 size-4" /> Template
-              </Button>
               <input
                 ref={fileInputRef}
                 type="file"
                 accept=".xlsx,.csv"
                 className="hidden"
+                aria-label="Choose a holiday spreadsheet"
                 onChange={handleFileUpload}
               />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload className="mr-1.5 size-4" /> Bulk Import
-              </Button>
-              <Button
-                size="sm"
-                onClick={() =>
-                  setDraft({
-                    holiday_date: `${selectedYear}-01-01`,
-                    name: "",
-                    is_optional: false,
-                    location_id: locationFilter || null,
-                  })
-                }
-              >
-                <Plus className="mr-1.5 size-4" /> Add Holiday
+              <div className="hidden items-center gap-2 md:flex">
+                <Button size="sm" variant="outline" onClick={downloadSample}>
+                  <Download className="mr-1.5 size-4" /> Template
+                </Button>
+                <Button size="sm" variant="outline" onClick={pickFile}>
+                  <Upload className="mr-1.5 size-4" /> Import from spreadsheet
+                </Button>
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="icon-sm"
+                    variant="outline"
+                    className="md:hidden"
+                    aria-label="More holiday actions"
+                  >
+                    <MoreHorizontal className="size-4" aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => void downloadSample()}>
+                    <Download className="mr-2 size-4" aria-hidden="true" />
+                    Download template
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={pickFile}>
+                    <Upload className="mr-2 size-4" aria-hidden="true" />
+                    Import from spreadsheet
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" onClick={startAdd}>
+                <Plus className="mr-1.5 size-4" /> Add holiday
               </Button>
             </>
           )}
@@ -321,19 +361,25 @@ function HolidaysPage() {
     >
       <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Mandatory company holidays are automatically recognized by the payroll
-          engine. Employees on regular working days during a mandatory holiday
-          are credited as Paid Holiday without penalizing payable days.
+          Company holidays are counted as paid days in payroll, so they do not
+          reduce anyone's payable days. Optional holidays are only paid when an
+          employee claims one and it is approved.
         </p>
-        <div className="text-xs font-medium px-2.5 py-1 rounded bg-muted/60 whitespace-nowrap">
-          Optional Holiday Quota:{" "}
-          <span className="text-foreground font-semibold">
-            {claimsData?.remainingQuota ?? 0} /{" "}
-            {(claimsData?.remainingQuota ?? 0) +
-              (claimsData?.claimedDates.length ?? 0)}{" "}
-            remaining
-          </span>
-        </div>
+        {canClaim && claimsLoading && (
+          <div
+            role="status"
+            aria-label="Loading your optional holiday count"
+            className="h-6 w-40 animate-pulse rounded bg-muted"
+          />
+        )}
+        {canClaim && !claimsLoading && !claimsFailed && claimsData && (
+          <div className="text-xs font-medium px-2.5 py-1 rounded bg-muted/60 whitespace-nowrap">
+            Optional holidays left:{" "}
+            <span className="text-foreground font-semibold">
+              {quotaLeft} of {quotaTotal}
+            </span>
+          </div>
+        )}
       </div>
 
       {isHr && (
@@ -346,8 +392,10 @@ function HolidaysPage() {
         query={holidaysQuery}
         isEmpty={(rows) => visibleHolidays(rows).length === 0}
         empty={{
-          heading: `No company holidays configured for ${selectedYear}`,
-          subtext: 'Use "Add holiday" to register official dates.',
+          heading: `No company holidays for ${selectedYear}`,
+          subtext: isHr
+            ? 'Use "Add holiday" to add official dates.'
+            : "Your HR team has not added any holidays for this year yet.",
         }}
       >
         {(allHolidays) => (
@@ -357,9 +405,6 @@ function HolidaysPage() {
                 <tr>
                   <th className="px-3 py-2 text-left font-medium text-foreground">
                     Date
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium text-foreground">
-                    Day
                   </th>
                   <th className="px-3 py-2 text-left font-medium text-foreground">
                     Holiday name
@@ -377,10 +422,6 @@ function HolidaysPage() {
               </thead>
               <tbody>
                 {visibleHolidays(allHolidays).map((holiday) => {
-                  const dateObj = new Date(`${holiday.holiday_date}T00:00:00`);
-                  const dayName = dateObj.toLocaleDateString("en-US", {
-                    weekday: "short",
-                  });
                   const isClaimed = claimsData?.claimedDates.includes(
                     holiday.holiday_date,
                   );
@@ -390,10 +431,7 @@ function HolidaysPage() {
                       className="border-t hover:bg-muted/30 transition-colors"
                     >
                       <td className="px-3 py-2 text-xs tabular-nums text-foreground">
-                        {holiday.holiday_date}
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground text-xs">
-                        {dayName}
+                        {formatDayShortIst(holiday.holiday_date)}
                       </td>
                       <td className="px-3 py-2 font-medium text-foreground">
                         {holiday.name}
@@ -422,25 +460,28 @@ function HolidaysPage() {
                             (!holiday.location_id ||
                               holiday.location_id === myLocationId) &&
                             (isClaimed ? (
-                              <span className="text-xs text-emerald-800 font-medium px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 rounded">
-                                Claimed
-                              </span>
+                              <StatusChip
+                                tone="info"
+                                label="Requested"
+                                title="You asked for this holiday. It may still be waiting for approval."
+                              />
                             ) : (
                               <Button
                                 variant="outline"
                                 size="sm"
                                 disabled={
                                   claimMutation.isPending ||
-                                  (claimsData?.remainingQuota ?? 0) <= 0
+                                  claimsLoading ||
+                                  quotaLeft <= 0
                                 }
                                 onClick={() => claimMutation.mutate(holiday.id)}
                                 title={
-                                  (claimsData?.remainingQuota ?? 0) <= 0
-                                    ? "Annual quota of optional holidays reached"
-                                    : "Claim this optional holiday (subject to approval)"
+                                  quotaLeft <= 0
+                                    ? "You have used all your optional holidays for this year"
+                                    : "Ask for this optional holiday. It needs approval."
                                 }
                               >
-                                Claim
+                                Request
                               </Button>
                             ))}
                           {isHr && (

@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 
+import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
 import { GoLiveScreen } from "@/features/go-live/GoLiveScreen";
+import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 
@@ -12,7 +14,8 @@ export const Route = createFileRoute("/_authenticated/go-live")({
       { title: "Go-live Readiness — CheckInDaily" },
       {
         name: "description",
-        content: "See what still blocks cutover, check by check.",
+        content:
+          "See what still needs fixing before you go live, check by check.",
       },
     ],
   }),
@@ -25,12 +28,12 @@ function GoLivePage() {
 
   return (
     <AppShell title="Go-live Readiness">
-      {isPending ? null : allowed ? (
+      {isPending ? (
+        <LoadingState message="Checking your access" />
+      ) : allowed ? (
         <GoLiveScreen />
       ) : (
-        <div className="mx-auto max-w-lg py-12 text-center text-xs text-muted-foreground">
-          You need the system health permission to view go-live readiness.
-        </div>
+        <AccessDenied reason="Only people with system health access can open go-live readiness." />
       )}
     </AppShell>
   );

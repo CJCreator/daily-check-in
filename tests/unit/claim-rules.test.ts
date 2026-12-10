@@ -43,9 +43,9 @@ describe("per-claim cap", () => {
   const travel = { label: "Travel", capAmount: 2000 };
   test("a claim above its category's cap is refused with the cap in INR", () => {
     expect(categoryCapError(2500, travel)).toBe(
-      "Travel claims are capped at ₹2,000.00 per claim.",
+      "Travel claims are capped at ₹2,000 per claim.",
     );
-    expect(claimFieldErrors(ok, TODAY, travel).amount).toContain("₹2,000.00");
+    expect(claimFieldErrors(ok, TODAY, travel).amount).toContain("₹2,000");
     expect(claimInputError(ok, TODAY, travel)).toContain("capped");
   });
   test("at the cap, with no cap, or with no rules the claim passes", () => {
@@ -126,7 +126,7 @@ describe("withdraw", () => {
     const table = read(
       "src/features/reimbursements/components/ClaimsTable.tsx",
     );
-    expect(table).toContain("AlertDialog");
+    expect(table).toContain("ConfirmDialog");
     expect(table).toContain("Withdraw this claim?");
     expect(table).toContain("onClick={() => setConfirming(claim)}");
   });

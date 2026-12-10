@@ -33,7 +33,8 @@ export function EmployeeFilterBar({
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
             <Input
-              placeholder="Search by name, email, or code..."
+              placeholder="Search by name, email or employee ID"
+              aria-label="Search people"
               value={searchQuery}
               onChange={(e) => updateSearch({ search: e.target.value })}
               className="h-8 pl-8 pr-7 text-xs"
@@ -55,10 +56,10 @@ export function EmployeeFilterBar({
               aria-label="Filter by team"
               value={teamFilter}
               onChange={(e) => updateSearch({ teamId: e.target.value })}
-              className="h-8 rounded-md border bg-background px-2 text-xs"
+              className="h-8 rounded-md border bg-background px-2 text-xs max-md:h-11"
             >
-              <option value="all">All Teams</option>
-              <option value="none">No Team</option>
+              <option value="all">All teams</option>
+              <option value="none">No team</option>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -78,7 +79,7 @@ export function EmployeeFilterBar({
                 ];
                 updateSearch({ sort: s, order: o });
               }}
-              className="h-8 rounded-md border bg-background px-2 text-xs"
+              className="h-8 rounded-md border bg-background px-2 text-xs max-md:h-11"
             >
               <option value="name-asc">Name (A-Z)</option>
               <option value="name-desc">Name (Z-A)</option>
@@ -110,8 +111,8 @@ export function EmployeeFilterBar({
           )}
         </div>
         <div className="text-xs text-muted-foreground">
-          Showing {filteredEmployees.length} of {employees.length} member
-          {employees.length === 1 ? "" : "s"}
+          Showing {filteredEmployees.length} of {employees.length}{" "}
+          {employees.length === 1 ? "person" : "people"}
         </div>
       </div>
     </>

@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
 import { BackLink } from "@/components/BackLink";
 import { QueryState } from "@/components/QueryState";
+import { LoadingState } from "@/components/ui/loading-state";
 import {
   Select,
   SelectContent,
@@ -34,7 +35,7 @@ import { getTodayInIst } from "@/lib/timezone";
 export const Route = createFileRoute("/_authenticated/onboarding-checklist")({
   head: () => ({
     meta: [
-      { title: "Onboarding Checklist — CheckInDaily" },
+      { title: "Onboarding checklist — CheckInDaily" },
       {
         name: "description",
         content:
@@ -42,31 +43,41 @@ export const Route = createFileRoute("/_authenticated/onboarding-checklist")({
       },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { tab?: ChecklistTab } =>
+    isChecklistTab(search["tab"]) ? { tab: search["tab"] } : {},
   component: OnboardingChecklistPage,
 });
+
+const CHECKLIST_TABS = ["tasks", "probation", "settings"] as const;
+type ChecklistTab = (typeof CHECKLIST_TABS)[number];
+function isChecklistTab(value: unknown): value is ChecklistTab {
+  return CHECKLIST_TABS.some((t) => t === value);
+}
 
 function OnboardingChecklistPage() {
   const { data: me } = useQuery(meQuery);
   if (me && !holdsAtLeast(me.roles, "people.view", "team")) {
     return (
       <AppShell
-        title="Onboarding Checklist"
+        title="Onboarding checklist"
         actions={<BackLink to="/home" label="Home" />}
       >
         <p className="text-sm text-muted-foreground">
-          You do not have access to onboarding checklists.
+          You don't have access to onboarding checklists.
         </p>
       </AppShell>
     );
   }
   return (
     <AppShell
-      title="Onboarding Checklist"
+      title="Onboarding checklist"
       actions={<BackLink to="/home" label="Home" />}
     >
-      <ChecklistView
-        isHr={!!me && holdsAtLeast(me.roles, "people.edit", "org")}
-      />
+      {me ? (
+        <ChecklistView isHr={holdsAtLeast(me.roles, "people.edit", "org")} />
+      ) : (
+        <LoadingState message="Loading onboarding" />
+      )}
     </AppShell>
   );
 }
@@ -146,8 +157,19 @@ function SettingsTab() {
 }
 
 function ChecklistView({ isHr }: { isHr: boolean }) {
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  // The settings tab is HR only; anyone else asking for it lands on tasks.
+  const active: ChecklistTab =
+    search.tab === "settings" && !isHr ? "tasks" : (search.tab ?? "tasks");
   return (
-    <Tabs defaultValue="tasks" className="space-y-4">
+    <Tabs
+      value={active}
+      onValueChange={(tab) => {
+        if (isChecklistTab(tab)) void navigate({ search: { tab } });
+      }}
+      className="space-y-4"
+    >
       <TabsList>
         <TabsTrigger value="tasks">Open tasks</TabsTrigger>
         <TabsTrigger value="probation">Probation reviews</TabsTrigger>

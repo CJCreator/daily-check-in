@@ -15,15 +15,12 @@ import {
   ListCardRow,
   ResponsiveList,
 } from "@/components/ui/responsive-list";
-import { formatDateIst, formatRupees } from "@/lib/format";
+import { formatDateIst, formatInr, plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
 import { formatDays } from "@/lib/attendance";
-import {
-  formatMoney,
-  payslipSettlementLines,
-  type Payslip,
-} from "@/lib/payroll";
+import { payslipSettlementLines, type Payslip } from "@/lib/payroll";
 import { payslipDownloadUrl } from "@/lib/payroll.functions";
 import { Form16Button } from "@/features/tax/components/Form16Button";
 import { financialYearOf } from "@/lib/tax-declarations";
@@ -87,9 +84,7 @@ function MyPayslipsPage() {
         `Opening payslip for ${monthLabel(payslip.period_start.slice(0, 7))}`,
       );
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Could not open the payslip.",
-      );
+      toastError(e, "Could not open the payslip.");
     } finally {
       setBusy(null);
     }
@@ -103,17 +98,15 @@ function MyPayslipsPage() {
           <div className="flex items-center gap-2">
             <Landmark className="size-3.5 text-primary" />
             <span className="font-semibold text-foreground">
-              {isSettled
-                ? "Alumni Financial Archive"
-                : "Employee Financial Vault"}
+              {isSettled ? "Payslips from your time here" : "Your payslips"}
             </span>
             <span>• Currency: INR (₹)</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               {latest
-                ? `Latest period: ${monthLabel(latest.period_start.slice(0, 7))}`
-                : "No payslips published"}
+                ? `Latest payslip: ${monthLabel(latest.period_start.slice(0, 7))}`
+                : "No payslips yet"}
             </span>
           </div>
         </div>
@@ -135,9 +128,9 @@ function MyPayslipsPage() {
                   <div className="rounded-md border border-primary/20 bg-card p-4 shadow-xs flex flex-col justify-between space-y-2 sm:col-span-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                        Latest Disbursed Net Pay
+                        Latest net pay
                       </span>
-                      <span className="rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                      <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                         {latest
                           ? monthLabel(latest.period_start.slice(0, 7))
                           : "—"}
@@ -146,9 +139,11 @@ function MyPayslipsPage() {
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div>
                         <div className="text-2xl font-black tracking-tight tabular-nums text-foreground">
-                          {latest ? formatMoney(latest.net_pay) : "₹0"}
+                          {latest
+                            ? formatInr(latest.net_pay, { decimals: "auto" })
+                            : "—"}
                         </div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
+                        <div className="text-xs text-muted-foreground mt-0.5">
                           {latest
                             ? `${formatDays(Number(latest.payable_days))} payable days credited`
                             : ""}
@@ -159,10 +154,10 @@ function MyPayslipsPage() {
                           size="sm"
                           disabled={busy === latest.id}
                           onClick={() => download(latest)}
-                          className="gap-1.5 text-xs h-8"
+                          className="gap-1.5 text-xs"
                         >
                           <ArrowDownToLine className="size-3.5" />
-                          1-Click PDF Download
+                          Download PDF
                         </Button>
                       )}
                     </div>
@@ -171,19 +166,18 @@ function MyPayslipsPage() {
                   {/* Financial Totals */}
                   <div className="rounded-md border bg-card p-4 shadow-xs flex flex-col justify-between space-y-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                      Earnings Summary
+                      Total net pay
                     </span>
                     <div>
                       <div className="text-xl font-bold tracking-tight tabular-nums text-foreground">
-                        {formatMoney(totalNet)}
+                        {formatInr(totalNet, { decimals: "auto" })}
                       </div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5">
-                        Across {payslips.length} published period
-                        {payslips.length === 1 ? "" : "s"}
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Across {plural(payslips.length, "published month")}
                       </div>
                     </div>
-                    <div className="text-[11px] text-muted-foreground pt-1 border-t border-border/60 flex items-center justify-between">
-                      <span>Avg. Payable:</span>
+                    <div className="text-xs text-muted-foreground pt-1 border-t border-border/60 flex items-center justify-between">
+                      <span>Average payable days:</span>
                       <span className="font-semibold text-foreground">
                         {avgDays} days / mo
                       </span>
@@ -221,7 +215,7 @@ function MyPayslipsPage() {
                           {formatDays(Number(payslip.payable_days))}
                         </ListCardRow>
                         <ListCardRow label="Gross">
-                          {formatRupees(payslip.gross_pay, { decimals: 2 })}
+                          {formatInr(payslip.gross_pay, { decimals: "auto" })}
                         </ListCardRow>
                         {(() => {
                           const s = payslipSettlementLines(payslip);
@@ -229,21 +223,21 @@ function MyPayslipsPage() {
                             <>
                               {s.leaveEncashment > 0 && (
                                 <ListCardRow label="Leave encashment">
-                                  {formatRupees(s.leaveEncashment, {
-                                    decimals: 2,
+                                  {formatInr(s.leaveEncashment, {
+                                    decimals: "auto",
                                   })}
                                 </ListCardRow>
                               )}
                               {s.gratuity > 0 && (
                                 <ListCardRow label="Gratuity">
-                                  {formatRupees(s.gratuity, { decimals: 2 })}
+                                  {formatInr(s.gratuity, { decimals: "auto" })}
                                 </ListCardRow>
                               )}
                             </>
                           );
                         })()}
                         <ListCardRow label="Deductions">
-                          {formatRupees(payslip.deductions, { decimals: 2 })}
+                          {formatInr(payslip.deductions, { decimals: "auto" })}
                         </ListCardRow>
                         {(() => {
                           const s = payslipSettlementLines(payslip);
@@ -251,15 +245,15 @@ function MyPayslipsPage() {
                             <>
                               {s.noticeRecovery > 0 && (
                                 <ListCardRow label="Notice recovery">
-                                  {formatRupees(s.noticeRecovery, {
-                                    decimals: 2,
+                                  {formatInr(s.noticeRecovery, {
+                                    decimals: "auto",
                                   })}
                                 </ListCardRow>
                               )}
                               {s.assetRecovery > 0 && (
                                 <ListCardRow label="Asset recovery">
-                                  {formatRupees(s.assetRecovery, {
-                                    decimals: 2,
+                                  {formatInr(s.assetRecovery, {
+                                    decimals: "auto",
                                   })}
                                 </ListCardRow>
                               )}
@@ -268,7 +262,7 @@ function MyPayslipsPage() {
                         })()}
                         <ListCardRow label="Net pay">
                           <span className="font-bold">
-                            {formatRupees(payslip.net_pay, { decimals: 2 })}
+                            {formatInr(payslip.net_pay, { decimals: "auto" })}
                           </span>
                         </ListCardRow>
                       </div>
@@ -278,11 +272,10 @@ function MyPayslipsPage() {
                     <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
                       <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
                         <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                          Published Salary Vouchers &amp; Statements
+                          Published payslips
                         </span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {payslips.length} Document
-                          {payslips.length === 1 ? "" : "s"}
+                        <span className="text-xs text-muted-foreground">
+                          {plural(payslips.length, "payslip")}
                         </span>
                       </div>
 
@@ -305,7 +298,7 @@ function MyPayslipsPage() {
                               Deductions
                             </th>
                             <th className="px-4 py-2.5 text-right font-medium text-foreground">
-                              Net Pay
+                              Net pay
                             </th>
                             <th className="px-4 py-2.5 text-right font-medium text-foreground">
                               Action
@@ -322,26 +315,27 @@ function MyPayslipsPage() {
                                 {monthLabel(payslip.period_start.slice(0, 7))}
                               </td>
                               <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
-                                {payslip.period_start} to {payslip.period_end}
+                                {formatDateIst(payslip.period_start)} to{" "}
+                                {formatDateIst(payslip.period_end)}
                               </td>
                               <td className="px-4 py-3 text-right text-xs tabular-nums text-foreground">
                                 {formatDays(Number(payslip.payable_days))}
                               </td>
                               <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                                {formatMoney(payslip.gross_pay)}
+                                {formatInr(payslip.gross_pay)}
                                 {(() => {
                                   const s = payslipSettlementLines(payslip);
                                   return (
                                     <>
                                       {s.leaveEncashment > 0 && (
-                                        <div className="text-[11px]">
+                                        <div className="text-xs">
                                           + Leave encashment{" "}
-                                          {formatMoney(s.leaveEncashment)}
+                                          {formatInr(s.leaveEncashment)}
                                         </div>
                                       )}
                                       {s.gratuity > 0 && (
-                                        <div className="text-[11px]">
-                                          + Gratuity {formatMoney(s.gratuity)}
+                                        <div className="text-xs">
+                                          + Gratuity {formatInr(s.gratuity)}
                                         </div>
                                       )}
                                     </>
@@ -349,21 +343,21 @@ function MyPayslipsPage() {
                                 })()}
                               </td>
                               <td className="px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
-                                {formatMoney(payslip.deductions)}
+                                {formatInr(payslip.deductions)}
                                 {(() => {
                                   const s = payslipSettlementLines(payslip);
                                   return (
                                     <>
                                       {s.noticeRecovery > 0 && (
-                                        <div className="text-[11px]">
+                                        <div className="text-xs">
                                           incl. Notice recovery{" "}
-                                          {formatMoney(s.noticeRecovery)}
+                                          {formatInr(s.noticeRecovery)}
                                         </div>
                                       )}
                                       {s.assetRecovery > 0 && (
-                                        <div className="text-[11px]">
+                                        <div className="text-xs">
                                           incl. Asset recovery{" "}
-                                          {formatMoney(s.assetRecovery)}
+                                          {formatInr(s.assetRecovery)}
                                         </div>
                                       )}
                                     </>
@@ -371,7 +365,7 @@ function MyPayslipsPage() {
                                 })()}
                               </td>
                               <td className="px-4 py-3 text-right text-sm font-bold tabular-nums text-foreground">
-                                {formatMoney(payslip.net_pay)}
+                                {formatInr(payslip.net_pay)}
                               </td>
                               <td className="px-4 py-3 text-right">
                                 <Button
@@ -416,12 +410,12 @@ function MyPayslipsPage() {
           </div>
         )}
 
-        <div className="rounded-md bg-muted/40 p-3 text-[11px] text-muted-foreground flex items-center gap-2">
-          <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
+        <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground flex items-center gap-2">
+          <ShieldCheck className="size-4 text-success-text shrink-0" />
           <span>
-            Statutory withholding complies with Indian Provident Fund (PF),
-            Employee State Insurance (ESI), and Professional Tax (PT) governance
-            rules.
+            Deductions follow your company's salary rules. PF is Provident Fund
+            (retirement savings), ESI is Employee State Insurance (health cover)
+            and PT is Professional Tax (a state tax on salary).
           </span>
         </div>
       </div>

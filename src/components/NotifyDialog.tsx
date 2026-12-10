@@ -14,6 +14,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { plural } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
 import { EMAIL_TEMPLATES, type EmailTemplateKey } from "@/lib/email-templates";
 import { sendNotificationEmails } from "@/lib/notify-email.functions";
 import { listNotificationTemplates } from "@/lib/templates.functions";
@@ -59,13 +62,15 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
         },
       });
       if (result.sent.length)
-        toast.success(`Email sent to ${result.sent.length} people`);
+        toast.success(
+          `Email sent to ${plural(result.sent.length, "person", "people")}`,
+        );
       result.skipped
         .slice(0, 4)
         .forEach((s) => toast.error(`${s.name}: ${s.reason}`));
       if (result.sent.length) onOpenChange(false);
     } catch (e) {
-      toast.error((e as Error).message);
+      toastError(e, "Could not send the email.");
     } finally {
       setBusy(false);
     }
@@ -76,8 +81,7 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            Notify {employees.length}{" "}
-            {employees.length === 1 ? "person" : "people"}
+            Notify {plural(employees.length, "person", "people")}
           </DialogTitle>
           <DialogDescription>
             Emails only go out when you send them — nothing is automatic.
@@ -91,7 +95,7 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
               id="template"
               value={template}
               onChange={(e) => setTemplate(e.target.value as EmailTemplateKey)}
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
             >
               {Object.entries(EMAIL_TEMPLATES).map(([key, t]) => (
                 <option key={key} value={key}>
@@ -113,7 +117,7 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
                   </Label>
                   <select
                     id="saved-template"
-                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
                     defaultValue=""
                     onChange={(e) => {
                       const t = savedTemplates.find(
@@ -153,19 +157,18 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="body">Message</Label>
-                <textarea
+                <Textarea
                   id="body"
                   value={body}
                   maxLength={4000}
                   rows={6}
                   onChange={(e) => setBody(e.target.value)}
-                  className="w-full rounded-md border bg-background p-2 text-sm"
                 />
               </div>
-              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-400">
-                Free-text emails need a verified sending address for this app
-                before they can go out. Set-up emails for pending accounts work
-                already.
+              <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-text">
+                Custom message emails can't go out until a verified sending
+                address is set up for CheckInDaily. Set-up emails for pending
+                accounts work already.
               </p>
             </>
           )}
@@ -175,7 +178,11 @@ export function NotifyDialog({ open, onOpenChange, employees }: Props) {
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={busy || employees.length === 0}>
+          <Button
+            loading={busy}
+            onClick={submit}
+            disabled={busy || employees.length === 0}
+          >
             Send
           </Button>
         </DialogFooter>

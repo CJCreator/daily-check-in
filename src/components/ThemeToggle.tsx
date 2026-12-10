@@ -35,10 +35,10 @@ export function ThemeToggle() {
   return (
     <Button
       variant="ghost"
-      size="sm"
-      className="h-11 w-11 min-h-[44px] min-w-[44px] px-0 text-muted-foreground hover:text-foreground flex items-center justify-center"
+      size="icon"
+      className="text-muted-foreground hover:text-foreground"
       onClick={cycleTheme}
-      title={`Theme: ${theme} (Click to change)`}
+      title={`Theme: ${theme} (select to change)`}
       aria-label="Toggle color theme"
     >
       {theme === "dark" && <Moon className="size-4" />}

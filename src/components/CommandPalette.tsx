@@ -22,6 +22,7 @@ import {
 } from "@/lib/command-palette";
 import { employeesQuery, meQuery, myRequestsQuery } from "@/lib/data";
 import { getTodayInIst } from "@/lib/timezone";
+import { formatDayShortIst } from "@/lib/format";
 import { useLeaveSheet } from "@/components/leave/useLeaveSheet";
 import { myWorkSessionQuery } from "@/lib/worktime";
 
@@ -31,7 +32,43 @@ type CommandPaletteProps = {
   onSelectPerson?: (personId: string) => void;
 };
 
+function isOpenableRecent(item: RecentItem): boolean {
+  return Boolean(
+    item.path ||
+    item.kind === "person" ||
+    item.id === "apply-leave" ||
+    ACTION_PATHS[item.id],
+  );
+}
+
 const RECENT_KEY = "app:palette-recent";
+
+type RecentItem = {
+  id: string;
+  label: string;
+  /** Where to go. Missing on old saved entries; those are resolved from the id. */
+  path?: string;
+  kind?: "route" | "action" | "person" | "request";
+};
+
+/** Pages that the quick actions open (Apply for leave opens the sheet instead). */
+const ACTION_PATHS: Record<string, string> = {
+  "start-day": "/home",
+  "approve-next": "/approvals",
+  "find-employee": "/employees",
+  "create-payroll-draft": "/payroll-runs",
+  "onboard-employee": "/onboard",
+};
+
+/** Plain section names shown beside each page instead of the raw address. */
+const SECTION_LABELS: Record<PaletteRoute["category"], string> = {
+  Primary: "Main menu",
+  Management: "Manage",
+  Administration: "Admin",
+};
+
+/** The requests page has no search options, so every leave result opens the list. */
+const REQUESTS_PATH = "/requests";
 
 export function CommandPalette({
   open,
@@ -44,9 +81,7 @@ export function CommandPalette({
   const goTo = (to: string) => navigate({ to: to as never });
   const { openLeaveSheet } = useLeaveSheet();
   const [search, setSearch] = useState("");
-  const [recent, setRecent] = useState<
-    Array<{ id: string; label: string; path?: string }>
-  >([]);
+  const [recent, setRecent] = useState<RecentItem[]>([]);
 
   const { data: me } = useQuery(meQuery);
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
@@ -72,14 +107,16 @@ export function CommandPalette({
     try {
       const stored = window.localStorage.getItem(RECENT_KEY);
       if (stored) {
-        setRecent(JSON.parse(stored).slice(0, 5));
+        // Old saved entries with nowhere to go would do nothing when clicked; drop them.
+        const saved = JSON.parse(stored) as RecentItem[];
+        setRecent(saved.filter(isOpenableRecent).slice(0, 5));
       }
     } catch {
       // localStorage unavailable in private mode
     }
   }, [open]);
 
-  const recordRecent = (item: { id: string; label: string; path?: string }) => {
+  const recordRecent = (item: RecentItem) => {
     try {
       const updated = [
         item,
@@ -119,32 +156,59 @@ export function CommandPalette({
   }, [search, roles, allEmployees, myRequests]);
 
   const handleSelectRoute = (route: PaletteRoute) => {
-    recordRecent({ id: route.path, label: route.label, path: route.path });
+    recordRecent({
+      id: route.path,
+      label: route.label,
+      kind: "route",
+      path: route.path,
+    });
     onOpenChange(false);
     goTo(route.path);
   };
 
   const handleSelectAction = (action: PaletteAction) => {
-    recordRecent({ id: action.id, label: action.label });
+    recordRecent({
+      id: action.id,
+      label: action.label,
+      kind: "action",
+      ...(ACTION_PATHS[action.id] ? { path: ACTION_PATHS[action.id] } : {}),
+    });
     onOpenChange(false);
 
-    if (action.id === "start-day") {
-      goTo("/home");
-    } else if (action.id === "apply-leave") {
+    if (action.id === "apply-leave") {
       openLeaveSheet();
-    } else if (action.id === "approve-next") {
-      goTo("/approvals");
-    } else if (action.id === "find-employee") {
-      goTo("/employees");
-    } else if (action.id === "create-payroll-draft") {
-      goTo("/payroll-runs");
-    } else if (action.id === "onboard-employee") {
-      goTo("/onboard");
+    } else {
+      const to = ACTION_PATHS[action.id];
+      if (to) goTo(to);
     }
   };
 
+  const handleSelectRecent = (item: RecentItem) => {
+    onOpenChange(false);
+    if (item.kind === "person") {
+      if (onSelectPerson) onSelectPerson(item.id);
+      else goTo("/employees");
+      return;
+    }
+    if (item.kind === "request") {
+      goTo(REQUESTS_PATH);
+      return;
+    }
+    if (item.id === "apply-leave") {
+      openLeaveSheet();
+      return;
+    }
+    const to = item.path ?? ACTION_PATHS[item.id];
+    if (to) goTo(to);
+  };
+
   const handleSelectPerson = (person: ScopedPerson) => {
-    recordRecent({ id: person.id, label: person.name });
+    recordRecent({
+      id: person.id,
+      label: person.name,
+      kind: "person",
+      path: "/employees",
+    });
     onOpenChange(false);
     if (onSelectPerson) {
       onSelectPerson(person.id);
@@ -169,10 +233,7 @@ export function CommandPalette({
             {recent.map((item) => (
               <CommandItem
                 key={item.id}
-                onSelect={() => {
-                  onOpenChange(false);
-                  if (item.path) goTo(item.path);
-                }}
+                onSelect={() => handleSelectRecent(item)}
                 className="gap-2 text-xs"
               >
                 <History className="size-3.5 text-muted-foreground" />
@@ -197,12 +258,12 @@ export function CommandPalette({
                     {person.name}
                   </span>
                   {person.department && (
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       • {person.department}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   View profile
                 </span>
               </CommandItem>
@@ -212,21 +273,27 @@ export function CommandPalette({
 
         {/* Scoped Leave Requests Search Results */}
         {searchResults && searchResults.requests.length > 0 && (
-          <CommandGroup heading="My Leave Requests">
+          <CommandGroup heading="My leave requests">
             {searchResults.requests.map((req) => (
               <CommandItem
                 key={req.id}
                 onSelect={() => {
+                  recordRecent({
+                    id: `request:${req.id}`,
+                    label: `Leave on ${formatDayShortIst(req.date)}`,
+                    kind: "request",
+                    path: REQUESTS_PATH,
+                  });
                   onOpenChange(false);
-                  goTo("/requests");
+                  goTo(REQUESTS_PATH);
                 }}
                 className="flex items-center justify-between text-xs"
               >
                 <div className="flex items-center gap-2">
-                  <Calendar className="size-3.5 text-amber-500" />
-                  <span>Leave on {req.date}</span>
+                  <Calendar className="size-3.5 text-warning-text" />
+                  <span>Leave on {formatDayShortIst(req.date)}</span>
                 </div>
-                <span className="text-[11px] capitalize text-muted-foreground">
+                <span className="text-xs capitalize text-muted-foreground">
                   {req.status}
                 </span>
               </CommandItem>
@@ -246,7 +313,7 @@ export function CommandPalette({
                 <Zap className="size-3.5 text-primary" />
                 <div>
                   <div className="font-semibold">{action.label}</div>
-                  <div className="text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     {action.description}
                   </div>
                 </div>
@@ -269,8 +336,8 @@ export function CommandPalette({
                 <Compass className="size-3.5 text-muted-foreground" />
                 <span>{route.label}</span>
               </div>
-              <span className="text-[11px] text-muted-foreground">
-                {route.path}
+              <span className="text-xs text-muted-foreground">
+                {SECTION_LABELS[route.category]}
               </span>
             </CommandItem>
           ))}

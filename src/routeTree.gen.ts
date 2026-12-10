@@ -46,6 +46,7 @@ import { Route as AuthenticatedReimbursementsRouteImport } from './routes/_authe
 import { Route as AuthenticatedReportRouteImport } from './routes/_authenticated/report'
 import { Route as AuthenticatedRequestsRouteImport } from './routes/_authenticated/requests'
 import { Route as AuthenticatedSalaryRulesRouteImport } from './routes/_authenticated/salary-rules'
+import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSystemHealthRouteImport } from './routes/_authenticated/system-health'
 import { Route as AuthenticatedTaxDeclarationRouteImport } from './routes/_authenticated/tax-declaration'
 import { Route as AuthenticatedWorkHoursRouteImport } from './routes/_authenticated/work-hours'
@@ -261,6 +262,11 @@ const AuthenticatedSalaryRulesRoute =
     path: '/salary-rules',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSystemHealthRoute =
   AuthenticatedSystemHealthRouteImport.update({
     id: '/system-health',
@@ -414,6 +420,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/system-health': typeof AuthenticatedSystemHealthRoute
   '/tax-declaration': typeof AuthenticatedTaxDeclarationRoute
   '/work-hours': typeof AuthenticatedWorkHoursRoute
@@ -472,6 +479,7 @@ export interface FileRoutesByTo {
   '/report': typeof AuthenticatedReportRoute
   '/requests': typeof AuthenticatedRequestsRoute
   '/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/settings': typeof AuthenticatedSettingsRoute
   '/system-health': typeof AuthenticatedSystemHealthRoute
   '/tax-declaration': typeof AuthenticatedTaxDeclarationRoute
   '/work-hours': typeof AuthenticatedWorkHoursRoute
@@ -532,6 +540,7 @@ export interface FileRoutesById {
   '/_authenticated/report': typeof AuthenticatedReportRoute
   '/_authenticated/requests': typeof AuthenticatedRequestsRoute
   '/_authenticated/salary-rules': typeof AuthenticatedSalaryRulesRoute
+  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/system-health': typeof AuthenticatedSystemHealthRoute
   '/_authenticated/tax-declaration': typeof AuthenticatedTaxDeclarationRoute
   '/_authenticated/work-hours': typeof AuthenticatedWorkHoursRoute
@@ -592,6 +601,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/settings'
     | '/system-health'
     | '/tax-declaration'
     | '/work-hours'
@@ -650,6 +660,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/requests'
     | '/salary-rules'
+    | '/settings'
     | '/system-health'
     | '/tax-declaration'
     | '/work-hours'
@@ -709,6 +720,7 @@ export interface FileRouteTypes {
     | '/_authenticated/report'
     | '/_authenticated/requests'
     | '/_authenticated/salary-rules'
+    | '/_authenticated/settings'
     | '/_authenticated/system-health'
     | '/_authenticated/tax-declaration'
     | '/_authenticated/work-hours'
@@ -1014,6 +1026,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSalaryRulesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/settings': {
+      id: '/_authenticated/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/system-health': {
       id: '/_authenticated/system-health'
       path: '/system-health'
@@ -1189,6 +1208,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedReportRoute: typeof AuthenticatedReportRoute
   AuthenticatedRequestsRoute: typeof AuthenticatedRequestsRoute
   AuthenticatedSalaryRulesRoute: typeof AuthenticatedSalaryRulesRoute
+  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSystemHealthRoute: typeof AuthenticatedSystemHealthRoute
   AuthenticatedTaxDeclarationRoute: typeof AuthenticatedTaxDeclarationRoute
   AuthenticatedWorkHoursRoute: typeof AuthenticatedWorkHoursRoute
@@ -1230,6 +1250,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedReportRoute: AuthenticatedReportRoute,
   AuthenticatedRequestsRoute: AuthenticatedRequestsRoute,
   AuthenticatedSalaryRulesRoute: AuthenticatedSalaryRulesRoute,
+  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSystemHealthRoute: AuthenticatedSystemHealthRoute,
   AuthenticatedTaxDeclarationRoute: AuthenticatedTaxDeclarationRoute,
   AuthenticatedWorkHoursRoute: AuthenticatedWorkHoursRoute,

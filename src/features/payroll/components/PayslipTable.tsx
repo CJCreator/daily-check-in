@@ -1,9 +1,12 @@
-import { formatRupees } from "@/lib/format";
+import { formatDayShortIst, formatRupees, plural } from "@/lib/format";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field-error";
+import { Input } from "@/components/ui/input";
+import { ToggleGroup } from "@/components/ui/toggle-group";
 
 import { formatDays } from "@/lib/attendance";
 
@@ -45,7 +48,7 @@ function SettlementEarningsNote({ payslip }: { payslip: Payslip }) {
   const s = payslipSettlementLines(payslip);
   if (s.leaveEncashment <= 0 && s.gratuity <= 0) return null;
   return (
-    <div className="text-[11px] font-normal text-muted-foreground">
+    <div className="text-xs font-normal text-muted-foreground">
       {s.leaveEncashment > 0 && (
         <div>+ Leave encashment {formatMoney(s.leaveEncashment)}</div>
       )}
@@ -59,7 +62,7 @@ function SettlementRecoveriesNote({ payslip }: { payslip: Payslip }) {
   const s = payslipSettlementLines(payslip);
   if (s.noticeRecovery <= 0 && s.assetRecovery <= 0) return null;
   return (
-    <div className="text-[11px] font-normal text-muted-foreground">
+    <div className="text-xs font-normal text-muted-foreground">
       {s.noticeRecovery > 0 && (
         <div>incl. Notice recovery {formatMoney(s.noticeRecovery)}</div>
       )}
@@ -83,8 +86,133 @@ interface Props {
   pageSize: number;
   openItemizedModal: (payslip: Payslip) => void;
   saveDeduction: {
-    mutate: (vars: { payslipId: string; value?: number }) => void;
+    mutate: (
+      vars: { payslipId: string; value?: number },
+      options?: {
+        onSuccess?: () => void;
+        onError?: () => void;
+        onSettled?: () => void;
+      },
+    ) => void;
   };
+}
+
+/**
+ * Deductions cell input for a draft run. Saves only when the value changed
+ * and is valid; an empty box is an error, never a silent 0. The box shows the
+ * saved value again if the save fails or the row is refreshed.
+ */
+export function parseDeductionDraft(
+  draft: string,
+): { ok: true; value: number } | { ok: false; error: string } {
+  if (draft.trim() === "") {
+    return { ok: false, error: "Enter an amount, or 0 for none." };
+  }
+  const value = Number(draft);
+  if (!Number.isFinite(value) || value < 0) {
+    return { ok: false, error: "Enter 0 or more." };
+  }
+  return { ok: true, value };
+}
+
+function DeductionInput({
+  payslip,
+  saveDeduction,
+  className,
+}: {
+  payslip: Payslip;
+  saveDeduction: Props["saveDeduction"];
+  className?: string;
+}) {
+  const saved = String(payslip.deductions ?? 0);
+  const [draft, setDraft] = useState(saved);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+
+  // Re-sync when the saved value changes (refresh, or rollback after a failed save).
+  useEffect(() => {
+    setDraft(saved);
+    setError(null);
+  }, [saved]);
+
+  const errorId = `deduction-err-${payslip.id}`;
+
+  // A ref, not the status state: Enter then blur can call commit twice before a re-render.
+  const savingRef = useRef(false);
+
+  const commit = () => {
+    if (savingRef.current) return;
+    const parsed = parseDeductionDraft(draft);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setError(null);
+    if (parsed.value === Number(payslip.deductions)) return;
+    savingRef.current = true;
+    setStatus("saving");
+    saveDeduction.mutate(
+      { payslipId: payslip.id, value: parsed.value },
+      {
+        onSettled: () => {
+          savingRef.current = false;
+        },
+        onSuccess: () => {
+          setStatus("saved");
+          window.setTimeout(() => setStatus("idle"), 2000);
+        },
+        onError: () => {
+          setStatus("idle");
+          setDraft(savedRef.current);
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-0.5">
+      <div className="flex items-center gap-1">
+        <Input
+          type="number"
+          inputMode="decimal"
+          min={0}
+          step="0.01"
+          value={draft}
+          aria-label={`Deductions for ${payslip.employee_name}`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          aria-busy={status === "saving" || undefined}
+          disabled={status === "saving"}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (error) setError(null);
+          }}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+          }}
+          className={className}
+        />
+        {status === "saving" && (
+          <span className="text-xs text-muted-foreground" role="status">
+            Saving…
+          </span>
+        )}
+        {status === "saved" && (
+          <span
+            className="flex items-center gap-0.5 text-xs text-success-text"
+            role="status"
+          >
+            <Check className="size-3" aria-hidden="true" />
+            Saved
+          </span>
+        )}
+      </div>
+      <FieldError id={errorId}>{error}</FieldError>
+    </div>
+  );
 }
 
 export function PayslipTable({
@@ -173,30 +301,15 @@ export function PayslipTable({
           Showing {payslips.length} employee payslip
           {payslips.length === 1 ? "" : "s"}
         </span>
-        <div className="flex items-center gap-1 rounded-md border bg-muted/40 p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setViewMode("summary")}
-            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-              viewMode === "summary"
-                ? "bg-background text-foreground shadow-none"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Summary View
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("detailed")}
-            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-              viewMode === "detailed"
-                ? "bg-background text-foreground shadow-none"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Detailed Breakdown
-          </button>
-        </div>
+        <ToggleGroup
+          label="Payslip columns"
+          value={viewMode}
+          onValueChange={setViewMode}
+          options={[
+            { value: "summary", label: "Summary view" },
+            { value: "detailed", label: "Detailed breakdown" },
+          ]}
+        />
       </div>
 
       {/* Desktop 14-column spreadsheet (lg:block) */}
@@ -205,42 +318,78 @@ export function PayslipTable({
         className="hidden lg:block max-h-[70vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none"
       >
         <table className="w-full border-collapse text-sm">
+          <caption className="sr-only">
+            Payslips for this payroll run, one row per employee, with attendance
+            days, pay, deductions and net pay.
+          </caption>
           <thead className="sticky top-0 z-20 bg-muted text-xs">
             <tr>
-              <th className="sticky left-0 top-0 z-30 bg-muted px-3 py-2 text-left font-medium">
+              <th
+                scope="col"
+                className="sticky left-0 top-0 z-30 bg-muted px-3 py-2 text-left font-medium"
+              >
                 Employee
               </th>
               {PAYSLIP_DAY_COLUMNS.map((column) => (
                 <th
+                  scope="col"
                   key={column.key}
                   className="whitespace-nowrap px-2 py-2 text-right font-medium"
                 >
                   {column.label}
                 </th>
               ))}
-              <th className="px-2 py-2 text-right font-medium">Base</th>
-              <th className="px-2 py-2 text-right font-medium">Gross</th>
+              <th scope="col" className="px-2 py-2 text-right font-medium">
+                Base
+              </th>
+              <th scope="col" className="px-2 py-2 text-right font-medium">
+                Gross
+              </th>
               {viewMode === "detailed" ? (
                 <>
-                  <th className="px-2 py-2 text-right font-medium">Basic</th>
-                  <th className="px-2 py-2 text-right font-medium">HRA</th>
-                  <th className="px-2 py-2 text-right font-medium">Overtime</th>
-                  <th className="px-2 py-2 text-right font-medium">Special</th>
-                  <th className="px-2 py-2 text-right font-medium">PF</th>
-                  <th className="px-2 py-2 text-right font-medium">ESI</th>
-                  <th className="px-2 py-2 text-right font-medium">PT</th>
-                  <th className="px-2 py-2 text-right font-medium">TDS</th>
-                  <th className="px-2 py-2 text-right font-medium">Other</th>
-                  <th className="px-2 py-2 text-right font-medium">
-                    Total Ded.
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    Basic
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    HRA
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    Overtime
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    Special
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    PF
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    ESI
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    PT
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    TDS
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    Other
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium">
+                    Total deductions
                   </th>
                 </>
               ) : (
-                <th className="px-2 py-2 text-right font-medium">Deductions</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">
+                  Deductions
+                </th>
               )}
-              <th className="px-2 py-2 text-right font-medium">Net</th>
+              <th scope="col" className="px-2 py-2 text-right font-medium">
+                Net
+              </th>
               {selected.status === "published" && (
-                <th className="px-2 py-2 text-right font-medium">Form 16</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">
+                  Form 16
+                </th>
               )}
             </tr>
           </thead>
@@ -278,11 +427,11 @@ export function PayslipTable({
                   <div>{formatMoney(payslip.base_salary)}</div>
                   {subPeriodsOf(payslip).length > 1 && (
                     <div
-                      className="text-[11px] text-muted-foreground font-normal cursor-help"
+                      className="text-xs text-muted-foreground font-normal cursor-help"
                       title={subPeriodsOf(payslip)
                         .map(
                           (sp) =>
-                            `${sp.startDate} to ${sp.endDate}: ${formatRupees(Number(sp.baseSalary), { decimals: 2 })} (${formatRupees(Number(sp.dailyRate), { decimals: 2 })}/day) => ${formatRupees(Number(sp.grossPay), { decimals: 2 })}`,
+                            `${formatDayShortIst(sp.startDate)} to ${formatDayShortIst(sp.endDate)}: ${formatRupees(Number(sp.baseSalary), { decimals: "auto" })} (${formatRupees(Number(sp.dailyRate), { decimals: "auto" })}/day) => ${formatRupees(Number(sp.grossPay), { decimals: "auto" })}`,
                         )
                         .join("\n")}
                     >
@@ -328,30 +477,20 @@ export function PayslipTable({
                 <td className="px-2 py-1.5 text-right">
                   {selected.status === "draft" ? (
                     <div className="flex items-center justify-end gap-1">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        defaultValue={payslip.deductions}
-                        onBlur={(e) => {
-                          const value = Number(e.target.value);
-                          if (value !== payslip.deductions) {
-                            saveDeduction.mutate({
-                              payslipId: payslip.id,
-                              value,
-                            });
-                          }
-                        }}
-                        className="h-7 w-20 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                      <DeductionInput
+                        payslip={payslip}
+                        saveDeduction={saveDeduction}
+                        className="h-7 w-24 px-2 text-right tabular-nums"
                       />
                       <Button
                         variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-foreground shrink-0"
+                        aria-label={`Itemize deductions for ${payslip.employee_name}`}
                         title="Itemize deductions"
                         onClick={() => openItemizedModal(payslip)}
                       >
-                        <ListPlus className="h-3.5 w-3.5" />
+                        <ListPlus className="size-3.5" aria-hidden="true" />
                       </Button>
                     </div>
                   ) : (
@@ -364,12 +503,13 @@ export function PayslipTable({
                         Number(payslip.deduction_other ?? 0) > 0) && (
                         <Button
                           variant="ghost"
-                          size="sm"
-                          className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-foreground shrink-0"
+                          aria-label={`View itemized deductions for ${payslip.employee_name}`}
                           title="View itemized deductions"
                           onClick={() => openItemizedModal(payslip)}
                         >
-                          <ListPlus className="h-3 w-3" />
+                          <ListPlus className="size-3.5" aria-hidden="true" />
                         </Button>
                       )}
                     </div>
@@ -379,7 +519,7 @@ export function PayslipTable({
                 <td className="px-2 py-1.5 text-right font-medium tabular-nums">
                   {formatMoney(payslip.net_pay)}
                   {Number(payslip.reimbursements ?? 0) > 0 && (
-                    <div className="text-[11px] font-normal text-muted-foreground">
+                    <div className="text-xs font-normal text-muted-foreground">
                       incl. {formatMoney(Number(payslip.reimbursements))}{" "}
                       reimbursements
                     </div>
@@ -432,7 +572,7 @@ export function PayslipTable({
             <tfoot className="border-t bg-muted/40 text-xs">
               <tr>
                 <td className="sticky left-0 z-10 bg-muted/40 px-3 py-2 font-medium">
-                  {payslips.length} employee(s)
+                  {plural(payslips.length, "employee")}
                 </td>
                 <td colSpan={PAYSLIP_DAY_COLUMNS.length + 1} />
                 <td className="px-2 py-2 text-right font-medium tabular-nums">
@@ -502,7 +642,7 @@ export function PayslipTable({
                       {payslip.employee_name}
                     </div>
                     {Number(payslip.reimbursements ?? 0) > 0 && (
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         incl. {formatMoney(Number(payslip.reimbursements))}{" "}
                         reimbursements
                       </div>
@@ -510,8 +650,8 @@ export function PayslipTable({
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <div className="text-right">
-                      <div className="text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
-                        Net Pay
+                      <div className="text-xs uppercase tracking-wider text-muted-foreground font-medium">
+                        Net pay
                       </div>
                       <div className="font-semibold text-sm tabular-nums text-foreground">
                         {formatMoney(payslip.net_pay)}
@@ -530,20 +670,20 @@ export function PayslipTable({
                 {/* Core Figures: Base, Gross, Deductions */}
                 <div className="grid grid-cols-3 gap-2 py-1 text-xs">
                   <div>
-                    <span className="text-[11px] text-muted-foreground block">
+                    <span className="text-xs text-muted-foreground block">
                       Base
                     </span>
                     <span className="font-medium tabular-nums">
                       {formatMoney(payslip.base_salary)}
                     </span>
                     {subPeriodsOf(payslip).length > 1 && (
-                      <span className="text-[11px] text-muted-foreground block font-normal">
+                      <span className="text-xs text-muted-foreground block font-normal">
                         Prorated ({subPeriodsOf(payslip).length} rates)
                       </span>
                     )}
                   </div>
                   <div>
-                    <span className="text-[11px] text-muted-foreground block">
+                    <span className="text-xs text-muted-foreground block">
                       Gross
                     </span>
                     <span className="font-medium tabular-nums">
@@ -552,35 +692,25 @@ export function PayslipTable({
                     <SettlementEarningsNote payslip={payslip} />
                   </div>
                   <div>
-                    <span className="text-[11px] text-muted-foreground block">
+                    <span className="text-xs text-muted-foreground block">
                       Deductions
                     </span>
                     {selected.status === "draft" ? (
                       <div className="flex items-center gap-1 mt-0.5">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          defaultValue={payslip.deductions}
-                          onBlur={(e) => {
-                            const value = Number(e.target.value);
-                            if (value !== payslip.deductions) {
-                              saveDeduction.mutate({
-                                payslipId: payslip.id,
-                                value,
-                              });
-                            }
-                          }}
-                          className="h-7 w-20 rounded-md border bg-background px-1.5 text-right text-xs tabular-nums"
+                        <DeductionInput
+                          payslip={payslip}
+                          saveDeduction={saveDeduction}
+                          className="h-7 w-24 px-1.5 text-right text-xs tabular-nums"
                         />
                         <Button
                           variant="ghost"
-                          size="sm"
-                          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground shrink-0"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:text-foreground shrink-0"
+                          aria-label={`Itemize deductions for ${payslip.employee_name}`}
                           title="Itemize deductions"
                           onClick={() => openItemizedModal(payslip)}
                         >
-                          <ListPlus className="h-3.5 w-3.5" />
+                          <ListPlus className="size-3.5" aria-hidden="true" />
                         </Button>
                       </div>
                     ) : (
@@ -591,12 +721,13 @@ export function PayslipTable({
                           Number(payslip.deduction_other ?? 0) > 0) && (
                           <Button
                             variant="ghost"
-                            size="sm"
-                            className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground shrink-0"
+                            size="icon-sm"
+                            className="text-muted-foreground hover:text-foreground shrink-0"
+                            aria-label={`View itemized deductions for ${payslip.employee_name}`}
                             title="View itemized deductions"
                             onClick={() => openItemizedModal(payslip)}
                           >
-                            <ListPlus className="h-3 w-3" />
+                            <ListPlus className="size-3.5" aria-hidden="true" />
                           </Button>
                         )}
                       </div>
@@ -606,7 +737,7 @@ export function PayslipTable({
                 </div>
 
                 {/* Attendance Days */}
-                <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-muted/40 p-2 text-[11px]">
+                <div className="flex flex-wrap gap-x-3 gap-y-1 rounded bg-muted/40 p-2 text-xs">
                   {PAYSLIP_DAY_COLUMNS.map((column) => (
                     <div key={column.key} className="flex items-center gap-1">
                       <span className="text-muted-foreground">
@@ -621,8 +752,8 @@ export function PayslipTable({
 
                 {/* Detailed Breakdown (if detailed viewMode) */}
                 {viewMode === "detailed" && (
-                  <div className="border-t border-border/60 pt-2 space-y-1.5 text-[11px]">
-                    <div className="font-medium text-muted-foreground text-[11px] uppercase tracking-wider">
+                  <div className="border-t border-border/60 pt-2 space-y-1.5 text-xs">
+                    <div className="font-medium text-muted-foreground text-xs uppercase tracking-wider">
                       Breakdown
                     </div>
                     <div className="grid grid-cols-3 gap-x-2 gap-y-1">
@@ -686,17 +817,17 @@ export function PayslipTable({
               </div>
             ))}
 
-            {/* Run Totals for Mobile */}
+            {/* Run totals for Mobile */}
             <div className="rounded-md border border-border bg-muted/40 p-3 text-xs shadow-none space-y-2">
               <div className="flex items-center justify-between font-medium text-foreground">
-                <span>Run Totals</span>
-                <span className="text-muted-foreground text-[11px]">
+                <span>Run totals</span>
+                <span className="text-muted-foreground text-xs">
                   {payslips.length} employee{payslips.length === 1 ? "" : "s"}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <span className="text-[11px] text-muted-foreground block">
+                  <span className="text-xs text-muted-foreground block">
                     Gross
                   </span>
                   <span className="font-medium tabular-nums">
@@ -704,16 +835,16 @@ export function PayslipTable({
                   </span>
                 </div>
                 <div>
-                  <span className="text-[11px] text-muted-foreground block">
-                    Total Ded.
+                  <span className="text-xs text-muted-foreground block">
+                    Total deductions
                   </span>
                   <span className="font-medium tabular-nums">
                     {formatMoney(totals.gross - totals.net)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[11px] text-muted-foreground block">
-                    Net Pay
+                  <span className="text-xs text-muted-foreground block">
+                    Net pay
                   </span>
                   <span className="font-semibold tabular-nums text-foreground">
                     {formatMoney(totals.net)}
@@ -721,7 +852,7 @@ export function PayslipTable({
                 </div>
               </div>
               {viewMode === "detailed" && (
-                <div className="border-t border-border pt-2 grid grid-cols-4 gap-1.5 text-[11px]">
+                <div className="border-t border-border pt-2 grid grid-cols-4 gap-1.5 text-xs">
                   <div>
                     <span className="text-muted-foreground">Basic:</span>{" "}
                     <span className="tabular-nums font-medium">
@@ -786,8 +917,7 @@ export function PayslipTable({
           <div className="flex items-center gap-1">
             <Button
               variant="outline"
-              size="sm"
-              className="h-7 w-7 p-0"
+              size="icon-sm"
               disabled={currentPage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               aria-label="Previous page"
@@ -799,8 +929,7 @@ export function PayslipTable({
             </span>
             <Button
               variant="outline"
-              size="sm"
-              className="h-7 w-7 p-0"
+              size="icon-sm"
               disabled={currentPage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               aria-label="Next page"

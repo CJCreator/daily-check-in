@@ -34,14 +34,14 @@ function AuditRowView({ row }: { row: AuditRow }) {
         </TableCell>
         <TableCell className="text-xs">
           <div>{humanizeAction(row.action)}</div>
-          <div className="font-mono text-[11px] text-muted-foreground">
+          <div className="font-mono text-xs text-muted-foreground">
             {row.action}
           </div>
         </TableCell>
         <TableCell className="text-xs">
           <div>{row.entityType}</div>
           {row.entityId ? (
-            <div className="break-all font-mono text-[11px] text-muted-foreground">
+            <div className="break-all font-mono text-xs text-muted-foreground">
               {row.entityId}
             </div>
           ) : null}
@@ -50,7 +50,8 @@ function AuditRowView({ row }: { row: AuditRow }) {
           <div className="break-words">{summarizeMetadata(row.metadata)}</div>
           <button
             type="button"
-            className="mt-1 text-[11px] underline"
+            className="mt-1 text-xs underline"
+            aria-label={`${open ? "Hide" : "Show"} details for ${humanizeAction(row.action)} at ${formatIstTimestamp(row.createdAt)}`}
             aria-expanded={open}
             aria-controls={detailsId}
             onClick={() => setOpen((v) => !v)}
@@ -62,7 +63,7 @@ function AuditRowView({ row }: { row: AuditRow }) {
       {open ? (
         <TableRow>
           <TableCell colSpan={5} id={detailsId}>
-            <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 text-[11px]">
+            <pre className="max-h-72 overflow-auto rounded bg-muted/40 p-2 text-xs">
               {JSON.stringify(redactMetadata(row.metadata) ?? {}, null, 2)}
             </pre>
           </TableCell>

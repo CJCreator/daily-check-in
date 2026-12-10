@@ -142,7 +142,7 @@ export function getAllowedActionsForRoles(
   if (holdsAtLeast(roles, "attendance.mark", "self")) {
     actions.push({
       id: "start-day",
-      label: options?.isClockedIn ? "View Work Cockpit" : "Start Day",
+      label: options?.isClockedIn ? "View today" : "Check in",
       description: options?.isClockedIn
         ? "View shift progress on Home"
         : "1-action check-in and start work clock",

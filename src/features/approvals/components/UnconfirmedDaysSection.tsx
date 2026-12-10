@@ -22,18 +22,9 @@ import {
 } from "@/lib/unconfirmed-day.functions";
 import type { UnconfirmedDay } from "@/lib/worktime.server";
 import { toUserMessage } from "@/lib/user-message";
+import { formatDayShortIst } from "@/lib/format";
 
 const QUERY_KEY = ["approvals", "unconfirmed-days"] as const;
-
-function formatIstDate(iso: string): string {
-  return new Date(`${iso}T00:00:00+05:30`).toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    weekday: "short",
-  });
-}
 
 /** HH:MM in IST for a timestamp. */
 function istTime(iso: string | null): string {
@@ -133,7 +124,7 @@ export function UnconfirmedDaysSection() {
                     {day.employeeName}
                   </span>
                   <span className="tabular-nums text-xs text-muted-foreground">
-                    {formatIstDate(day.date)}
+                    {formatDayShortIst(day.date)}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     Logged in {istTime(day.checkInAt)}, logged out automatically{" "}
@@ -179,8 +170,8 @@ export function UnconfirmedDaysSection() {
             <DialogDescription>
               {open
                 ? open.mode === "absent"
-                  ? `${open.day.employeeName} will be marked absent (unpaid) on ${formatIstDate(open.day.date)}. Paid leave cannot be chosen here; if the day should be paid leave, ask HR before confirming.`
-                  : `Enter when ${open.day.employeeName} actually logged in and out on ${formatIstDate(open.day.date)} (IST). The day is then paid as worked. Automatic log-outs never count as overtime.`
+                  ? `${open.day.employeeName} will be marked absent (unpaid) on ${formatDayShortIst(open.day.date)}. Paid leave cannot be chosen here; if the day should be paid leave, ask HR before confirming.`
+                  : `Enter when ${open.day.employeeName} actually logged in and out on ${formatDayShortIst(open.day.date)} (IST). The day is then paid as worked. Automatic log-outs never count as overtime.`
                 : ""}
             </DialogDescription>
           </DialogHeader>

@@ -4,11 +4,19 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { QueryState } from "@/components/QueryState";
 import { DeclarationForm } from "@/features/tax/components/DeclarationForm";
 import { PreviousEmployerCard } from "@/features/tax/components/PreviousEmployerCard";
 import { Form16Button } from "@/features/tax/components/Form16Button";
 import { useSaveTaxDeclaration } from "@/features/tax/hooks/useTaxDeclaration";
+import { formatDateIst } from "@/lib/format";
 import { employeesQuery, meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getTaxDeclaration } from "@/lib/tax.functions";
@@ -18,7 +26,7 @@ import { getTodayInIst } from "@/lib/timezone";
 export const Route = createFileRoute("/_authenticated/tax-declaration")({
   head: () => ({
     meta: [
-      { title: "Tax Declaration — CheckInDaily" },
+      { title: "Tax declaration — CheckInDaily" },
       {
         name: "description",
         content:
@@ -48,11 +56,11 @@ function TaxDeclarationPage() {
   const save = useSaveTaxDeclaration(financialYear);
 
   return (
-    <AppShell title="Tax Declaration">
+    <AppShell title="Tax declaration">
       <div className="max-w-3xl space-y-5">
         <p className="text-sm text-muted-foreground">
           Payroll uses this to work out the TDS taken from your salary each
-          month. If you do not declare, the new regime applies with no
+          month. If you do not declare, the new tax regime applies with no
           investments. You can change it during the year and the remaining
           months adjust.
         </p>
@@ -78,21 +86,24 @@ function TaxDeclarationPage() {
           {isHr && (
             <div className="space-y-1">
               <label htmlFor="employee" className="text-xs font-medium">
-                Employee (read only)
+                Employee (view only)
               </label>
-              <select
-                id="employee"
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                className="h-9 min-w-56 rounded-md border bg-background px-2 text-sm"
+              <Select
+                value={employeeId || "me"}
+                onValueChange={(v) => setEmployeeId(v === "me" ? "" : v)}
               >
-                <option value="">My own declaration</option>
-                {(employees.data ?? []).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="employee" className="min-w-56">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="me">My own declaration</SelectItem>
+                  {(employees.data ?? []).map((emp) => (
+                    <SelectItem key={emp.id} value={emp.id}>
+                      {emp.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
         </div>
@@ -108,7 +119,7 @@ function TaxDeclarationPage() {
                   </h2>
                   <p className="text-xs text-muted-foreground">
                     {view.filed
-                      ? `Submitted. Last saved ${view.updatedAt?.slice(0, 10) ?? ""}.`
+                      ? `Submitted. Last saved ${view.updatedAt ? formatDateIst(view.updatedAt) : ""}.`
                       : view.readOnly
                         ? "Not filed. Payroll uses the new regime with no investments."
                         : "Not filed yet. Payroll uses the new regime with no investments until you save."}
@@ -124,6 +135,7 @@ function TaxDeclarationPage() {
               <DeclarationForm
                 key={`${view.employeeId}:${view.financialYear}:${view.updatedAt ?? "new"}`}
                 initial={view.declaration}
+                saved={Boolean(view.updatedAt)}
                 readOnly={view.readOnly}
                 saving={save.isPending}
                 onSave={(declaration) => save.mutateAsync(declaration)}

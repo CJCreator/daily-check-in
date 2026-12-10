@@ -25,19 +25,21 @@ import {
   saveCompanyProfile,
   type CompanyProfile,
 } from "@/lib/company.functions";
+import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
+import { toastError } from "@/lib/friendly-error";
 import { isHrAdmin, meQuery } from "@/lib/data";
 import { queryKeys } from "@/lib/queryKeys";
 
 export const Route = createFileRoute("/_authenticated/settings_/organization")({
   head: () => ({
     meta: [
-      { title: "Organization Settings — Attendance Tracker" },
+      { title: "Organization settings — CheckInDaily" },
       {
         name: "description",
         content:
           "Configure company profile, letterhead, payslip options, display aliases and notification templates.",
       },
-      { property: "og:title", content: "Organization Settings" },
+      { property: "og:title", content: "Organization settings" },
       {
         property: "og:description",
         content:
@@ -52,7 +54,7 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
 
 function OrganizationSettingsPage() {
   const queryClient = useQueryClient();
-  const { data: me } = useQuery(meQuery);
+  const { data: me, isPending: meLoading } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);
 
   // Server functions
@@ -92,6 +94,12 @@ function OrganizationSettingsPage() {
 
   const logo = useCompanyLogo(setProfileDraft);
 
+  // Warn before leaving with any tab unsaved; clears once saved (draft matches saved).
+  const anyDirty = (
+    ["profile", "payslip", "aliases"] as const satisfies readonly ProfileTab[]
+  ).some((tab) => isProfileTabDirty(tab, profile, profileDraft));
+  useUnsavedChangesWarning(anyDirty);
+
   // Each tab saves only its own fields, merged onto the last saved profile.
   const saveProfileMutation = useMutation({
     mutationFn: async (tab: ProfileTab) => {
@@ -109,13 +117,23 @@ function OrganizationSettingsPage() {
       queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
       toast.success(PROFILE_TAB_LABEL[tab].success);
     },
-    onError: (e: Error, tab) =>
-      toast.error(`${PROFILE_TAB_LABEL[tab].name}: ${e.message}`),
+    onError: (e: unknown, tab) =>
+      toastError(e, `${PROFILE_TAB_LABEL[tab].name} could not be saved.`),
   });
+
+  if (meLoading) {
+    return (
+      <AppShell title="Organization settings">
+        <p className="text-sm text-muted-foreground" role="status">
+          Loading...
+        </p>
+      </AppShell>
+    );
+  }
 
   if (!isHr) {
     return (
-      <AppShell title="Organization Settings">
+      <AppShell title="Organization settings">
         <p className="text-sm text-muted-foreground">
           Only HR / Admin can configure organization settings.
         </p>
@@ -133,7 +151,7 @@ function OrganizationSettingsPage() {
   );
 
   return (
-    <AppShell title="Organization Settings">
+    <AppShell title="Organization settings">
       <QueryState
         query={profileQ}
         loadingMessage="Loading organization profile..."
@@ -213,16 +231,15 @@ function OrganizationSettingsPage() {
               {/* Global Compliance & Financial Standard Banner */}
               <div className="rounded-md border border-border/80 bg-muted/40 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
                 <div className="flex items-center gap-2">
-                  <Shield className="size-4 text-emerald-800 dark:text-emerald-400 shrink-0" />
+                  <Shield className="size-4 text-success-text shrink-0" />
                   <span>
                     <strong>Fixed Domestic Currency:</strong> Indian Rupee (INR
                     ₹) • <strong>Operational Timezone:</strong> Asia/Kolkata
                     (IST)
                   </span>
                 </div>
-                <div className="text-[11px]">
-                  Compliant with Indian statutory payroll standards (PF, ESI,
-                  PT).
+                <div className="text-xs">
+                  Supports PF, ESI and PT calculations.
                 </div>
               </div>
             </div>

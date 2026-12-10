@@ -2,6 +2,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { toastError } from "@/lib/friendly-error";
 import type { PayrollRun, Payslip } from "@/lib/payroll";
 import {
   exportEpfEcrFn,
@@ -101,9 +102,9 @@ export function usePayrollExports(
         toast.success("Downloaded the run summary.");
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : undefined;
-      toast.error(
-        `Could not download the ${EXPORT_NAMES[type]}. ${message ?? "Try again."}`,
+      toastError(
+        err,
+        `Could not download the ${EXPORT_NAMES[type]}. Try again.`,
       );
     } finally {
       setIsExportingReport(false);
@@ -124,11 +125,9 @@ export function usePayrollExports(
     try {
       setIsExportingBank(true);
       await exportBankPayoutBatch(selected.id);
-      toast.success("Bank payout batch file generated");
+      toast.success("Bank payout file created");
     } catch (err) {
-      toast.error(
-        `Could not export bank payout: ${err instanceof Error ? err.message : "Unknown error."}`,
-      );
+      toastError(err, "Could not create the bank payout file. Try again.");
     } finally {
       setIsExportingBank(false);
     }

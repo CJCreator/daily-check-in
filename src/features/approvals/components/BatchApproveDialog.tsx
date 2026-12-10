@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatDayShortIst } from "@/lib/format";
 import { employeesQuery, scopedRequestsQuery } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
@@ -157,20 +158,20 @@ export function BatchApproveDialog({
             <div className="rounded border border-destructive/30 bg-destructive/5 p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 font-semibold text-destructive-text">
-                  <AlertTriangle className="size-3.5 text-destructive" />
-                  Flagged Coverage Conflicts ({conflictItems.length})
+                  <AlertTriangle className="size-3.5 text-destructive-text" />
+                  Flagged coverage conflicts ({conflictItems.length})
                 </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-1.5 text-[11px] text-destructive-text hover:bg-destructive/10"
+                  className="h-6 px-1.5 text-xs text-destructive-text hover:bg-destructive/10"
                   onClick={uncheckAllConflicts}
                 >
                   Uncheck all conflicts
                 </Button>
               </div>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 The following requests have team coverage conflicts. Uncheck
                 conflict rows to approve only routine requests.
               </p>
@@ -200,13 +201,13 @@ export function BatchApproveDialog({
                         <span className="font-medium text-foreground">
                           {empName}
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive-text">
+                        <span className="inline-flex items-center gap-1 rounded border border-destructive/40 bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive-text">
                           <AlertTriangle className="size-2.5" />
-                          Coverage Conflict
+                          Coverage conflict
                         </span>
                       </div>
                       <span className="text-muted-foreground tabular-nums">
-                        {request.date}
+                        {formatDayShortIst(request.date)}
                       </span>
                     </label>
                   );
@@ -216,11 +217,11 @@ export function BatchApproveDialog({
           )}
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-muted-foreground font-medium text-[11px]">
+            <div className="flex items-center justify-between text-muted-foreground font-medium text-xs">
               <span>
                 {conflictItems.length > 0
-                  ? `Routine Requests (${routineItems.length})`
-                  : `Selected Requests (${selectedList.length})`}
+                  ? `Routine requests (${routineItems.length})`
+                  : `Selected requests (${selectedList.length})`}
               </span>
               <span>
                 {checkedIds.size} of {selectedList.length} to approve
@@ -255,7 +256,7 @@ export function BatchApproveDialog({
                         </span>
                       </div>
                       <span className="text-muted-foreground tabular-nums">
-                        {request.date}
+                        {formatDayShortIst(request.date)}
                       </span>
                     </label>
                   );
@@ -274,7 +275,7 @@ export function BatchApproveDialog({
               htmlFor="approvals-batch-approve-comment"
               className="text-xs"
             >
-              Optional Approval Comment
+              Optional approval comment
             </Label>
             <Input
               id="approvals-batch-approve-comment"
@@ -321,7 +322,7 @@ export function BatchApproveDialog({
               setBatchModalOpen(false);
             }}
           >
-            Confirm Batch Approval
+            Confirm batch approval
           </Button>
         </DialogFooter>
       </DialogContent>

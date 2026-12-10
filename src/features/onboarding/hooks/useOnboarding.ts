@@ -16,6 +16,7 @@ import {
   updateOnboardingTask,
 } from "@/lib/onboarding-checklist.functions";
 import type { TaskOwner } from "@/lib/onboarding-checklist";
+import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 
 export const onboardingTasksQuery = (owner: TaskOwner | "all") =>
@@ -39,8 +40,7 @@ export const onboardingSettingsQuery = queryOptions({
   queryFn: () => getOnboardingSettings(),
 });
 
-const fail = (e: unknown) =>
-  toast.error(e instanceof Error ? e.message : "Something went wrong.");
+const fail = (e: unknown) => toastError(e, "Something went wrong.");
 
 export function useOnboardingMutations() {
   const qc = useQueryClient();

@@ -2,7 +2,13 @@ import { CheckCircle2, Clock, FileText, ShieldCheck } from "lucide-react";
 import type { OffboardingState } from "./types";
 
 export function OffboardingMetrics({ o }: { o: OffboardingState }) {
-  const { noticeCount, clearanceCount, draftCount, settledCount } = o;
+  const {
+    noticeCount,
+    clearanceCount,
+    draftCount,
+    settledCount,
+    alumniPortalDays,
+  } = o;
   return (
     <>
       {/* Metric Cards Banner */}
@@ -10,60 +16,62 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
         <div className="rounded-md border bg-card p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Serving Notice
+              Serving notice
             </span>
-            <Clock className="size-4 text-amber-500" />
+            <Clock className="size-4 text-warning-text" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight">
             {noticeCount}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Daily check-in active until LWD
+          <p className="text-xs text-muted-foreground">
+            Can still check in until the last working day
           </p>
         </div>
 
         <div className="rounded-md border bg-card p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Clearance Pending
+              Clearance pending
             </span>
-            <ShieldCheck className="size-4 text-sky-500" />
+            <ShieldCheck className="size-4 text-info-text" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight">
             {clearanceCount}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            LWD reached; hardware & dues check
+          <p className="text-xs text-muted-foreground">
+            Last working day reached. Assets and dues are being checked
           </p>
         </div>
 
         <div className="rounded-md border bg-card p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Settlement Drafted
+              Settlement drafted
             </span>
-            <FileText className="size-4 text-purple-500" />
+            <FileText className="size-4 text-muted-foreground" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight">
             {draftCount}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            F&F numbers calculated; awaiting lock
+          <p className="text-xs text-muted-foreground">
+            Final settlement worked out, waiting to be locked
           </p>
         </div>
 
         <div className="rounded-md border bg-card p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
-              Settled &amp; Archived
+              Settled and archived
             </span>
-            <CheckCircle2 className="size-4 text-emerald-500" />
+            <CheckCircle2 className="size-4 text-success-text" />
           </div>
           <div className="mt-2 text-2xl font-bold tracking-tight">
             {settledCount}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Locked; 90-day alumni vault
+          <p className="text-xs text-muted-foreground">
+            {alumniPortalDays != null
+              ? `Locked. Former employees keep access for ${alumniPortalDays} days`
+              : "Locked. Former employees keep limited access"}
           </p>
         </div>
       </div>

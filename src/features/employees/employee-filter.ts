@@ -6,6 +6,8 @@ export type EmployeesSearchParams = {
   teamId?: string | undefined;
   sort?: "name" | "team" | "role" | undefined;
   order?: "asc" | "desc" | undefined;
+  /** Opens this person's profile dialog, so a person can be linked to. */
+  employee?: string | undefined;
 };
 
 export function filterAndSortEmployees({

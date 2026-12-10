@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
+import { Loader2 } from "lucide-react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
@@ -23,7 +24,11 @@ const buttonVariants = cva(
         default: "h-9 px-4 py-2 max-md:h-11 max-md:min-h-[44px]",
         sm: "h-8 rounded-md px-3 text-xs max-md:h-11 max-md:min-h-[44px]",
         lg: "h-10 rounded-md px-8 max-md:h-11 max-md:min-h-[44px]",
+        // Icon-only button. Always 44px. Always give it an aria-label.
         icon: "h-11 w-11 min-h-[44px] min-w-[44px]",
+        // Compact icon-only button on desktop, 44px on phones. Needs an aria-label too.
+        "icon-sm":
+          "h-9 w-9 max-md:h-11 max-md:w-11 max-md:min-h-[44px] max-md:min-w-[44px]",
       },
     },
     defaultVariants: {
@@ -38,6 +43,8 @@ interface ButtonProps
     React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Shows a spinner, sets aria-busy and blocks clicks. Ignored with asChild. */
+  loading?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }
 
@@ -46,16 +53,36 @@ const Button = ({
   variant,
   size,
   asChild = false,
+  loading = false,
+  disabled,
+  children,
   ref,
   ...props
 }: ButtonProps) => {
-  const Comp = asChild ? Slot : "button";
+  const classes = cn(buttonVariants({ variant, size, className }));
+  if (asChild) {
+    return (
+      <Slot
+        className={classes}
+        ref={ref}
+        {...(disabled === undefined ? {} : { disabled })}
+        {...props}
+      >
+        {children}
+      </Slot>
+    );
+  }
   return (
-    <Comp
-      className={cn(buttonVariants({ variant, size, className }))}
+    <button
+      className={classes}
       ref={ref}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
-    />
+    >
+      {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+      {children}
+    </button>
   );
 };
 Button.displayName = "Button";

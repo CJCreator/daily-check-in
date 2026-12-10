@@ -1,5 +1,6 @@
 import { downloadWorkbook } from "@/lib/bulk-upload";
-import type { CustomDeductionItem, Payslip } from "@/lib/payroll";
+import { formatDateIst, formatInr as sharedFormatInr } from "@/lib/format";
+import type { CustomDeductionItem, PayrollRun, Payslip } from "@/lib/payroll";
 import {
   oneTimeTotalsByEmployee,
   REGISTER_ONE_TIME_HEADERS,
@@ -229,14 +230,17 @@ export function paymentBatchesQueryKey(runId: string) {
   return ["payroll", "payment-batches", runId] as const;
 }
 
-/** Money as INR in en-IN format, for example "₹1,23,456.00". */
+/** Money as INR in en-IN format, paise only when there are any: "₹1,23,456" or "₹1,23,456.50". */
 export function formatInr(amount: number): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(Number(amount ?? 0));
+  return sharedFormatInr(Number(amount ?? 0), { decimals: "auto" });
+}
+
+/** A pay period for display, for example "1 Nov 2026 – 30 Nov 2026". */
+export function formatPeriodRange(
+  start: string | null | undefined,
+  end: string | null | undefined,
+): string {
+  return `${formatDateIst(start)} – ${formatDateIst(end)}`;
 }
 
 /** A timestamp as an IST date and time, for example "1 Dec 2026, 3:45 pm IST". */
@@ -301,4 +305,25 @@ export function applyDeductionToPayslips(
         : p.manual_deductions,
     };
   });
+}
+const OVERLAP_REASON =
+  "Another run covers the same dates. Remove the duplicate run first.";
+
+/** Why Finalize is off, in plain words. Null when it can be used. */
+export function finalizeBlockedReason(
+  run: Pick<PayrollRun, "needs_recalc">,
+  payslipCount: number,
+  hasConflicts: boolean,
+): string | null {
+  if (payslipCount === 0)
+    return "There are no payslips yet. Recalculate wages first.";
+  if (hasConflicts) return OVERLAP_REASON;
+  if (run.needs_recalc)
+    return "Attendance changed after this run was calculated. Recalculate wages first.";
+  return null;
+}
+
+/** Why Publish is off, in plain words. Null when it can be used. */
+export function publishBlockedReason(hasConflicts: boolean): string | null {
+  return hasConflicts ? OVERLAP_REASON : null;
 }

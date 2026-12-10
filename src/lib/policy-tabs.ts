@@ -16,11 +16,11 @@ type PolicyTab = {
 
 export const POLICY_TABS: readonly PolicyTab[] = [
   { id: "shifts", label: "Shifts", permission: "policies.manage" },
-  { id: "leave-rules", label: "Leave Rules", permission: "policies.manage" },
-  { id: "exit", label: "Exit Policy", permission: "fnf.settle" },
+  { id: "leave-rules", label: "Leave rules", permission: "policies.manage" },
+  { id: "exit", label: "Exit policy", permission: "fnf.settle" },
   {
     id: "balances",
-    label: "Leave Balances",
+    label: "Leave balances",
     permission: "leave.balance.adjust",
   },
 ];

@@ -62,11 +62,11 @@ function RulesForm({ rules }: { rules: ClaimRules }) {
       {!rules.ready && (
         <p
           role="status"
-          className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs"
+          className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground"
         >
-          Claim rules can be set once the pending database update (0136 claim
-          rules) is applied. Until then there are no caps, no claim is taxed and
-          no claim needs an extra approval.
+          Claim rules can be set once a pending update (0136, claim rules) is
+          applied to your account. Until then there are no caps, no claim is
+          taxed and no claim needs an extra approval.
         </p>
       )}
       <div className="max-w-sm space-y-1.5">

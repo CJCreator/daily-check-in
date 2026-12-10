@@ -56,41 +56,55 @@ function AccessPage() {
                 ? showHistory
                 : requested !== undefined;
           const active: AccessTab = allowed && requested ? requested : "matrix";
+          const blocked =
+            (requested === "managers" || requested === "history") && !allowed;
           return (
-            <Tabs
-              value={active}
-              onValueChange={(tab) => {
-                if (isAccessTab(tab)) void navigate({ search: { tab } });
-              }}
-              className="space-y-4"
-            >
-              <TabsList>
-                <TabsTrigger value="matrix">Matrix</TabsTrigger>
-                <TabsTrigger value="people">People and roles</TabsTrigger>
+            <>
+              {blocked && (
+                <p
+                  role="status"
+                  className="mb-4 rounded-md border border-info/30 bg-info/10 px-3 py-2 text-sm"
+                >
+                  You don&apos;t have access to the{" "}
+                  {requested === "managers" ? "Manager teams" : "Grant history"}{" "}
+                  tab, so the Matrix tab is shown instead.
+                </p>
+              )}
+              <Tabs
+                value={active}
+                onValueChange={(tab) => {
+                  if (isAccessTab(tab)) void navigate({ search: { tab } });
+                }}
+                className="space-y-4"
+              >
+                <TabsList>
+                  <TabsTrigger value="matrix">Matrix</TabsTrigger>
+                  <TabsTrigger value="people">People and roles</TabsTrigger>
+                  {showManagers && (
+                    <TabsTrigger value="managers">Manager teams</TabsTrigger>
+                  )}
+                  {showHistory && (
+                    <TabsTrigger value="history">Grant history</TabsTrigger>
+                  )}
+                </TabsList>
+                <TabsContent value="matrix">
+                  <PermissionMatrix />
+                </TabsContent>
+                <TabsContent value="people">
+                  <PeopleRolesPanel context={context} />
+                </TabsContent>
                 {showManagers && (
-                  <TabsTrigger value="managers">Manager teams</TabsTrigger>
+                  <TabsContent value="managers">
+                    <ManagerTeamsPanel />
+                  </TabsContent>
                 )}
                 {showHistory && (
-                  <TabsTrigger value="history">Grant history</TabsTrigger>
+                  <TabsContent value="history">
+                    <GrantHistoryPanel />
+                  </TabsContent>
                 )}
-              </TabsList>
-              <TabsContent value="matrix">
-                <PermissionMatrix />
-              </TabsContent>
-              <TabsContent value="people">
-                <PeopleRolesPanel context={context} />
-              </TabsContent>
-              {showManagers && (
-                <TabsContent value="managers">
-                  <ManagerTeamsPanel />
-                </TabsContent>
-              )}
-              {showHistory && (
-                <TabsContent value="history">
-                  <GrantHistoryPanel />
-                </TabsContent>
-              )}
-            </Tabs>
+              </Tabs>
+            </>
           );
         }}
       </QueryState>

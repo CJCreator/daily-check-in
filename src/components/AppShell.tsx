@@ -1,5 +1,4 @@
 import * as React from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import logoMark from "@/assets/logo-mark-cropped.png";
 import { isArchivedStatus } from "@/lib/fnf";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -14,6 +13,7 @@ import {
   LogOut,
   Menu,
   Search,
+  ShieldAlert,
   User,
   Wallet,
   X,
@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CommandPalette } from "@/components/CommandPalette";
+import { announce } from "@/components/LiveAnnouncer";
 import { LeaveSheetHost } from "@/components/leave/LeaveSheetHost";
 import { EmployeeProfileDialog } from "@/components/EmployeeProfileDialog";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -36,6 +37,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +62,10 @@ import {
   resolveRoleLabel,
   scopedRequestsQuery,
 } from "@/lib/data";
+import {
+  ACCESS_DENIED_NOTICE,
+  takeAccessDeniedNotice,
+} from "@/lib/session-return";
 import { clearPendingRecords, countPendingRecords } from "@/lib/pending-store";
 import {
   AlertDialog,
@@ -73,7 +84,7 @@ import {
   getManageHubs,
   getMobileBarNav,
   getPageTitle,
-  getPrimaryNav,
+  getPrimaryNavSplit,
   type NavPath,
 } from "@/lib/nav";
 import {
@@ -106,11 +117,13 @@ function NavLink({
   label,
   onClick,
   onPrefetch,
+  className,
 }: {
   to: NavPath;
   label: string;
   onClick?: () => void;
   onPrefetch?: () => void;
+  className?: string;
 }) {
   return (
     <Link
@@ -118,7 +131,10 @@ function NavLink({
       onClick={onClick}
       onMouseEnter={onPrefetch}
       onFocus={onPrefetch}
-      className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        className,
+      )}
       activeProps={{ className: "bg-accent text-foreground font-semibold" }}
     >
       {label}
@@ -153,7 +169,9 @@ export function AppShell({
 
   // One menu list drives the header, the mobile bar, the headings and the page width.
   const navOpts = { skipLevelOverride, isSettledAlumni };
-  const primaryNav = getPrimaryNav(roles, navOpts);
+  // `main` always shows in the header. `more` (Payslips, Documents) folds into a menu on laptop widths.
+  const { main: mainNav, more: moreNav } = getPrimaryNavSplit(roles, navOpts);
+  const primaryNav = [...mainNav, ...moreNav];
   const mobileBarNav = getMobileBarNav(roles, navOpts);
   const manageHubs = getManageHubs(roles, navOpts);
   const launcherLabel = getLauncherLabel(manageHubs);
@@ -228,8 +246,27 @@ export function AppShell({
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
-  const navToggleRef = useRef<HTMLButtonElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
+  const [accessNotice, setAccessNotice] = useState(false);
+  // "Ctrl K" until we know the person is on a Mac.
+  const [isMac, setIsMac] = useState(false);
+  const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
+  // Which idle warnings have already been spoken to screen readers in this countdown.
+  const announcedRef = useRef<{ minute: boolean; final: boolean }>({
+    minute: false,
+    final: false,
+  });
+
+  useEffect(() => {
+    setIsMac(
+      /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent),
+    );
+  }, []);
+
+  // A page that was closed to this person sends them here with a one-time flag; keep the notice
+  // on screen until they dismiss it (a toast disappears before it can be read).
+  useEffect(() => {
+    if (takeAccessDeniedNotice()) setAccessNotice(true);
+  }, []);
 
   // Global Cmd+K / Ctrl+K keyboard shortcut
   useEffect(() => {
@@ -242,23 +279,6 @@ export function AppShell({
     window.addEventListener("keydown", handlePaletteShortcut);
     return () => window.removeEventListener("keydown", handlePaletteShortcut);
   }, []);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-
-    const firstLink =
-      drawerRef.current?.querySelector<HTMLElement>("a, button");
-    firstLink?.focus();
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMobileOpen(false);
-        navToggleRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileOpen]);
 
   async function signOut(options?: { keepPendingRecords?: boolean }) {
     // Read the user id before the cache is cleared; clears only this user's pending records.
@@ -356,7 +376,19 @@ export function AppShell({
         signOutRef.current({ keepPendingRecords: true });
       } else if (remainingMs <= WARNING_WINDOW_MS) {
         setCountdownSeconds(Math.ceil(remainingMs / 1000));
+        // The on-screen number changes every second, so speak only two moments.
+        if (!announcedRef.current.minute) {
+          announcedRef.current.minute = true;
+          announce(
+            "You will be signed out in 1 minute because of inactivity. Press any key to stay signed in.",
+          );
+        }
+        if (remainingMs <= 10000 && !announcedRef.current.final) {
+          announcedRef.current.final = true;
+          announce("You will be signed out in 10 seconds.", "assertive");
+        }
       } else {
+        announcedRef.current = { minute: false, final: false };
         setCountdownSeconds((prev) => (prev !== null ? null : prev));
       }
     }, 1000);
@@ -381,21 +413,20 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
-            {/* Nav toggle button below 1400px (F71: replaces the old lg:hidden toggle that overflowed at 1024–1366px) */}
-            <button
-              ref={navToggleRef}
-              onClick={() => setMobileOpen(!mobileOpen)}
-              className="h-11 w-11 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-[1400px]:hidden"
+            {/* Menu button for tablets and small laptops. Phones use the bottom bar instead, so
+                there is only one way to open the menu at each width. */}
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => setMobileOpen(true)}
+              className="text-muted-foreground hover:text-foreground max-md:hidden min-[1280px]:hidden"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-drawer"
+              aria-haspopup="dialog"
             >
-              {mobileOpen ? (
-                <X className="size-4" />
-              ) : (
-                <Menu className="size-4" />
-              )}
-            </button>
+              <Menu className="size-4" />
+            </Button>
             <Link
               to="/home"
               onMouseEnter={() => handlePrefetch("/home")}
@@ -424,9 +455,12 @@ export function AppShell({
               </span>
             </Link>
 
-            {/* Desktop Navigation starting at 1400px without wrapping (F71) */}
-            <nav className="hidden min-[1400px]:flex items-center gap-1">
-              {primaryNav.map((item) => (
+            {/* Header links from 1280px. Payslips and Documents sit in the More menu until 1400px. */}
+            <nav
+              aria-label="Main"
+              className="hidden min-[1280px]:flex items-center gap-1"
+            >
+              {mainNav.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -434,13 +468,26 @@ export function AppShell({
                   onPrefetch={() => handlePrefetch(item.to)}
                 />
               ))}
+              {moreNav.map((item) => (
+                <span key={item.to} className="hidden min-[1400px]:inline-flex">
+                  <NavLink
+                    to={item.to}
+                    label={item.label}
+                    onPrefetch={() => handlePrefetch(item.to)}
+                  />
+                </span>
+              ))}
 
-              {/* Manage Launcher Hubs for Managers and HR */}
-              {manageHubs.length > 0 && (
+              {/* One menu: the Manage hubs, plus the More links while they are hidden from the bar. */}
+              {(manageHubs.length > 0 || moreNav.length > 0) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      className="flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      type="button"
+                      className={cn(
+                        "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        manageHubs.length === 0 && "min-[1400px]:hidden",
+                      )}
                       aria-label={`Open ${launcherLabel.toLowerCase()} menu`}
                     >
                       <LayoutGrid className="size-3.5 text-primary" />
@@ -452,30 +499,53 @@ export function AppShell({
                     align="start"
                     className="w-80 p-3 shadow-sm border bg-popover"
                   >
-                    <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-2 pb-2 border-b">
-                      {launcherLabel === "Manage" ? "Management Hubs" : "More"}
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 pt-2">
-                      {manageHubs.map((hub) => (
-                        <div key={hub.id} className="space-y-1">
-                          <div className="px-2 text-xs font-semibold text-foreground">
-                            {hub.label}
-                          </div>
-                          <div className="space-y-0.5">
-                            {hub.links.map((link) => (
-                              <DropdownMenuItem key={link.to} asChild>
-                                <Link
-                                  to={link.to}
-                                  className="w-full text-xs cursor-pointer rounded px-2 py-1 hover:bg-accent"
-                                >
-                                  {link.label}
-                                </Link>
-                              </DropdownMenuItem>
-                            ))}
-                          </div>
+                    {moreNav.length > 0 && (
+                      <div className="min-[1400px]:hidden pb-2 mb-2 border-b">
+                        <div className="px-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                          {launcherLabel === "Manage" ? "More pages" : "Pages"}
                         </div>
-                      ))}
-                    </div>
+                        {moreNav.map((item) => (
+                          <DropdownMenuItem key={item.to} asChild>
+                            <Link
+                              to={item.to}
+                              className="w-full text-xs cursor-pointer rounded px-2 py-1 hover:bg-accent"
+                            >
+                              {item.label}
+                            </Link>
+                          </DropdownMenuItem>
+                        ))}
+                      </div>
+                    )}
+                    {manageHubs.length > 0 && (
+                      <>
+                        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 pb-2 border-b">
+                          {launcherLabel === "Manage"
+                            ? "Management hubs"
+                            : "More"}
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 pt-2">
+                          {manageHubs.map((hub) => (
+                            <div key={hub.id} className="space-y-1">
+                              <div className="px-2 text-xs font-semibold text-foreground">
+                                {hub.label}
+                              </div>
+                              <div className="space-y-0.5">
+                                {hub.links.map((link) => (
+                                  <DropdownMenuItem key={link.to} asChild>
+                                    <Link
+                                      to={link.to}
+                                      className="w-full text-xs cursor-pointer rounded px-2 py-1 hover:bg-accent"
+                                    >
+                                      {link.label}
+                                    </Link>
+                                  </DropdownMenuItem>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -489,12 +559,12 @@ export function AppShell({
               onClick={() => setPaletteOpen(true)}
               className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer min-h-[44px]"
               aria-label="Open command palette"
-              title="Search and commands (⌘K or Ctrl+K)"
+              title={`Search and commands (${shortcutLabel})`}
             >
               <Search className="size-3.5" />
-              <span className="hidden md:inline">Search...</span>
-              <kbd className="hidden md:inline-flex pointer-events-none h-4 select-none items-center gap-0.5 rounded border bg-muted px-1 font-mono text-[11px] font-medium text-muted-foreground">
-                ⌘K
+              <span className="hidden md:inline">Search…</span>
+              <kbd className="hidden md:inline-flex pointer-events-none h-4 select-none items-center gap-0.5 rounded border bg-muted px-1 font-mono text-xs font-medium text-muted-foreground">
+                {shortcutLabel}
               </kbd>
             </button>
 
@@ -503,8 +573,8 @@ export function AppShell({
                 to="/home"
                 title={
                   isClockedIn
-                    ? "Shift is actively running — click to view cockpit"
-                    : "Not clocked in today — click to check in"
+                    ? "Your shift is running. Open Home to check out."
+                    : "You have not checked in today. Open Home to check in."
                 }
                 className="hidden min-[360px]:inline-flex hover:opacity-90 transition-opacity"
               >
@@ -516,100 +586,30 @@ export function AppShell({
               type="button"
               onClick={() => setProfileOpen(true)}
               title="View your profile"
-              className="hidden max-w-[9rem] text-right sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
+              className="hidden max-w-[9rem] sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
             >
               <div className="truncate text-xs font-medium leading-tight underline decoration-dotted underline-offset-2">
                 {me?.employee?.name ?? me?.email}
               </div>
-              <div className="truncate text-[11px] leading-tight text-muted-foreground">
+              <div className="truncate text-xs leading-tight text-muted-foreground">
                 {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") ||
                   "—"}
               </div>
             </button>
             <ThemeToggle />
             <NotificationBell />
-            <button
+            <Button
+              variant="outline"
+              size="icon"
               onClick={requestSignOut}
               aria-label="Sign out"
               title="Sign out"
-              className="h-11 w-11 min-h-[44px] min-w-[44px] flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
             >
               <LogOut className="size-4" />
-            </button>
+            </Button>
           </div>
         </div>
-
-        {/* Mobile / Tablet Drawer (Ticket 05 & Ticket 26) */}
-        <DialogPrimitive.Root open={mobileOpen} onOpenChange={setMobileOpen}>
-          {mobileOpen && (
-            <DialogPrimitive.Content
-              id="mobile-nav-drawer"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Navigation menu"
-              ref={drawerRef}
-              className="border-t border-border bg-card px-4 py-3 min-[1400px]:hidden duration-200 animate-in fade-in-0 slide-in-from-top-1 ease-out"
-            >
-              <DialogPrimitive.Title className="sr-only">
-                Navigation menu
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="sr-only">
-                Main navigation links
-              </DialogPrimitive.Description>
-              <nav className="flex flex-col gap-1">
-                <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Daily Destinations
-                </div>
-                {primaryNav.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    label={item.label}
-                    onClick={() => setMobileOpen(false)}
-                    onPrefetch={() => handlePrefetch(item.to)}
-                  />
-                ))}
-
-                {manageHubs.length > 0 && (
-                  <div className="pt-2">
-                    <div className="px-2.5 py-1 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      {launcherLabel === "Manage" ? "Management Hubs" : "More"}
-                    </div>
-                    {manageHubs.map((hub) => (
-                      <div key={hub.id} className="py-1">
-                        <div className="px-2.5 text-xs font-semibold text-foreground">
-                          {hub.label}
-                        </div>
-                        <div className="flex flex-col gap-0.5 pt-0.5">
-                          {hub.links.map((link) => (
-                            <NavLink
-                              key={link.to}
-                              to={link.to}
-                              label={link.label}
-                              onClick={() => setMobileOpen(false)}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    setProfileOpen(true);
-                  }}
-                  className="mt-2 flex items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
-                >
-                  <User className="size-4" />
-                  <span>View My Profile</span>
-                </button>
-              </nav>
-            </DialogPrimitive.Content>
-          )}
-        </DialogPrimitive.Root>
       </header>
 
       {/* Main Content Area */}
@@ -617,10 +617,34 @@ export function AppShell({
         id="main-content"
         tabIndex={-1}
         className={cn(
-          "mx-auto px-4 pt-6 pb-20 lg:pb-6 outline-none",
+          "mx-auto px-4 pt-6 pb-20 md:pb-6 outline-none",
           isWide ? "max-w-[1600px]" : "max-w-3xl",
         )}
       >
+        {accessNotice && (
+          <div
+            role="status"
+            className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
+          >
+            <ShieldAlert
+              className="mt-0.5 size-4 shrink-0 text-warning-text"
+              aria-hidden="true"
+            />
+            <p className="flex-1">
+              <span className="font-medium">{ACCESS_DENIED_NOTICE}.</span> Your
+              role doesn&apos;t include that page. Ask your HR admin if you
+              think you should have access.
+            </p>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Dismiss notice"
+              onClick={() => setAccessNotice(false)}
+            >
+              <X />
+            </Button>
+          </div>
+        )}
         {(pageTitle || actions) && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             {pageTitle && (
@@ -653,7 +677,7 @@ export function AppShell({
               key={item.to}
               to={item.to}
               onMouseEnter={() => handlePrefetch(item.to)}
-              className="flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="flex flex-1 flex-col items-center justify-center py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               activeProps={{ className: "text-primary font-semibold" }}
             >
               <Icon className="size-4" />
@@ -663,20 +687,88 @@ export function AppShell({
         })}
         <button
           type="button"
-          onClick={() => setMobileOpen(!mobileOpen)}
+          onClick={() => setMobileOpen(true)}
+          aria-haspopup="dialog"
+          aria-controls="mobile-nav-drawer"
           className={cn(
-            "flex flex-1 flex-col items-center justify-center py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "flex flex-1 flex-col items-center justify-center py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
             mobileOpen
               ? "text-primary font-semibold"
               : "text-muted-foreground hover:text-foreground",
           )}
-          aria-label="Toggle navigation drawer"
           aria-expanded={mobileOpen}
         >
           <LayoutGrid className="size-4" />
           <span>{launcherLabel}</span>
         </button>
       </nav>
+
+      {/* Navigation menu for widths where the header links do not fit */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent
+          id="mobile-nav-drawer"
+          side="left"
+          className="overflow-y-auto p-4 pt-12 min-[1280px]:hidden"
+        >
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetDescription className="sr-only">
+            Main navigation links
+          </SheetDescription>
+          <nav aria-label="Menu" className="flex flex-col gap-1">
+            <div className="px-2.5 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Main pages
+            </div>
+            {primaryNav.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                label={item.label}
+                onClick={() => setMobileOpen(false)}
+                onPrefetch={() => handlePrefetch(item.to)}
+                className="py-2.5"
+              />
+            ))}
+
+            {manageHubs.length > 0 && (
+              <div className="pt-2">
+                <div className="px-2.5 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  {launcherLabel === "Manage" ? "Management hubs" : "More"}
+                </div>
+                {manageHubs.map((hub) => (
+                  <div key={hub.id} className="py-1">
+                    <div className="px-2.5 text-xs font-semibold text-foreground">
+                      {hub.label}
+                    </div>
+                    <div className="flex flex-col gap-0.5 pt-0.5">
+                      {hub.links.map((link) => (
+                        <NavLink
+                          key={link.to}
+                          to={link.to}
+                          label={link.label}
+                          onClick={() => setMobileOpen(false)}
+                          className="py-2.5"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                setProfileOpen(true);
+              }}
+              className="mt-2 flex min-h-[44px] items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
+            >
+              <User className="size-4" />
+              <span>View my profile</span>
+            </button>
+          </nav>
+        </SheetContent>
+      </Sheet>
 
       <EmployeeProfileDialog
         open={profileOpen}
@@ -747,10 +839,10 @@ export function AppShell({
           onPointerDownOutside={(e) => e.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>Session Inactivity Warning</DialogTitle>
+            <DialogTitle>Session inactivity warning</DialogTitle>
             <DialogDescription>
-              You have been inactive. For your security, your session will
-              automatically log out in{" "}
+              You have been inactive. To keep your account safe, you will be
+              signed out in{" "}
               <span className="font-semibold text-foreground">
                 {countdownSeconds ?? 60} second
                 {(countdownSeconds ?? 60) === 1 ? "" : "s"}
@@ -767,7 +859,7 @@ export function AppShell({
                 requestSignOut();
               }}
             >
-              Sign Out
+              Sign out
             </Button>
             <Button
               size="sm"
@@ -776,7 +868,7 @@ export function AppShell({
                 setCountdownSeconds(null);
               }}
             >
-              Stay Signed In
+              Stay signed in
             </Button>
           </DialogFooter>
         </DialogContent>

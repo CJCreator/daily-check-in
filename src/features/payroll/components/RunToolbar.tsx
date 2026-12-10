@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDown, Download, MoreHorizontal, Trash2 } from "lucide-react";
 
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
@@ -12,9 +13,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+import { formatDateIst } from "@/lib/format";
 import { monthLabel } from "@/lib/month";
 import { type PayrollRun, type Payslip } from "@/lib/payroll";
-import { paymentBatchesQueryKey, type TeamNameFn } from "../helpers";
+import {
+  finalizeBlockedReason,
+  paymentBatchesQueryKey,
+  publishBlockedReason,
+  type TeamNameFn,
+} from "../helpers";
 import { OneTimeEarningsPanel } from "./OneTimeEarningsPanel";
 import { PaymentBatchPanel } from "./PaymentBatchPanel";
 
@@ -30,6 +37,7 @@ interface Props {
   onRecalculate: () => void;
   onOpenFinalize: () => void;
   onOpenPublish: () => void;
+  onOpenReopen: () => void;
   onOpenDelete: () => void;
   handleExportRegister: () => void;
   handleExportBank: () => void | Promise<void>;
@@ -50,12 +58,29 @@ export function RunToolbar({
   onRecalculate,
   onOpenFinalize,
   onOpenPublish,
+  onOpenReopen,
   onOpenDelete,
   handleExportRegister,
   handleExportBank,
   handleExportReport,
 }: Props) {
   const queryClient = useQueryClient();
+  const isFinal =
+    selected.status === "finalized" || selected.status === "published";
+  const hasPayslips = payslips.length > 0;
+  const finalizeReason = finalizeBlockedReason(
+    selected,
+    payslips.length,
+    hasConflicts,
+  );
+  const publishReason = publishBlockedReason(hasConflicts);
+  const blockedReason =
+    selected.status === "draft"
+      ? finalizeReason
+      : selected.status === "finalized"
+        ? publishReason
+        : null;
+
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <div className="mr-auto">
@@ -64,6 +89,7 @@ export function RunToolbar({
           {teamName(selected.team_id)}
         </h2>
       </div>
+
       {selected.status === "draft" && (
         <>
           <Button
@@ -77,99 +103,139 @@ export function RunToolbar({
           <Button
             size="sm"
             onClick={() => onOpenFinalize()}
-            disabled={actionPending || payslips.length === 0 || hasConflicts}
+            disabled={actionPending || finalizeReason !== null}
+            aria-describedby={finalizeReason ? "run-action-reason" : undefined}
           >
-            Finalize payroll run
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-destructive-text hover:bg-destructive/10"
-            onClick={() => onOpenDelete()}
-            disabled={deletePending}
-          >
-            <Trash2 className="mr-1.5 size-4" />
-            Delete draft
+            Finalize run
           </Button>
         </>
       )}
       {selected.status === "finalized" && (
-        <Button
-          size="sm"
-          onClick={() => onOpenPublish()}
-          disabled={actionPending || hasConflicts}
-        >
-          Publish payslips
-        </Button>
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenReopen()}
+            disabled={actionPending}
+          >
+            Reopen draft
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => onOpenPublish()}
+            disabled={actionPending || publishReason !== null}
+            aria-describedby={publishReason ? "run-action-reason" : undefined}
+          >
+            Publish payslips
+          </Button>
+        </>
       )}
       {selected.status === "published" && (
         <StatusChip
           status="published"
-          label={`Published on ${selected.published_at?.slice(0, 10)}`}
+          label={
+            selected.published_at
+              ? `Published on ${formatDateIst(selected.published_at)}`
+              : "Published"
+          }
         />
       )}
-      {payslips.length > 0 && (
-        <Button variant="outline" size="sm" onClick={handleExportRegister}>
-          <Download className="mr-1.5 size-4" /> Export Register
-        </Button>
+
+      {hasPayslips && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isExportingBank || isExportingReport}
+            >
+              <Download className="mr-1.5 size-4" /> Downloads
+              <ChevronDown className="ml-1.5 size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem onSelect={() => handleExportRegister()}>
+              Payroll register
+            </DropdownMenuItem>
+            {isFinal && (
+              <>
+                <DropdownMenuItem
+                  onSelect={async () => {
+                    // The handler shows its own success or error message.
+                    await handleExportBank();
+                    void queryClient.invalidateQueries({
+                      queryKey: paymentBatchesQueryKey(selected.id),
+                    });
+                  }}
+                >
+                  Bank payout file
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Statutory working papers</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => handleExportReport("ecr")}>
+                  ECR working paper (text)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handleExportReport("esic")}>
+                  ESIC working paper (CSV)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => handleExportReport("pt")}>
+                  PT working papers by state (CSV)
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => handleExportReport("form24q")}
+                >
+                  24Q working paper (CSV)
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => handleExportReport("summary")}
+                >
+                  Run summary (JSON)
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
 
-      {selected &&
-        (selected.status === "finalized" || selected.status === "published") &&
-        payslips.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isExportingBank}
-            onClick={async () => {
-              // The handler shows its own success or error message.
-              await handleExportBank();
-              void queryClient.invalidateQueries({
-                queryKey: paymentBatchesQueryKey(selected.id),
-              });
-            }}
-          >
-            <Download className="mr-1.5 size-4" /> Export Bank Payout
-          </Button>
-        )}
+      <Button variant="ghost" size="sm" asChild>
+        <Link to="/pilot-reconciliation">Compare payable days</Link>
+      </Button>
 
-      {selected &&
-        (selected.status === "finalized" || selected.status === "published") &&
-        payslips.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" disabled={isExportingReport}>
-                <FileText className="mr-1.5 size-4" /> Statutory working papers
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>Compliance Returns</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => handleExportReport("ecr")}>
-                ECR working paper (text)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExportReport("esic")}>
-                ESIC working paper (CSV)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExportReport("pt")}>
-                PT working papers by state (CSV)
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExportReport("form24q")}>
-                24Q working paper (CSV)
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => handleExportReport("summary")}>
-                Run Audit Summary (JSON)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      {(selected.status === "finalized" || selected.status === "published") &&
-        payslips.length > 0 && (
-          <div className="basis-full">
-            <PaymentBatchPanel runId={selected.id} />
-          </div>
-        )}
+      {selected.status === "draft" && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon-sm" aria-label="More actions">
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              className="text-destructive-text focus:text-destructive-text"
+              disabled={deletePending}
+              onSelect={() => onOpenDelete()}
+            >
+              <Trash2 className="mr-2 size-4" />
+              Delete draft run
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+
+      {blockedReason && (
+        <p
+          id="run-action-reason"
+          className="basis-full text-xs text-muted-foreground"
+        >
+          {blockedReason}
+        </p>
+      )}
+
+      {isFinal && hasPayslips && (
+        <div className="basis-full">
+          <PaymentBatchPanel runId={selected.id} />
+        </div>
+      )}
       <div className="basis-full">
         <OneTimeEarningsPanel
           key={selected.id}

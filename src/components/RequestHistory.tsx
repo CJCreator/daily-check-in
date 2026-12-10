@@ -23,7 +23,7 @@ export function RequestHistory({
             {EVENT_ACTION_LABEL[e.action] ?? e.action}
           </span>
           <span className="text-muted-foreground">
-            {e.stage_order ? `stage ${e.stage_order} — ` : ""}
+            {e.stage_order ? `Step ${e.stage_order} — ` : ""}
             {e.actor_role ? `${ROLE_LABEL[e.actor_role]} — ` : ""}
             {nameOf(e.actor_employee_id)}
           </span>

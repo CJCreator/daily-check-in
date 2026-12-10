@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { toUserMessage } from "@/lib/user-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -49,7 +50,7 @@ export function PreviousEmployerCard({ employeeId, financialYear }: Props) {
       {query.isPending ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : query.isError ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           {query.error instanceof Error
             ? query.error.message
             : "Could not load previous employer income."}
@@ -100,11 +101,7 @@ function PreviousEmployerFields({
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (e) =>
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not save previous employer income.",
-      ),
+      setError(toUserMessage(e, "Could not save previous employer income.")),
   });
 
   return (
@@ -117,9 +114,9 @@ function PreviousEmployerFields({
       }}
     >
       {!view.available && (
-        <p role="alert" className="text-sm text-amber-800 dark:text-amber-400">
-          Saving is not available yet. A database update has to be applied
-          first. Ask your administrator.
+        <p role="alert" className="text-sm text-warning-text">
+          Saving is not available yet. An update is still pending first. Ask
+          your administrator.
         </p>
       )}
       <p className="text-xs text-muted-foreground">
@@ -169,7 +166,7 @@ function PreviousEmployerFields({
         </div>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive-text">
           {error}
         </p>
       )}

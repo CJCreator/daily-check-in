@@ -210,6 +210,28 @@ export const publishPayrollRun = createServerFn({ method: "POST" })
     );
   });
 
+/**
+ * Reopen draft (migration 0145): a finalized, unpublished run goes back to draft. Same
+ * permission and two-step check as finalize. Before 0145 is applied it throws a message that
+ * starts with "FEATURE_NOT_READY:" and changes nothing.
+ */
+export const reopenPayrollRun = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { runId: string; reason: string }) => {
+    if (!input?.runId) throw new Error("Missing run.");
+    return {
+      runId: String(input.runId),
+      reason: typeof input.reason === "string" ? input.reason : "",
+    };
+  })
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).reopenPayrollRunCore(
+      data,
+      context,
+    );
+  });
+
 export const payslipDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { payslipId: string }) => {

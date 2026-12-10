@@ -1,6 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Download, FileCheck, FileText, Lock, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  FileCheck,
+  FileText,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,9 +18,10 @@ import {
   renderNoDuesCertificatePdf,
   renderRelievingLetterPdf,
 } from "@/lib/fnf.functions";
-import { formatMoney } from "@/lib/payroll";
+import { formatDateIst, formatInr } from "@/lib/format";
 import { meQuery, myPayslipsQuery } from "@/lib/data";
 import { monthLabel } from "@/lib/month";
+import { toastError } from "@/lib/friendly-error";
 
 /**
  * F55: the settled alumnus's `/home`. Replaces the live work cockpit
@@ -26,7 +34,13 @@ import { monthLabel } from "@/lib/month";
 export function AlumniVault() {
   const { data: me } = useQuery(meQuery);
   const fetchMySettlement = useServerFn(getMyFnfSettlement);
-  const { data: vault, isLoading } = useQuery({
+  const {
+    data: vault,
+    isLoading,
+    isError,
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ["fnf", "mine"],
     queryFn: () => fetchMySettlement(),
   });
@@ -56,9 +70,7 @@ export function AlumniVault() {
       link.click();
       toast.success("Document downloaded");
     } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Could not generate the document.",
-      );
+      toastError(e, "Could not generate the document.");
     } finally {
       setBusy(null);
     }
@@ -67,7 +79,49 @@ export function AlumniVault() {
   if (isLoading) {
     return (
       <div className="rounded-md border p-6 text-sm text-muted-foreground">
-        Loading your Alumni Vault…
+        Loading your documents…
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div
+        role="alert"
+        className="rounded-md border border-destructive/30 bg-destructive/10 p-8 text-center"
+      >
+        <AlertTriangle className="mx-auto mb-3 size-8 text-destructive-text" />
+        <h2 className="text-sm font-semibold text-foreground">
+          We couldn't load your documents
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          This is a loading problem, not a problem with your access. Check your
+          connection and try again.
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-4"
+          loading={isFetching}
+          onClick={() => void refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (vault && !vault.accessExpired && !vault.settlement) {
+    return (
+      <div className="rounded-md border bg-muted/20 p-8 text-center">
+        <FileText className="mx-auto mb-3 size-8 text-muted-foreground" />
+        <h2 className="text-sm font-semibold text-foreground">
+          Your documents are not ready yet
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+          Your final settlement has not been prepared. Contact HR if you need an
+          update.
+        </p>
       </div>
     );
   }
@@ -77,11 +131,11 @@ export function AlumniVault() {
       <div className="rounded-md border bg-muted/20 p-8 text-center">
         <Lock className="mx-auto mb-3 size-8 text-muted-foreground" />
         <h2 className="text-sm font-semibold text-foreground">
-          Alumni Vault access has expired
+          Access to your documents has ended
         </h2>
         <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-          Your access window for settlement documents and payslips has closed.
-          Contact HR if you need a document reissued.
+          Your access period for final settlement documents and payslips has
+          closed. Contact HR if you need a document reissued.
         </p>
       </div>
     );
@@ -93,36 +147,35 @@ export function AlumniVault() {
     <div className="space-y-6 pb-12">
       <div className="rounded-md border bg-card p-5">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <ShieldCheck className="size-4 text-emerald-800" />
-          Alumni Vault
+          <ShieldCheck className="size-4 text-success-text" />
+          Former employee documents
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          Your separation is settled. This vault holds your settlement
-          statement, exit certificates and published payslips for a limited
-          window after your last working day ({settlement.last_working_day}).
+          Your final settlement is done. You can download your settlement
+          statement, exit certificates and published payslips for a limited time
+          after your last working day (
+          {formatDateIst(settlement.last_working_day)}).
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="rounded-md border bg-muted/20 p-3">
-            <div className="text-[11px] text-muted-foreground">
-              Net Settlement
-            </div>
+            <div className="text-xs text-muted-foreground">Net settlement</div>
             <div className="text-sm font-bold text-foreground">
-              {formatMoney(settlement.net_settlement)}
+              {formatInr(settlement.net_settlement)}
             </div>
           </div>
           <div className="rounded-md border bg-muted/20 p-3">
-            <div className="text-[11px] text-muted-foreground">Gratuity</div>
+            <div className="text-xs text-muted-foreground">Gratuity</div>
             <div className="text-sm font-bold text-foreground">
-              {formatMoney(settlement.gratuity_amount)}
+              {formatInr(settlement.gratuity_amount)}
             </div>
           </div>
           <div className="rounded-md border bg-muted/20 p-3">
-            <div className="text-[11px] text-muted-foreground">
-              Leave Encashment
+            <div className="text-xs text-muted-foreground">
+              Leave encashment
             </div>
             <div className="text-sm font-bold text-foreground">
-              {formatMoney(settlement.leave_encashment_amount)}
+              {formatInr(settlement.leave_encashment_amount)}
             </div>
           </div>
         </div>
@@ -135,7 +188,9 @@ export function AlumniVault() {
             onClick={() => download("statement", settlement.id)}
           >
             <FileText className="mr-1.5 size-3.5" />
-            {busy === "statement" ? "Generating…" : "F&F Statement"}
+            {busy === "statement"
+              ? "Generating…"
+              : "Final settlement statement"}
           </Button>
           <Button
             size="sm"
@@ -146,7 +201,7 @@ export function AlumniVault() {
             <FileCheck className="mr-1.5 size-3.5" />
             {busy === "relieving"
               ? "Generating…"
-              : "Relieving & Experience Letter"}
+              : "Relieving and experience letter"}
           </Button>
           <Button
             size="sm"
@@ -155,7 +210,7 @@ export function AlumniVault() {
             onClick={() => download("no_dues", settlement.id)}
           >
             <ShieldCheck className="mr-1.5 size-3.5" />
-            {busy === "no_dues" ? "Generating…" : "No-Dues Certificate"}
+            {busy === "no_dues" ? "Generating…" : "No-dues certificate"}
           </Button>
         </div>
 
@@ -169,23 +224,21 @@ export function AlumniVault() {
               <div className="flex items-center gap-2">
                 <FileText className="size-4 text-primary" />
                 <span className="text-xs font-semibold text-foreground">
-                  Exit Month Separation Payslip (
+                  Final month payslip (
                   {monthLabel(settlement.last_working_day.slice(0, 7))})
                 </span>
               </div>
               <span className="rounded bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                Off-Cycle Settlement
+                Paid outside the regular payroll
               </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Prorated salary and statutory withholdings synthesized for the
-              final separation settlement.
+              Salary for your last days, with deductions, worked out as part of
+              your final settlement.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
               <div>
-                <span className="text-[11px] text-muted-foreground">
-                  Payable Days
-                </span>
+                <span className="text-xs text-muted-foreground">Paid days</span>
                 <p className="font-semibold text-foreground">
                   {payslips.find(
                     (p) => p.disbursement_channel === "off_cycle_settlement",
@@ -196,11 +249,11 @@ export function AlumniVault() {
                 </p>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground">
-                  Prorated Gross Pay
+                <span className="text-xs text-muted-foreground">
+                  Gross pay for the period
                 </span>
                 <p className="font-semibold text-foreground">
-                  {formatMoney(
+                  {formatInr(
                     payslips.find(
                       (p) => p.disbursement_channel === "off_cycle_settlement",
                     )?.gross_pay ??
@@ -210,11 +263,11 @@ export function AlumniVault() {
                 </p>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground">
-                  Statutory Deductions
+                <span className="text-xs text-muted-foreground">
+                  Deductions
                 </span>
                 <p className="font-semibold text-foreground">
-                  {formatMoney(
+                  {formatInr(
                     (() => {
                       const syn = payslips.find(
                         (p) =>
@@ -234,10 +287,10 @@ export function AlumniVault() {
                 </p>
               </div>
               <div>
-                <span className="text-[11px] text-muted-foreground">
-                  Disbursement Channel
+                <span className="text-xs text-muted-foreground">
+                  How it was paid
                 </span>
-                <p className="font-semibold text-primary">Off-Cycle Voucher</p>
+                <p className="font-semibold text-primary">Separate payment</p>
               </div>
             </div>
           </div>
@@ -265,22 +318,22 @@ export function AlumniVault() {
                       {monthLabel(p.period_start.slice(0, 7))}
                     </span>
                     {isOffCycle && (
-                      <span className="rounded bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                        Off-Cycle Settlement
+                      <span className="rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
+                        Paid outside the regular payroll
                       </span>
                     )}
                   </div>
                   <span className="text-muted-foreground">
-                    {formatMoney(p.net_pay)}
+                    {formatInr(p.net_pay)}
                   </span>
                 </li>
               );
             })}
           </ul>
         )}
-        <p className="mt-3 text-[11px] text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           <Download className="mr-1 inline size-3" />
-          Open "My Payslips" from the menu to download individual payslip PDFs.
+          Open "Payslips" from the menu to download individual payslips.
         </p>
       </div>
     </div>

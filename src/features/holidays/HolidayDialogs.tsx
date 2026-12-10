@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { LocationSelect } from "@/features/locations/LocationSelect";
+import { formatDateIst } from "@/lib/format";
 import type { CompanyHoliday } from "@/lib/holidays.functions";
 import type { Location } from "@/lib/locations";
 
@@ -19,6 +21,7 @@ import type { Draft, ImportRow } from "./types";
 interface PendingMutation<T> {
   isPending: boolean;
   mutate: (value: T) => void;
+  mutateAsync: (value: T) => Promise<unknown>;
 }
 
 export function HolidayDialogs({
@@ -57,7 +60,7 @@ export function HolidayDialogs({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {draft?.id ? "Edit Holiday" : "New Holiday"}
+              {draft?.id ? "Edit holiday" : "New holiday"}
             </DialogTitle>
             <DialogDescription>
               Configure an official company holiday for {selectedYear}.
@@ -66,7 +69,7 @@ export function HolidayDialogs({
           {draft && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="hdate">Holiday Date</Label>
+                <Label htmlFor="hdate">Holiday date</Label>
                 <Input
                   id="hdate"
                   type="date"
@@ -89,7 +92,7 @@ export function HolidayDialogs({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="hname">Holiday Name</Label>
+                <Label htmlFor="hname">Holiday name</Label>
                 <Input
                   id="hname"
                   value={draft.name}
@@ -100,11 +103,11 @@ export function HolidayDialogs({
               <div className="flex items-center justify-between rounded-md border p-3">
                 <div className="space-y-0.5">
                   <Label htmlFor="hopt" className="text-sm font-medium">
-                    Optional / Restricted Holiday
+                    Optional holiday
                   </Label>
                   <p className="text-xs text-muted-foreground">
-                    Optional holidays are not auto-credited unless individually
-                    opted.
+                    Employees only get an optional holiday if they ask for it
+                    and it is approved.
                   </p>
                 </div>
                 <Switch
@@ -122,10 +125,10 @@ export function HolidayDialogs({
               Cancel
             </Button>
             <Button
+              loading={saveMutation.isPending}
               onClick={() => draft && saveMutation.mutate(draft)}
-              disabled={saveMutation.isPending}
             >
-              Save Holiday
+              Save holiday
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -138,10 +141,10 @@ export function HolidayDialogs({
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Import Holidays Preview</DialogTitle>
+            <DialogTitle>Import holidays: preview</DialogTitle>
             <DialogDescription>
-              Found {importPreview?.length ?? 0} holidays in spreadsheet. Review
-              and confirm import.
+              Found {importPreview?.length ?? 0} holidays in the spreadsheet.
+              Check them, then confirm.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -167,10 +170,12 @@ export function HolidayDialogs({
                 <tbody>
                   {importPreview.map((h, i) => (
                     <tr key={i} className="border-t">
-                      <td className="p-2 tabular-nums">{h.holiday_date}</td>
+                      <td className="p-2 tabular-nums">
+                        {formatDateIst(h.holiday_date)}
+                      </td>
                       <td className="p-2 font-medium">{h.name}</td>
                       <td className="p-2">
-                        {h.is_optional ? "Optional" : "Mandatory"}
+                        {h.is_optional ? "Optional" : "Company holiday"}
                       </td>
                     </tr>
                   ))}
@@ -183,49 +188,30 @@ export function HolidayDialogs({
               Cancel
             </Button>
             <Button
-              disabled={bulkMutation.isPending}
+              loading={bulkMutation.isPending}
               onClick={() =>
                 importPreview && bulkMutation.mutate(importPreview)
               }
             >
-              Confirm Import ({importPreview?.length})
+              Import {importPreview?.length} holidays
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog
+      <ConfirmDialog
         open={!!holidayToDelete}
         onOpenChange={(open) => !open && setHolidayToDelete(null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete Company Holiday</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete {holidayToDelete?.name} on{" "}
-              {holidayToDelete?.holiday_date}? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setHolidayToDelete(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (holidayToDelete) {
-                  deleteMutation.mutate(holidayToDelete.id);
-                  setHolidayToDelete(null);
-                }
-              }}
-              disabled={deleteMutation.isPending}
-            >
-              Delete Holiday
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title={`Delete ${holidayToDelete?.name ?? "this holiday"}?`}
+        description={`This removes ${holidayToDelete?.name ?? "the holiday"} on ${formatDateIst(holidayToDelete?.holiday_date)} from the company calendar.`}
+        tone="destructive"
+        irreversible
+        confirmLabel="Delete holiday"
+        onConfirm={async () => {
+          if (holidayToDelete)
+            await deleteMutation.mutateAsync(holidayToDelete.id);
+        }}
+      />
     </>
   );
 }

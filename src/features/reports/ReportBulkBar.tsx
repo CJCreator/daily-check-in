@@ -73,7 +73,7 @@ export function ReportBulkBar({
             className="rounded-md border-2 px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-40"
           >
             <span className="font-semibold">{c.short_code}</span>
-            <span className="ml-1.5 text-[11px] text-muted-foreground">
+            <span className="ml-1.5 text-xs text-muted-foreground">
               {c.label}
             </span>
           </button>

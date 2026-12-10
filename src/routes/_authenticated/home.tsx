@@ -14,17 +14,17 @@ import { canSeeTeamBlock } from "@/lib/home-team";
 export const Route = createFileRoute("/_authenticated/home")({
   head: () => ({
     meta: [
-      { title: "Home — Attendance Tracker" },
+      { title: "Home — CheckInDaily" },
       {
         name: "description",
         content:
-          "Your day at a glance: attendance, live shift progress, approvals and team today.",
+          "Your day at a glance: attendance, shift progress, approvals and your team today.",
       },
-      { property: "og:title", content: "Home — Attendance Tracker" },
+      { property: "og:title", content: "Home — CheckInDaily" },
       {
         property: "og:description",
         content:
-          "A unified cockpit for attendance, work clock and team approvals.",
+          "Check in and out, see your leave balance and handle team approvals in one place.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -48,7 +48,7 @@ function HomePage() {
   if (meError) {
     return (
       <AppShell wide={true} title="Home">
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive">
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-xs text-destructive-text">
           Failed to load account profile. Please refresh the page or sign in
           again.
         </div>
@@ -59,7 +59,7 @@ function HomePage() {
   // F55: a settled alumnus gets the vault instead of the work cockpit.
   if (isSettledAlumni) {
     return (
-      <AppShell wide={true} title="Alumni Vault">
+      <AppShell wide={true} title="Former employee">
         <AlumniVault />
       </AppShell>
     );
@@ -76,13 +76,24 @@ function HomePage() {
           <CockpitHome />
         </section>
 
-        {showTeam && secondaryReady && (
+        {showTeam && (
           <section
             aria-label="Team"
             className="space-y-4 border-t border-border pt-6"
           >
             <h2 className="text-sm font-bold text-foreground">Team</h2>
-            <TeamBlock />
+            {secondaryReady ? (
+              <TeamBlock />
+            ) : (
+              // Reserves the space so the page does not jump when the team block loads.
+              <div
+                role="status"
+                aria-busy="true"
+                className="min-h-96 animate-pulse rounded-md border border-border bg-muted/40"
+              >
+                <span className="sr-only">Loading your team…</span>
+              </div>
+            )}
           </section>
         )}
       </div>

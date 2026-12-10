@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { AttendanceCode } from "@/lib/attendance";
+import { formatDayShortIst } from "@/lib/format";
 
 /** Attendance correction dialog (WP 4.3): the day being corrected, and its form. */
 export function CorrectionDialog({
@@ -51,7 +52,10 @@ export function CorrectionDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Request correction for {correctionDay}</DialogTitle>
+          <DialogTitle>
+            Request correction for{" "}
+            {correctionDay ? formatDayShortIst(correctionDay) : ""}
+          </DialogTitle>
           <DialogDescription>
             Your approver decides this request. Until it is approved, the day
             stays unmarked.
@@ -91,6 +95,7 @@ export function CorrectionDialog({
               Cancel
             </Button>
             <Button
+              loading={correction.isPending}
               disabled={
                 correction.isPending ||
                 !correctionCode ||
