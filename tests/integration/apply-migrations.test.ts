@@ -12,7 +12,10 @@ import { describe, it, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { skipWithoutDb } from "./skip-guard";
-import { SQUASHED_SYNC_MIGRATIONS } from "../../scripts/e2e/migrations";
+import {
+  SQUASHED_SYNC_MIGRATIONS,
+  compareMigrationFiles,
+} from "../../scripts/e2e/migrations";
 
 const root = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -26,7 +29,7 @@ const migrationsDir = join(root, "drizzle", "migrations");
 
 const migrationFiles = readdirSync(migrationsDir)
   .filter((f) => /^\d{4}_.*\.sql$/.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
-  .sort();
+  .sort(compareMigrationFiles);
 
 /**
  * Known historical duplicate numbers. Each pair is a later Lovable-sync snapshot plus the granular

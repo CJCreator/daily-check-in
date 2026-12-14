@@ -48,11 +48,29 @@ export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0076_onboarding_checklist_locations_holiday_calendars.sql",
 ]);
 
+/**
+ * Two files share number 0074. 0074_hr_policies_on_permissions defines has_org_permission, and
+ * 0074_employee_documents_asset_register calls it, so the first must run first. Alphabetical order
+ * would run them the other way round, so this pair is ordered explicitly.
+ */
+const SAME_NUMBER_ORDER: readonly string[] = [
+  "0074_hr_policies_on_permissions.sql",
+  "0074_employee_documents_asset_register.sql",
+];
+
+/** Order for migration file names: by name, except the 0074 pair above. */
+export function compareMigrationFiles(a: string, b: string): number {
+  const ia = SAME_NUMBER_ORDER.indexOf(a);
+  const ib = SAME_NUMBER_ORDER.indexOf(b);
+  if (ia !== -1 && ib !== -1) return ia - ib;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** Migration file names, in order, 0000 first. Squashed sync snapshots are left out. */
 export function listMigrationFiles(dir: string = MIGRATIONS_DIR): string[] {
   return readdirSync(dir)
     .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
-    .sort();
+    .sort(compareMigrationFiles);
 }
 
 /** Files on disk that the ledger does not contain, in order. Includes gaps below the current maximum. */
