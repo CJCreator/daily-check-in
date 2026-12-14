@@ -252,6 +252,7 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
         "salary.view",
         "Only HR can view another employee's tax declaration.",
       );
+      await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     }
     const db = await admin();
     const [{ data: employee }, { data: row }] = await Promise.all([

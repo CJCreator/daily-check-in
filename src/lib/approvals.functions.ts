@@ -2269,6 +2269,23 @@ export async function insertWfhPunchRequest(
   return requestId;
 }
 
+/**
+ * Removes a WFH punch request and its attendance entry after a later step failed.
+ * This is an app-side undo, not a database transaction, so a failure here is only logged.
+ */
+export async function undoWfhPunchRequest(db: AdminClient, requestId: string) {
+  const { error: attErr } = await db
+    .from("attendance_entries")
+    .delete()
+    .eq("leave_request_id", requestId);
+  const { error: reqErr } = await db
+    .from("leave_requests")
+    .delete()
+    .eq("id", requestId);
+  if (attErr || reqErr)
+    console.error("[wfh-punch] undo failed", { requestId, attErr, reqErr });
+}
+
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -2407,8 +2424,9 @@ export const punchAttendance = createServerFn({ method: "POST" })
       note: isWfhApproval ? "WFH pending approval" : null,
       approval_state: approvalState,
     };
+    let wfhRequestId: string | null = null;
     if (isWfhApproval && !pendingReq) {
-      await insertWfhPunchRequest(db, flowFns, {
+      wfhRequestId = await insertWfhPunchRequest(db, flowFns, {
         employeeId: employee.id,
         teamId: employee.team_id ?? null,
         codeId: data.codeId,
@@ -2441,8 +2459,11 @@ export const punchAttendance = createServerFn({ method: "POST" })
         check_in_at: new Date().toISOString(),
       });
       // 23505 means a concurrent punch opened the session first: that is fine.
-      if (sessionErr && sessionErr.code !== "23505")
+      if (sessionErr && sessionErr.code !== "23505") {
+        // A WFH punch must not stay as a pending request with no work session behind it.
+        if (wfhRequestId) await undoWfhPunchRequest(db, wfhRequestId);
         throw dbError(sessionErr, "Could not save work sessions.");
+      }
     }
 
     // Comp-off is credited at checkout / auto-checkout, once worked minutes exist.

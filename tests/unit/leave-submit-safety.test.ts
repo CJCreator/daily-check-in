@@ -4,6 +4,7 @@ import { TEST_IDS } from "../fixtures/seed";
 import {
   submitLeaveRequestRangeCore,
   insertWfhPunchRequest,
+  undoWfhPunchRequest,
 } from "@/lib/approvals.functions";
 
 type Client = ReturnType<InMemoryTestDatabase["createSupabaseClient"]>;
@@ -153,6 +154,38 @@ describe("Leave submit and WFH punch: no lost requests, no orphan rows", () => {
       (e) => e.leave_request_id === id,
     );
     expect(entry).toBeTruthy();
+  });
+
+  it("undoing a WFH punch removes its leave request and attendance entry", async () => {
+    const id = await insertWfhPunchRequest(
+      client as unknown as Parameters<typeof insertWfhPunchRequest>[0],
+      await import("@/lib/chain-flow.server"),
+      {
+        employeeId: TEST_IDS.employees.employee,
+        teamId: TEST_IDS.teams.withLead,
+        codeId: "code-cl",
+        date: START,
+        slot: "full_day",
+        attendance: {
+          employee_id: TEST_IDS.employees.employee,
+          date: START,
+          code_id: "code-cl",
+          slot: "full_day",
+          note: "WFH pending approval",
+          approval_state: "applied",
+        },
+      },
+    );
+
+    await undoWfhPunchRequest(
+      client as unknown as Parameters<typeof undoWfhPunchRequest>[0],
+      id,
+    );
+
+    expect(db.tables.leave_requests.find((r) => r.id === id)).toBeUndefined();
+    expect(
+      db.tables.attendance_entries.find((e) => e.leave_request_id === id),
+    ).toBeUndefined();
   });
 
   it("a WFH punch with no approval route is still saved, without a route", async () => {

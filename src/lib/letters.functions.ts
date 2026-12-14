@@ -166,6 +166,8 @@ export const previewLetter = createServerFn({ method: "POST" })
       context.supabase,
       "salary.view",
     );
+    if (canViewSalary)
+      await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const { previewLetterText } = await import("@/lib/letters.server");
     return previewLetterText(await admin(), { ...data, canViewSalary });
   });
@@ -179,6 +181,8 @@ export const issueHrLetter = createServerFn({ method: "POST" })
       context.supabase,
       "salary.view",
     );
+    if (canViewSalary)
+      await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const { issueLetter } = await import("@/lib/letters.server");
     return issueLetter(await admin(), {
       ...data,

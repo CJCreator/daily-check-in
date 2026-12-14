@@ -20,9 +20,10 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
 
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) =>
-    (await import("@/lib/payroll.server")).listBaseSalariesCore(context),
-  );
+  .handler(async ({ context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).listBaseSalariesCore(context);
+  });
 
 export const setBaseSalary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

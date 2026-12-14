@@ -667,6 +667,10 @@ async function calculatePayrollRunBody(
         message: string;
       }
     | {
+        kind: "tax_table_fallback";
+        message: string;
+      }
+    | {
         kind: "reimbursement_receipt_archived";
         claimId: string;
         employeeId: string;
@@ -900,6 +904,12 @@ async function calculatePayrollRunBody(
   const { loadRunTaxInputs, employerNpsMonthlyFor } =
     await import("@/lib/tax-payroll.server");
   const taxInputs = await loadRunTaxInputs(db, run, employees);
+  if (taxInputs.taxTableFallback) {
+    itemsRequiringAttention.push({
+      kind: "tax_table_fallback",
+      message: `Tax slabs for ${taxInputs.financialYear} are not loaded yet. This run uses the latest tables the app holds, so TDS may be wrong. Get the new figures from your CA before you finalize.`,
+    });
+  }
   for (const missing of taxInputs.missingDeclaration) {
     itemsRequiringAttention.push({
       kind: "missing_tax_declaration",

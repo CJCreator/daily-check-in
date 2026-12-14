@@ -1765,6 +1765,7 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
     // Verify permission: HR Admin or employee viewing self
@@ -1813,6 +1814,7 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       "salary.edit",
       "Only HR Admins can perform this action.",
     );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
     // A salary read by HR leaves a critical row, like the statutory and base-salary list reads.
