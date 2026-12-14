@@ -30,6 +30,9 @@ export const MIGRATION_FILE = /^\d{4}_.*\.sql$/;
  * next to them. Replaying them on a fresh database fails (e.g. 0066 re-adds
  * leave_requests_status_check), so a from-scratch replay skips them. Shared with
  * tests/integration/apply-migrations.test.ts so the two lists cannot drift.
+ *
+ * 0074 is NOT skipped: 0079 inserts into document_types, which only 0074 creates before it. The
+ * later granular copy (0090) comes after 0079, so skipping 0074 breaks a fresh replay.
  */
 export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0065_scope_company_profile_shift_reads.sql",
@@ -41,7 +44,6 @@ export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0071_one_session_atomic_accrual_alumni_state.sql",
   "0072_payroll_immutability_leave_cancellation_fnf_second_person.sql",
   "0073_regularization_payroll_lock_scope_tax_server_writes.sql",
-  "0074_employee_documents_asset_register.sql",
   "0075_data_retention_hr_letters.sql",
   "0076_onboarding_checklist_locations_holiday_calendars.sql",
 ]);

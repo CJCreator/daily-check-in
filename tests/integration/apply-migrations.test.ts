@@ -37,6 +37,13 @@ const migrationFiles = readdirSync(migrationsDir)
 const ALLOWED_DUPLICATE_NUMBERS: ReadonlyMap<number, readonly string[]> =
   new Map([
     [
+      74,
+      [
+        "0074_employee_documents_asset_register.sql",
+        "0074_hr_policies_on_permissions.sql",
+      ],
+    ],
+    [
       77,
       ["0077_scope_reference_table_reads.sql", "0077_transition_request.sql"],
     ],
