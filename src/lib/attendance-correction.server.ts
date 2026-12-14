@@ -120,7 +120,7 @@ export async function supersedeLeaveRequest(
     }
   }
 
-  await db.from("leave_request_events").insert({
+  const { error: eventError } = await db.from("leave_request_events").insert({
     request_id: params.requestId,
     stage_order: null,
     action: "withdrawn",
@@ -128,6 +128,12 @@ export async function supersedeLeaveRequest(
     actor_role: params.actorRole,
     comment: params.comment,
   });
+  if (eventError) {
+    // Stop before the status changes, so the leave is not withdrawn without a record.
+    throw new Error(
+      `Could not record the withdrawal, so the leave was not changed: ${eventError.message}`,
+    );
+  }
   await flowFns.syncRequest(db, params.requestId, "withdrawn");
 
   if (request?.status !== "approved") return;

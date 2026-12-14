@@ -1,83 +1,58 @@
-# CI Budgets and Performance Harness
+# CI Budgets
 
-This document defines the merge-blocking asset budgets, advisory synthetic latency benchmarks, and click-count action budgets enforced in continuous integration for CheckInDaily.
+This document lists the numbers enforced by the CI budget check. The numbers are copied from the script's constants (`PRODUCTION_BUDGETS`, `KNOWN_EXCEPTIONS`, `CLICK_COUNT_ATTACHMENT_POINTS`) in `scripts/check-budgets.ts`. If the script and this document disagree, the script wins.
 
 ## Ownership
 
-- **Owner**: Harness, Shell & Telemetry Engineer (Foundation Team)
-- **Harness Script**: `scripts/check-budgets.ts`
-- **CI Command**: `bun run test:budgets`
+- **Harness script**: `scripts/check-budgets.ts`
+- **Command**: `bun run test:budgets` (also run by `.github/workflows/ci.yml`)
+- **Needs a build**: the script reads `.output/public/assets` (or `dist/assets`). With no build present it prints an error and exits with a failure. It does not pass.
 
 ---
 
-## 1. Asset & Bundle Budgets (Merge-Blocking)
+## 1. Asset and Bundle Budgets (merge-blocking)
 
-Every production build (`bun run build`) generates client assets into `.output/public/assets`. CI asserts the following strict thresholds:
+| Check | Limit | Notes |
+| --- | --- | --- |
+| Initial entry JS (root route script from the TanStack manifest) | ≤ 320 KB | Original target was 250 KB. Raised to the measured 2026-11-09 size. Owner action: bring back down to 250 KB. |
+| Core route chunk (any JS file not matched below) | ≤ 180 KB | Applies to every other chunk. |
+| Vendor chunks (`supabase-*`, `dist-*`, `xlsx-*`) | ≤ 450 KB each | |
+| `exceljs-*` chunk | Must not exist (0 KB) | Workbook generation is server-side. |
+| Public landing chunk (`index-*`) | ≤ 350 KB | |
+| Total JS, all files | ≤ 2,200 KB | |
+| Total CSS, all files | ≤ 250 KB | |
 
-| Metric                                 | Budget               | Current    | Status    | Classification                  |
-| -------------------------------------- | -------------------- | ---------- | --------- | ------------------------------- |
-| **Initial JS Chunk (`client-*.js`)**   | ≤ 250 KB             | 222.8 KB   | Passing ✓ | Merge-blocking                  |
-| **Core Route Chunks**                  | ≤ 150 KB             | < 125 KB   | Passing ✓ | Merge-blocking                  |
-| **Public Landing Page (`index-*.js`)** | ≤ 350 KB             | 303.0 KB   | Passing ✓ | Merge-blocking                  |
-| **Vendor Export Chunk (`xlsx-*.js`)**  | ≤ 450 KB             | 414.1 KB   | Passing ✓ | Merge-blocking (dynamic import) |
-| **Total JavaScript Assets**            | ≤ 2,200 KB           | 1,812.6 KB | Passing ✓ | Merge-blocking                  |
-| **Total CSS Assets**                   | ≤ 250 KB             | 114.5 KB   | Passing ✓ | Merge-blocking                  |
-| **Accessibility Scans (`test:a11y`)**  | 0 critical / serious | 0          | Passing ✓ | Merge-blocking                  |
+### Known exceptions (per-chunk ceilings)
 
-Any PR that exceeds any merge-blocking threshold fails CI and cannot be merged without explicit architectural optimization or budget approval.
+| Chunk | Ceiling | Ticket |
+| --- | --- | --- |
+| `data-*.js` | ≤ 80 KB | PERF-02 |
+| `QueryState-*.js` | ≤ 190 KB | PERF-02 |
 
----
+These two chunks use their own ceiling instead of the 180 KB core route limit.
 
-## 2. Tightening Per Slice
-
-As the UX & Performance Overhaul proceeds through slices, budgets tighten to lock in performance gains:
-
-1. **Slice 0 (Foundation)**:
-   - Establish CI budget harness and baseline thresholds.
-   - Non-blocking HealthGate and shell prefetching.
-   - Asset optimization: replace 320 KB header image with 8 KB display-appropriate asset; add immutable HTTP cache headers.
-2. **Slice 1 (Employee)**:
-   - Home and Attendance: One-action check-in, remove secondary panels from initial bootstrap.
-   - Tighten Home chunk target to ≤ 90 KB and Mark chunk target to ≤ 90 KB.
-3. **Slice 2 (Approver)**:
-   - Approvals batch-first queue with single-action deferred undo.
-   - Approvals chunk budget ≤ 80 KB.
-4. **Slice 3 (Report)**:
-   - Full-month virtualized spreadsheet with URL state and atomic writes.
-   - Report chunk budget ≤ 90 KB.
-5. **Slice 4 (Payroll + HR)**:
-   - Payroll wizard inline confirmation; statutory columns gated to server functions.
-   - Directory and offboarding chunks ≤ 80 KB.
+The script prints the top five largest JS chunks on every run. It does not record sizes in this document.
 
 ---
 
-## 3. Synthetic Latency Report (Advisory)
+## 2. Click-Count Budgets
 
-Synthetic runs simulate core route transitions on a standardized connection profile to detect regressions early. Synthetic latency failures are **visibly advisory** in CI (logging actionable warnings without halting merge).
+The script prints these attachment points. It does not measure them. They are a list of targets for end-to-end checks.
 
-| Route          | Target     | Synthetic Baseline | Status    | Note                            |
-| -------------- | ---------- | ------------------ | --------- | ------------------------------- |
-| `/home`        | ≤ 2,000 ms | 420 ms             | Passing ✓ | Daily employee cockpit          |
-| `/mark`        | ≤ 1,500 ms | 380 ms             | Passing ✓ | Attendance calendar & punch     |
-| `/requests`    | ≤ 1,500 ms | 360 ms             | Passing ✓ | Leave request history & tracker |
-| `/approvals`   | ≤ 1,800 ms | 490 ms             | Passing ✓ | Manager & HR approvals queue    |
-| `/report`      | ≤ 2,500 ms | 640 ms             | Passing ✓ | Organization attendance grid    |
-| `/my-payslips` | ≤ 1,500 ms | 310 ms             | Passing ✓ | Employee payslip viewer         |
+| Job | Max actions | Target surface | Selectors |
+| --- | --- | --- | --- |
+| Check-in | 1 | Home Cockpit | `[data-testid='quick-punch-today']`, `[data-testid='btn-start-day']` |
+| Apply for leave | 3 | Adaptive Leave Sheet | `[data-testid='leave-preset-chip']`, `[data-testid='btn-submit-leave']` |
+| Approve one request | 1 | Approvals Queue | `[data-testid='btn-approve-single']`, key `A` |
+| Fix missing attendance | 3 | Attendance Calendar | `[data-testid='calendar-day-cell']`, `[data-testid='code-select']` |
+| Complete a payroll run | 5 | Payroll Wizard | `[data-testid='btn-create-draft']`, `[data-testid='btn-finalize-run']` |
 
-CI outputs the full advisory report and saves an artifact to:
-`.scratch/ux-performance-overhaul/artifacts/synthetic-latency-report.json`.
+Not in the script: a "Bulk mark unmarked team members" target (≤ 3 actions) appeared in an earlier version of this document. It is not enforced anywhere.
 
 ---
 
-## 4. Click-Count Budgets & Attachment Points
+## 3. Not Measured
 
-Core user jobs must adhere to strict action-count ceilings. The following attachment points are measured across end-to-end user journeys:
-
-| Job                                 | Maximum Allowed Actions                                                                | Target Surface                                                                                                 | Measurement Attachment Points / Selectors                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Check-in**                        | 1 action                                                                               | Home (Me block)                                                                                                | `[data-testid='quick-punch-today']`, `[data-testid='btn-start-day']`                                  |
-| **Apply for leave**                 | ≤ 3 actions                                                                            | Home (Me block, `[data-testid='btn-apply-leave']`) opening the leave sheet                                     | Preset chips `[data-testid='leave-preset-chip']`, submit button `[data-testid='btn-submit-leave']`    |
-| **Approve one request**             | 1 action (+ 5s Undo)                                                                   | Approvals Queue; Home Team block links in via `/approvals?request=<id>` (`[data-testid='btn-review-request']`) | Keyboard `A` or `[data-testid='btn-approve-single']`                                                  |
-| **Fix missing attendance**          | ≤ 3 actions                                                                            | Attendance Calendar                                                                                            | Day cell `[data-testid='calendar-day-cell']`, code select `[data-testid='code-select']`               |
-| **Complete a payroll run**          | ≤ 5 actions (excl. blockers)                                                           | Payroll Wizard                                                                                                 | Create draft `[data-testid='btn-create-draft']`, finalize `[data-testid='btn-finalize-run']`          |
-| **Bulk mark unmarked team members** | ≤ 3 actions (open, select/confirm) with confirmation dialog listing who and which code | Home (Team block)                                                                                              | `[data-testid='btn-bulk-mark']`, `[data-testid='btn-confirm-bulk-mark']` (reason typed in the dialog) |
+- **Latency targets and synthetic latency numbers**: removed. The earlier figures were hard-coded values, not measurements. Latency needs a real measurement before any number is written here.
+- **Per-slice targets** (for example, Home ≤ 90 KB, Approvals ≤ 80 KB): planned, not enforced by the script.
+- **Accessibility scans (`test:a11y`)**: not checked by this script.

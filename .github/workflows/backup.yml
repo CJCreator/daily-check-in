@@ -70,6 +70,48 @@ jobs:
           BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
         run: bun scripts/backup-db.ts --complete --upload
 
+      # Fails the job if the newest backup in the private bucket is older than 36 hours.
+      # Uses only the secrets already checked above. Lists folder names only; never downloads anything.
+      - name: Check the newest backup is less than 36 hours old
+        env:
+          BACKUP_STORAGE_URL: ${{ secrets.BACKUP_STORAGE_URL }}
+          BACKUP_STORAGE_SERVICE_KEY: ${{ secrets.BACKUP_STORAGE_SERVICE_KEY }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
+        run: |
+          bun -e '
+            (async () => {
+              const base = process.env.BACKUP_STORAGE_URL.replace(/\/$/, "");
+              const key = process.env.BACKUP_STORAGE_SERVICE_KEY;
+              const bucket = process.env.BACKUP_BUCKET;
+              const res = await fetch(base + "/storage/v1/object/list/" + bucket, {
+                method: "POST",
+                headers: { Authorization: "Bearer " + key, apikey: key, "Content-Type": "application/json" },
+                body: JSON.stringify({ prefix: "", limit: 1000, offset: 0, search: "complete-backup-" }),
+              });
+              if (!res.ok) {
+                console.error("::error::Could not list the backup bucket (HTTP " + res.status + ").");
+                process.exit(1);
+              }
+              const items = await res.json();
+              const times = [];
+              for (const item of items) {
+                const m = /^complete-backup-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/.exec(item.name);
+                if (m) times.push(Date.parse(m[1] + "T" + m[2] + ":" + m[3] + ":" + m[4] + "." + m[5] + "Z"));
+              }
+              if (times.length === 0) {
+                console.error("::error::No complete backup was found in the backup bucket.");
+                process.exit(1);
+              }
+              const newest = new Date(Math.max(...times));
+              const ageHours = (Date.now() - newest.getTime()) / 3600000;
+              console.log("Newest complete backup: " + newest.toISOString() + " (" + ageHours.toFixed(1) + " hours ago)");
+              if (ageHours > 36) {
+                console.error("::error::The newest complete backup is more than 36 hours old.");
+                process.exit(1);
+              }
+            })();
+          '
+
       - name: Remove any local copy
         if: always()
         run: rm -rf backups

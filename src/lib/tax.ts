@@ -3,6 +3,8 @@
  * Supports FY 2025-26 (AY 2026-27) New and Old tax regimes with cumulative YTD projection.
  */
 
+import { financialYearOf, isFinancialYear } from "@/lib/tax-declarations";
+
 export type TaxRegime = "old" | "new";
 
 type TaxSlab = {
@@ -11,22 +13,57 @@ type TaxSlab = {
   rate: number; // percentage (e.g. 5, 10, 15)
 };
 
-export const NEW_REGIME_SLABS_FY2025_26: TaxSlab[] = [
-  { min: 0, max: 400000, rate: 0 },
-  { min: 400000, max: 800000, rate: 5 },
-  { min: 800000, max: 1200000, rate: 10 },
-  { min: 1200000, max: 1600000, rate: 15 },
-  { min: 1600000, max: 2000000, rate: 20 },
-  { min: 2000000, max: 2400000, rate: 25 },
-  { min: 2400000, max: null, rate: 30 },
-];
+export type TaxTable = {
+  new: TaxSlab[];
+  old: TaxSlab[];
+};
 
-export const OLD_REGIME_SLABS_FY2025_26: TaxSlab[] = [
-  { min: 0, max: 250000, rate: 0 },
-  { min: 250000, max: 500000, rate: 5 },
-  { min: 500000, max: 1000000, rate: 20 },
-  { min: 1000000, max: null, rate: 30 },
-];
+export const TAX_TABLES: Record<string, TaxTable> = {
+  "2025-26": {
+    new: [
+      { min: 0, max: 400000, rate: 0 },
+      { min: 400000, max: 800000, rate: 5 },
+      { min: 800000, max: 1200000, rate: 10 },
+      { min: 1200000, max: 1600000, rate: 15 },
+      { min: 1600000, max: 2000000, rate: 20 },
+      { min: 2000000, max: 2400000, rate: 25 },
+      { min: 2400000, max: null, rate: 30 },
+    ],
+    old: [
+      { min: 0, max: 250000, rate: 0 },
+      { min: 250000, max: 500000, rate: 5 },
+      { min: 500000, max: 1000000, rate: 20 },
+      { min: 1000000, max: null, rate: 30 },
+    ],
+  },
+};
+
+function latestTaxTableYear(): string {
+  const years = Object.keys(TAX_TABLES).sort(
+    (a, b) => Number(b.slice(0, 4)) - Number(a.slice(0, 4)),
+  );
+  const latest = years[0];
+  if (!latest) throw new Error("No tax tables configured.");
+  return latest;
+}
+
+/**
+ * Returns the slab table for the requested financial year (`"YYYY-YY"`).
+ * When no entry exists for that year, falls back to the most recent configured table
+ * with `exact: false`.
+ */
+export function getTaxTable(fy: string): { table: TaxTable; exact: boolean } {
+  if (!isFinancialYear(fy)) {
+    throw new Error("Invalid financial year.");
+  }
+  if (Object.prototype.hasOwnProperty.call(TAX_TABLES, fy)) {
+    return { table: TAX_TABLES[fy]!, exact: true };
+  }
+  // COMPLIANCE VERIFICATION REQUIRED: No statutory tax table exists for the requested
+  // financial year; falling back to the most recent table until a CA supplies updated figures.
+  const latestKey = latestTaxTableYear();
+  return { table: TAX_TABLES[latestKey]!, exact: false };
+}
 
 export const STANDARD_DEDUCTION = {
   new: 75000, // Budget 2025: raised to ₹75,000 for New Regime
@@ -178,6 +215,7 @@ export function calculateSurcharge(
   taxableIncome: number,
   tax: number,
   regime: TaxRegime,
+  financialYear?: string,
 ): number {
   if (taxableIncome <= SURCHARGE_BRACKETS[regime][0]!.above || tax <= 0) {
     return 0;
@@ -192,8 +230,8 @@ export function calculateSurcharge(
   const previousRate = index > 0 ? brackets[index - 1]!.rate : 0;
 
   // Above ₹50L no Section 87A rebate applies, so slab tax at the threshold is the tax there.
-  const slabs =
-    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const { table } = getTaxTable(financialYear ?? latestTaxTableYear());
+  const slabs = table[regime];
   const totalAtThreshold =
     calculateProgressiveTax(above, slabs) * (1 + previousRate);
   const cap = totalAtThreshold + (taxableIncome - above);
@@ -257,6 +295,7 @@ export function calculateAnnualIncomeTax(params: {
    * (capped at the constitutional limit of Rs 2,500); ignored under the new regime.
    */
   professionalTax?: number | undefined;
+  financialYear?: string | undefined;
 }): TaxComputationResult {
   const {
     grossSalary,
@@ -266,6 +305,7 @@ export function calculateAnnualIncomeTax(params: {
     annualHra = grossSalary * 0.2,
     employerNps = 0,
     professionalTax = 0,
+    financialYear,
   } = params;
 
   const stdDeduction = STANDARD_DEDUCTION[regime];
@@ -334,8 +374,9 @@ export function calculateAnnualIncomeTax(params: {
   );
 
   // Slab tax computation
-  const slabs =
-    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const fy = financialYear ?? latestTaxTableYear();
+  const { table } = getTaxTable(fy);
+  const slabs = table[regime];
   const slabTax = calculateProgressiveTax(netTaxableIncome, slabs);
 
   // Section 87A Rebate & Marginal Relief
@@ -360,6 +401,7 @@ export function calculateAnnualIncomeTax(params: {
     netTaxableIncome,
     taxAfterRebate,
     regime,
+    fy,
   );
   const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
   const totalAnnualTax = taxAfterRebate + surcharge + cess;
@@ -402,6 +444,7 @@ export function calculateProjectedMonthlyTds(params: {
   currentDate?: string | undefined;
   cutoffDate?: string | undefined; // e.g. "02-15" or "YYYY-02-15"
   isPostCutoff?: boolean | undefined;
+  financialYear?: string | undefined;
 }): ProjectedTdsResult {
   const {
     ytdGross,
@@ -417,6 +460,7 @@ export function calculateProjectedMonthlyTds(params: {
     ptMonthly = 0,
     currentDate,
     cutoffDate,
+    financialYear,
   } = params;
 
   let isPostCutoff = params.isPostCutoff;
@@ -477,6 +521,12 @@ export function calculateProjectedMonthlyTds(params: {
   const hraM = hraMonthly !== undefined ? hraMonthly : currentMonthGross * 0.2;
   const annualHra = hraM * 12;
 
+  const resolvedFinancialYear =
+    financialYear ??
+    (currentDate && /^\d{4}-\d{2}/.test(currentDate)
+      ? financialYearOf(currentDate)
+      : undefined);
+
   const annualTaxResult = calculateAnnualIncomeTax({
     grossSalary: projectedAnnualGross,
     regime,
@@ -486,6 +536,7 @@ export function calculateProjectedMonthlyTds(params: {
     employerNps: employerNpsMonthly * 12,
     // Old regime only (section 16(iii)); calculateAnnualIncomeTax ignores it under the new regime.
     professionalTax: ytdPt + ptMonthly * monthsRemaining,
+    financialYear: resolvedFinancialYear,
   });
 
   const remainingTaxToDeduct = Math.max(

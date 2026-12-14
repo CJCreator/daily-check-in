@@ -1,17 +1,24 @@
 import { Moon, Sun, Monitor } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
 export type Theme = "light" | "dark" | "system";
 
-export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("system");
+function getInitialTheme(): Theme {
+  if (typeof document === "undefined") return "system";
+  try {
+    const saved = localStorage.getItem("theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    return document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "system";
+  }
+  return "system";
+}
 
-  useEffect(() => {
-    const saved = (localStorage.getItem("theme") as Theme) || "system";
-    setTheme(saved);
-    applyTheme(saved);
-  }, []);
+export function ThemeToggle() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
 
   function applyTheme(next: Theme) {
     if (next === "system") {

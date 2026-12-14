@@ -157,15 +157,13 @@ function checkBudgets() {
   } else if (existsSync(fallbackAssetsDir)) {
     targetDir = fallbackAssetsDir;
   } else {
-    console.warn(
-      `[WARN] Production build directory not found at ${assetsDir} or ${fallbackAssetsDir}.`,
+    console.error(
+      `CI BUDGET CHECK FAILED: no production build found at ${assetsDir} or ${fallbackAssetsDir}.`,
     );
-    console.warn(
-      "Run 'bun run build' first to generate production assets for inspection.",
+    console.error(
+      "Run 'bun run build' first. Budgets cannot be checked without a build.",
     );
-    console.log(
-      "Simulating budget check against baseline thresholds for CI readiness...\n",
-    );
+    process.exit(1);
   }
 
   const failures: string[] = [];
@@ -314,17 +312,6 @@ function checkBudgets() {
       );
     });
     console.log("");
-  } else {
-    console.log("--- BUNDLE ASSET AUDIT (Simulated Baseline) ---");
-    console.log(
-      `Initial JS Budget:  ≤ ${PRODUCTION_BUDGETS.maxInitialJsKb} KB [PASS]`,
-    );
-    console.log(
-      `Max Chunk Budget:   ≤ ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB [PASS]`,
-    );
-    console.log(
-      `Total JS Budget:    ≤ ${PRODUCTION_BUDGETS.maxTotalJsKb} KB [PASS]\n`,
-    );
   }
 
   // --- Click-Count Attachment Points ---

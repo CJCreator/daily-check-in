@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { AuditLogScreen } from "@/features/audit-log/AuditLogScreen";
 import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
@@ -22,13 +23,15 @@ export const Route = createFileRoute("/_authenticated/audit-log")({
 });
 
 function AuditLogPage() {
-  const { data: me, isPending } = useQuery(meQuery);
+  const { data: me, isPending, isError, error, refetch } = useQuery(meQuery);
   const allowed = holdsAtLeast(me?.roles ?? [], "audit.view", "org");
 
   return (
     <AppShell title="Audit Log">
       {isPending ? (
         <LoadingState message="Checking your access" />
+      ) : isError ? (
+        <QueryErrorState error={error} refetch={refetch} />
       ) : allowed ? (
         <AuditLogScreen />
       ) : (

@@ -1,6 +1,6 @@
 # Daily Check-In Test Suite
 
-Comprehensive testing architecture implementing Task Group 8 (Unit, Integration, Property-Based, Performance, E2E, and Accessibility) based on the audited `requirements.md` and `design.md`.
+Comprehensive testing architecture implementing Task Group 8 (Unit, Integration, Property-Based, Performance, E2E, and Accessibility).
 
 The suite adheres to the defined testing pyramid: **~75% Unit**, **~20% Integration**, and **~5% E2E**.
 
@@ -163,24 +163,18 @@ bun test tests/integration/real-db-*.test.ts tests/integration/payroll-overlap-d
 
 ## Continuous Integration (CI)
 
-`.github/workflows/ci.yml` defines three jobs. It had been removed twice (commits `7d0c7e0`, `7628560`)
-because the push token lacked the `workflow` scope; it is restored and the token in use now has that
-scope.
+`.github/workflows/ci.yml` runs on pushes to `main` and on every pull request. It has two jobs:
 
-1. **`unit`** — lint, typecheck, `bun run test:coverage` (unit + in-memory integration, then the coverage
-   gate above) and `bun run test:perf`. Tests that build calendar dates also run under an explicit
-   non-UTC timezone (`tests/unit/f40-optional-holiday.test.ts`) because GitHub's runners are not UTC.
-2. **`real-postgres`** — starts `supabase/postgres:17.6.1.178` with `docker run`, trying
-   `mirror.gcr.io` first because anonymous pulls from `public.ecr.aws` are rate-limited
-   (`toomanyrequests: Data limit exceeded`). Then replays all migrations and runs the real-database
-   access tests plus `scripts/verify-production.sql`.
-3. **`browser`** — production build, Playwright E2E (21 journeys) and axe-core scans (33 checks), blocking.
-   Every Supabase call is answered by `tests/fixtures/playwright-fixtures.ts`, not a real backend. The
-   job inherits the committed `.env` (public URL, publishable key and project id only) and must not
-   override those variables: Vite gives the file precedence, so an override makes the app look up its
-   session under one storage key while the fixture seeds another, and every screen redirects to
-   `/auth`. The global warmup is capped at eight minutes and logs each route, so a broken auth fixture
-   fails the job instead of holding it until the 30-minute timeout.
+1. **`check`** — installs with the lockfile, then runs lint (with a warnings ceiling of 262), typecheck,
+   typecheck for tests, unit tests (`bun run test:unit`), a production build, and the asset budgets
+   (`bun run test:budgets`).
+2. **`database-tests`** — starts `supabase/postgres:17.6.1.178` as a service container and replays every
+   migration onto it. It then runs the integration tests (`bun run test:integration`) and performance tests
+   (`bun run test:perf`). `apply-migrations.test.ts` runs first because it can only run once per database.
+   `CI=true` makes these tests fail instead of skip if `TEST_DATABASE_URL` is missing.
+
+**Not running in CI yet (planned, not in `ci.yml`):** the coverage gate (`bun run test:coverage`) and the
+browser tests (`bun run test:e2e` and `bun run test:a11y`). Run them locally until they are added.
 
 ### Browser tests fail on page errors
 

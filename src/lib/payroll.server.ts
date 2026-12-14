@@ -1411,6 +1411,18 @@ export async function updatePayslipDeductionCas(
 export type StagedPayslipPdf = { id: string; path: string };
 
 /**
+ * PY-01: Per-attempt storage path for staged payslip PDFs so concurrent publish
+ * attempts never overwrite or delete another attempt's objects.
+ */
+export function stagedPayslipPdfPath(input: {
+  employeeId: string;
+  runId: string;
+  attemptId: string;
+}): string {
+  return `${input.employeeId}/${input.runId}/${input.attemptId}.pdf`;
+}
+
+/**
  * SRV-25: PDFs are uploaded first (staged), the publish RPC runs next, and pdf_url is written
  * only after the RPC succeeds. If staging or the RPC fails, every object uploaded so far is
  * removed and the error is rethrown. A failed cleanup is logged and does not hide that error.
@@ -2824,6 +2836,7 @@ export async function publishPayrollRunCore(
 
   // SRV-25: stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
   // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
+  const attemptId = crypto.randomUUID();
   const { count, pdfLinkWarning } = await publishStagedPdfs({
     uploadAll: async (uploaded) => {
       // Generate and upload PDFs concurrently in batches of 10
@@ -2843,7 +2856,11 @@ export async function publishPayrollRunCore(
               teamRule,
               runLines.byEmployee.get(payslip.employee_id) ?? [],
             );
-            const path = `${payslip.employee_id}/${run.id}.pdf`;
+            const path = stagedPayslipPdfPath({
+              employeeId: payslip.employee_id,
+              runId: run.id,
+              attemptId,
+            });
             const { error } = await db.storage
               .from("payslips")
               .upload(path, bytes, {

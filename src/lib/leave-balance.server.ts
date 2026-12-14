@@ -1367,6 +1367,25 @@ export async function adjustLeaveBalance(
   return { balanceId: locked.id, created: !existing, before, after };
 }
 
+async function restoreExpiredCompOffCredits(
+  db: Db,
+  creditIds: string[],
+): Promise<void> {
+  for (const creditId of creditIds) {
+    const { error: restoreErr } = await db
+      .from("comp_off_credits")
+      .update({ status: "approved" })
+      .eq("id", creditId)
+      .eq("status", "expired");
+    if (restoreErr) {
+      console.error(
+        `[expireStaleCompOffCredits] Failed to restore comp-off credit ${creditId} to approved:`,
+        restoreErr,
+      );
+    }
+  }
+}
+
 /**
  * Nightly scheduled sweep for rolling comp-off token validity (Ticket 09 / ADR-0031):
  * Inspects comp_off_credits and expires unavailed tokens older than 90 days.
@@ -1395,10 +1414,22 @@ export async function expireStaleCompOffCredits(
   for (const c of pendingCredits ?? []) {
     const exp = c.expires_on ?? addDaysToIsoDate(c.date, COMP_OFF_EXPIRY_DAYS);
     if (exp < today) {
-      await db
+      const { data: updatedPending, error: pendUpdErr } = await db
         .from("comp_off_credits")
         .update({ status: "expired" })
-        .eq("id", c.id);
+        .eq("id", c.id)
+        .eq("status", "pending")
+        .select("id");
+      if (pendUpdErr) {
+        console.error(
+          `[expireStaleCompOffCredits] Failed to expire pending comp-off credit ${c.id}:`,
+          pendUpdErr,
+        );
+        throw dbError(pendUpdErr, "Could not update comp off credits.");
+      }
+      if (!updatedPending || updatedPending.length === 0) {
+        continue;
+      }
       expiredCount++;
     }
   }
@@ -1457,6 +1488,7 @@ export async function expireStaleCompOffCredits(
     // may be partly used: only its unused part is lost when it expires.
     let usageLeft = Number(balance?.used_days ?? 0);
     let unavailedExpiredInGroup = 0;
+    const expiredCreditIds: string[] = [];
 
     for (let i = 0; i < credits.length; i++) {
       const consumed = Math.min(1, Math.max(0, usageLeft));
@@ -1471,14 +1503,28 @@ export async function expireStaleCompOffCredits(
         credit.expires_on ??
         addDaysToIsoDate(credit.date, COMP_OFF_EXPIRY_DAYS);
       if (exp < today) {
-        // Token expired unavailed!
-        const { error: updErr } = await db
+        // Token expired unavailed! Claim conditionally so concurrent sweeps skip it.
+        const { data: expiredRows, error: updErr } = await db
           .from("comp_off_credits")
           .update({ status: "expired" })
-          .eq("id", credit.id);
-        if (updErr) throw dbError(updErr, "Could not update comp off credits.");
+          .eq("id", credit.id)
+          .eq("status", "approved")
+          .select("id");
+        if (updErr) {
+          console.error(
+            `[expireStaleCompOffCredits] Failed to expire approved comp-off credit ${credit.id}:`,
+            updErr,
+          );
+          if (expiredCreditIds.length > 0) {
+            await restoreExpiredCompOffCredits(db, expiredCreditIds);
+          }
+          throw dbError(updErr, "Could not update comp off credits.");
+        }
+        if (!expiredRows || expiredRows.length === 0) {
+          continue;
+        }
 
-        expiredCount++;
+        expiredCreditIds.push(credit.id);
         unavailedExpiredInGroup += 1 - consumed;
       }
     }
@@ -1493,11 +1539,33 @@ export async function expireStaleCompOffCredits(
           updated_at: new Date().toISOString(),
         })
         .eq("id", balance.id);
-      if (balUpdErr)
+      if (balUpdErr) {
+        console.error(
+          `[expireStaleCompOffCredits] Failed to update leave balance ${balance.id} for comp-off credits [${expiredCreditIds.join(", ")}]:`,
+          balUpdErr,
+        );
+        await restoreExpiredCompOffCredits(db, expiredCreditIds);
         throw dbError(balUpdErr, "Could not update leave balances.");
+      }
 
       decrementedDays += unavailedExpiredInGroup;
+      try {
+        await recalculateCarryForward(db, employeeId, codeId, year);
+      } catch (carryErr) {
+        console.error(
+          `[expireStaleCompOffCredits] Failed to recalculate carry-forward for comp-off credits [${expiredCreditIds.join(", ")}]:`,
+          carryErr,
+        );
+        throw carryErr instanceof Error
+          ? carryErr
+          : dbError(
+              carryErr as { message?: string; code?: string },
+              "Could not recalculate carry-forward leave balance.",
+            );
+      }
     }
+
+    expiredCount += expiredCreditIds.length;
   }
 
   return { expiredCount, decrementedDays };

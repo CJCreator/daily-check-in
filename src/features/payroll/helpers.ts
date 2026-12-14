@@ -327,3 +327,21 @@ export function finalizeBlockedReason(
 export function publishBlockedReason(hasConflicts: boolean): string | null {
   return hasConflicts ? OVERLAP_REASON : null;
 }
+
+/** Plain-English warning when statutory deductions were reduced to fit available pay. Null when none were capped. */
+export function statutoryCapWarning(
+  payslips: ReadonlyArray<
+    Pick<Payslip, "statutoryCapped"> & { employee_name?: string }
+  >,
+): string | null {
+  const parts: string[] = [];
+  for (const p of payslips) {
+    if (!Array.isArray(p.statutoryCapped) || p.statutoryCapped.length === 0) {
+      continue;
+    }
+    const list = p.statutoryCapped.join(", ");
+    parts.push(p.employee_name ? `${p.employee_name} (${list})` : list);
+  }
+  if (parts.length === 0) return null;
+  return `Statutory deductions were reduced to avoid negative net pay: ${parts.join("; ")}.`;
+}

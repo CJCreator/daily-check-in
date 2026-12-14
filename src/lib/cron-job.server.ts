@@ -191,6 +191,14 @@ export async function runCronJob(
     return new Response("Unauthorized", { status: 401 });
   }
 
+  // SEC-03: fail closed in production when CRON_SECRET is missing — do not fall back to DB tokens.
+  if (process.env["NODE_ENV"] === "production" && !process.env["CRON_SECRET"]) {
+    console.error(
+      `[cron:${job.name}] CRON_SECRET is missing in production; failing closed.`,
+    );
+    return new Response("Server configuration error", { status: 500 });
+  }
+
   const client =
     dependencies.client ??
     (await import("@/integrations/supabase/client.server")).supabaseAdmin;

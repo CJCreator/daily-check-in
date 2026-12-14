@@ -261,6 +261,7 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const scope = await salaryScope(supabase, userId);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
 
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");

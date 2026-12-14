@@ -251,6 +251,10 @@ export const saveEmployee = createServerFn({ method: "POST" })
       "people.edit",
       "Only HR Admins can perform this action.",
     );
+    // Anyone who can edit salary, bank and PAN details must pass the second sign-in step first.
+    const canEditSalary = await hasPermission(supabase, "salary.edit");
+    if (canEditSalary)
+      await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
     // WP 6.8: only an HR edit changes an employee's location, and only to an active one.
@@ -310,7 +314,6 @@ export const saveEmployee = createServerFn({ method: "POST" })
     // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
     // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new
     // bank account is held as pending until a second authorised person approves it.
-    const canEditSalary = await hasPermission(supabase, "salary.edit");
     const bank = await import("@/lib/bank-detail-change.server");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     let bankChange: "none" | "pending" | "unavailable" = "none";
@@ -975,6 +978,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       "salary.edit",
       "Only HR Admins can perform this action.",
     );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
     const { data, error } = await db

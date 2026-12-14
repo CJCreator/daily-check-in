@@ -122,9 +122,9 @@ bun run seed:verify
 bun run seed:rollback
 ```
 
-For complete documentation on credentials, personas, statutory salary breakdown, leave workflows, and guided demo walkthroughs, see [SEEDED-ONBOARDING-GUIDE.md](docs/SEEDED-ONBOARDING-GUIDE.md).
+For complete documentation on credentials, personas, statutory salary breakdown, leave workflows, and guided demo walkthroughs, see SEEDED-ONBOARDING-GUIDE.md (not yet written).
 
-For comprehensive product architecture and domain specifications, see [docs/PRODUCT-GUIDE.md](docs/PRODUCT-GUIDE.md) and [docs/PROJECT-DOCUMENTATION.md](docs/PROJECT-DOCUMENTATION.md).
+For comprehensive product architecture and domain specifications, see PRODUCT-GUIDE.md (not yet written) and PROJECT-DOCUMENTATION.md (not yet written).
 
 ---
 

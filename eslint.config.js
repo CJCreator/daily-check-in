@@ -15,6 +15,8 @@ export default tseslint.config(
       ".scratch",
       ".claude",
       ".agents",
+      ".vercel",
+      ".swarm",
       "src/integrations/supabase/types.ts",
       "src/integrations/supabase/previewAuthStorage.ts",
     ],

@@ -1,5 +1,7 @@
 # 0029: Payout and Ledger Integrity Is Enforced in the Database
 
+> **Note (2026-12-14):** The files named in this ADR, `src/lib/payout.ts` and `src/lib/gl.ts`, were removed (see 0078 migration). This ADR is historical.
+
 Rules that stop money moving twice, to the wrong person, or being misstated live in constraints and
 triggers, because the server writes as the service role and application code is the thing that can be wrong.
 
