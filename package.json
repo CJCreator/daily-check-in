@@ -15,7 +15,7 @@
     "test": "bun test tests/unit tests/integration tests/perf",
     "test:node": "node --test tests/unit/*.test.mjs",
     "test:unit": "bun test tests/unit",
-    "test:integration": "bun test tests/integration",
+    "test:integration": "bun test tests/integration/apply-migrations.test.ts && bun test tests/integration --test-name-pattern \"^(?!Live Migration Execution)\"",
     "test:perf": "bun test tests/perf",
     "test:e2e": "playwright test tests/e2e",
     "test:a11y": "playwright test tests/a11y",

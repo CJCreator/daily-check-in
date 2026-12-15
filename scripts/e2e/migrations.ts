@@ -38,7 +38,6 @@ export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0068_visibility_and_write_authority_on_permissions.sql",
   "0069_app_role_admin_and_hr_policies_on_permissions.sql",
   "0070_drop_unused_helpers_hr_only_employee_writes_transition_request.sql",
-  "0071_one_session_atomic_accrual_alumni_state.sql",
   "0072_payroll_immutability_leave_cancellation_fnf_second_person.sql",
   "0073_regularization_payroll_lock_scope_tax_server_writes.sql",
   "0075_data_retention_hr_letters.sql",

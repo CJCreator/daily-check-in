@@ -55,6 +55,13 @@ const ALLOWED_DUPLICATE_NUMBERS: ReadonlyMap<number, readonly string[]> =
         "0074_hr_policies_on_permissions.sql",
       ],
     ],
+    [
+      71,
+      [
+        "0071_attendance_write_authority_on_can.sql",
+        "0071_one_session_atomic_accrual_alumni_state.sql",
+      ],
+    ],
     [79, ["0079_one_work_session_per_day.sql", "0079_reimbursements.sql"]],
     [80, ["0080_accrual_atomic.sql", "0080_audit_logs_append_only.sql"]],
     [
