@@ -41,16 +41,55 @@ export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0071_one_session_atomic_accrual_alumni_state.sql",
   "0072_payroll_immutability_leave_cancellation_fnf_second_person.sql",
   "0073_regularization_payroll_lock_scope_tax_server_writes.sql",
-  "0074_employee_documents_asset_register.sql",
   "0075_data_retention_hr_letters.sql",
   "0076_onboarding_checklist_locations_holiday_calendars.sql",
 ]);
 
+/**
+ * Two files share number 0074. 0074_hr_policies_on_permissions defines has_org_permission and
+ * 0074_employee_documents_asset_register calls it, so the first must run first. 0074_employee is
+ * not a squashed snapshot: 0079 inserts into document_types, which only it creates, so a fresh
+ * replay needs it. Alphabetical order would run the pair the wrong way round, so it is ordered here.
+ */
+const SAME_NUMBER_ORDER: readonly string[] = [
+  "0074_hr_policies_on_permissions.sql",
+  "0074_employee_documents_asset_register.sql",
+];
+
+/** Order for migration file names: by name, except the 0074 pair above. */
+export function compareMigrationFiles(a: string, b: string): number {
+  const ia = SAME_NUMBER_ORDER.indexOf(a);
+  const ib = SAME_NUMBER_ORDER.indexOf(b);
+  if (ia !== -1 && ib !== -1) return ia - ib;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Run order for a fresh replay. 0077 tightens policies on `locations`, which 0095 creates, so it
+ * runs after 0095. Same rule as scripts/migrate-supabase.ts. The numbering check keeps the sorted order.
+ */
+export function replayOrder(sorted: readonly string[]): string[] {
+  const out = [...sorted];
+  const from = out.indexOf("0077_scope_reference_table_reads.sql");
+  const to = out.indexOf("0095_locations_holiday_calendars.sql");
+  if (from !== -1 && to !== -1 && from < to) {
+    const [moved] = out.splice(from, 1);
+    out.splice(
+      out.indexOf("0095_locations_holiday_calendars.sql") + 1,
+      0,
+      moved!,
+    );
+  }
+  return out;
+}
+
 /** Migration file names, in order, 0000 first. Squashed sync snapshots are left out. */
 export function listMigrationFiles(dir: string = MIGRATIONS_DIR): string[] {
-  return readdirSync(dir)
-    .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
-    .sort();
+  return replayOrder(
+    readdirSync(dir)
+      .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
+      .sort(compareMigrationFiles),
+  );
 }
 
 /** Files on disk that the ledger does not contain, in order. Includes gaps below the current maximum. */
@@ -59,7 +98,7 @@ export function pendingMigrations(
   applied: Iterable<string>,
 ): string[] {
   const done = new Set(applied);
-  return [...files].sort().filter((f) => !done.has(f));
+  return [...files].sort(compareMigrationFiles).filter((f) => !done.has(f));
 }
 
 /** Ledger entries that no longer exist on disk (renamed or deleted files). */

@@ -71,7 +71,7 @@ export function ScheduleRail({
                 month: item.date.slice(0, 7),
                 employeeId: undefined,
               }}
-              aria-label={`${item.label}: ${item.code || "not marked"}`}
+              title={`${item.label}: ${item.code || "not marked"}`}
               className={cn(
                 "flex flex-col items-center justify-center rounded-md border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
                 item.isToday
@@ -79,6 +79,7 @@ export function ScheduleRail({
                   : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
               )}
             >
+              {/* The visible text is the link's name, so it cannot disagree with what is shown. */}
               <span className="text-xs text-muted-foreground">
                 {item.label.split(" ")[0]}
               </span>

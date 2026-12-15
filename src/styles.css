@@ -227,3 +227,26 @@
     }
   }
 }
+
+/*
+ * Type scale (docs/design/DESIGN.md §3). Added in step 1; screens adopt them in later steps.
+ * Body stays on text-sm (14px). Nothing is set below 12px.
+ */
+@utility text-page-title {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+@utility text-section {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+@utility text-meta {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}

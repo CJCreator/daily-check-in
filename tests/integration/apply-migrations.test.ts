@@ -12,7 +12,11 @@ import { describe, it, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { skipWithoutDb } from "./skip-guard";
-import { SQUASHED_SYNC_MIGRATIONS } from "../../scripts/e2e/migrations";
+import {
+  SQUASHED_SYNC_MIGRATIONS,
+  compareMigrationFiles,
+  replayOrder,
+} from "../../scripts/e2e/migrations";
 
 const root = join(
   (import.meta as ImportMeta & { dir: string }).dir,
@@ -26,7 +30,7 @@ const migrationsDir = join(root, "drizzle", "migrations");
 
 const migrationFiles = readdirSync(migrationsDir)
   .filter((f) => /^\d{4}_.*\.sql$/.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
-  .sort();
+  .sort(compareMigrationFiles);
 
 /**
  * Known historical duplicate numbers. Each pair is a later Lovable-sync snapshot plus the granular
@@ -43,6 +47,13 @@ const ALLOWED_DUPLICATE_NUMBERS: ReadonlyMap<number, readonly string[]> =
     [
       78,
       ["0078_catch_up_0104_0112_schema.sql", "0078_drop_payouts_and_gl.sql"],
+    ],
+    [
+      74,
+      [
+        "0074_employee_documents_asset_register.sql",
+        "0074_hr_policies_on_permissions.sql",
+      ],
     ],
     [79, ["0079_one_work_session_per_day.sql", "0079_reimbursements.sql"]],
     [80, ["0080_accrual_atomic.sql", "0080_audit_logs_append_only.sql"]],
@@ -246,10 +257,13 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             "utf8",
           ),
         );
-        for (const file of migrationFiles) {
+        for (const file of replayOrder(migrationFiles)) {
           const sql = readFileSync(join(migrationsDir, file), "utf8");
-          // Execute each migration file
-          await sqlClient.unsafe(sql);
+          try {
+            await sqlClient.unsafe(sql);
+          } catch (err) {
+            throw new Error(`${file}: ${(err as Error).message}`);
+          }
         }
 
         // Verify can_edit_attendance privilege

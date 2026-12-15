@@ -429,6 +429,7 @@ export function AppShell({
             </Button>
             <Link
               to="/home"
+              aria-label="CheckInDaily home"
               onMouseEnter={() => handlePrefetch("/home")}
               className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
             >
@@ -554,19 +555,25 @@ export function AppShell({
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {/* Command Palette Trigger (Cmd+K / Ctrl+K) */}
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer min-h-[44px]"
-              aria-label="Open command palette"
-              title={`Search and commands (${shortcutLabel})`}
-            >
-              <Search className="size-3.5" />
-              <span className="hidden md:inline">Search…</span>
-              <kbd className="hidden md:inline-flex pointer-events-none h-4 select-none items-center gap-0.5 rounded border bg-muted px-1 font-mono text-xs font-medium text-muted-foreground">
+            {/* The shortcut hint sits outside the button so the button's name matches its text. */}
+            <div className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-h-[44px]">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="flex min-h-[44px] items-center gap-1.5 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Search…"
+                title={`Search and commands (${shortcutLabel})`}
+              >
+                <Search className="size-3.5" />
+                <span className="hidden md:inline">Search…</span>
+              </button>
+              <kbd
+                aria-hidden="true"
+                className="hidden md:inline-flex pointer-events-none h-4 select-none items-center gap-0.5 rounded border bg-muted px-1 font-mono text-xs font-medium text-muted-foreground"
+              >
                 {shortcutLabel}
               </kbd>
-            </button>
+            </div>
 
             {me?.employee && (
               <Link
