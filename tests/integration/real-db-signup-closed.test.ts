@@ -176,7 +176,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         },
         { hrAdmin: true },
       );
-      expect(outcome.error).toMatch(/Sign-ups are closed/);
+      // on_auth_user_created is an AFTER INSERT trigger, so auth.users' unique email check fires first.
+      // Either refusal is correct: the second sign-up is refused and the employee stays on the first user.
+      expect(outcome.error).toMatch(
+        /Sign-ups are closed|duplicate key value violates unique constraint/,
+      );
       expect(outcome.linkedToFirst).toBe(true);
     });
 
