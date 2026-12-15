@@ -136,7 +136,7 @@ describe("Accessibility: Touch Targets (44px+) & Keyboard Navigation Order", () 
 
       const paletteBtn =
         html.match(
-          /<button[^>]*aria-label="Open command palette"[^>]*>/,
+          /<button[^>]*aria-label="Search…"[^>]*>/,
         )?.[0] ?? "";
       expect(paletteBtn).toContain("min-h-[44px]");
     });

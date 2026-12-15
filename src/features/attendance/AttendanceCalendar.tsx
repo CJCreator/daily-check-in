@@ -235,53 +235,60 @@ export function AttendanceCalendar({
                         "border-primary font-semibold ring-1 ring-primary/40",
                     )}
                   >
-                    <span className="text-xs font-medium tabular-nums">
-                      {day.getDate()}
+                    {/* The button's aria-label already says the date, status and code; the visual
+                        text is hidden so screen readers do not read it twice in a different order. */}
+                    <span
+                      aria-hidden="true"
+                      className="flex w-full flex-col items-center justify-center"
+                    >
+                      <span className="text-xs font-medium tabular-nums">
+                        {day.getDate()}
+                      </span>
+                      {entry?.slot && entry.slot !== "full_day" && (
+                        <span
+                          data-testid="slot-indicator"
+                          className="text-xs font-semibold uppercase tracking-tight leading-none"
+                        >
+                          {entry.slot === "first_half" ? "1st H" : "2nd H"}
+                        </span>
+                      )}
+                      {state === "applied" && (
+                        <Clock
+                          data-testid="pending-clock"
+                          className="size-3"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {customGlyphLabel ? (
+                        <span
+                          data-testid="split-shift-glyph"
+                          className="mt-0.5 text-xs font-semibold tracking-tight"
+                          title="Split shift: click to open Session Timeline"
+                        >
+                          {customGlyphLabel}
+                        </span>
+                      ) : code ? (
+                        <span className="mt-0.5 text-xs font-semibold">
+                          {code.short_code}
+                        </span>
+                      ) : !future ? (
+                        <span className="mt-0.5 text-xs font-bold text-muted-foreground leading-none select-none">
+                          ·
+                        </span>
+                      ) : null}
+                      {hasMultipleSessions && (
+                        <span
+                          data-testid="split-shift-glyph"
+                          data-split-shift="true"
+                          aria-label="Split shift: dual indicator dots"
+                          title="Split shift (multiple sessions) - click to open Session Timeline"
+                          className="mt-0.5 flex items-center justify-center gap-1"
+                        >
+                          <span className="size-1 rounded-full bg-current opacity-90" />
+                          <span className="size-1 rounded-full bg-current opacity-90" />
+                        </span>
+                      )}
                     </span>
-                    {entry?.slot && entry.slot !== "full_day" && (
-                      <span
-                        data-testid="slot-indicator"
-                        className="text-xs font-semibold uppercase tracking-tight leading-none"
-                      >
-                        {entry.slot === "first_half" ? "1st H" : "2nd H"}
-                      </span>
-                    )}
-                    {state === "applied" && (
-                      <Clock
-                        data-testid="pending-clock"
-                        className="size-3"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {customGlyphLabel ? (
-                      <span
-                        data-testid="split-shift-glyph"
-                        className="mt-0.5 text-xs font-semibold tracking-tight"
-                        title="Split shift: click to open Session Timeline"
-                      >
-                        {customGlyphLabel}
-                      </span>
-                    ) : code ? (
-                      <span className="mt-0.5 text-xs font-semibold">
-                        {code.short_code}
-                      </span>
-                    ) : !future ? (
-                      <span className="mt-0.5 text-xs font-bold text-muted-foreground leading-none select-none">
-                        ·
-                      </span>
-                    ) : null}
-                    {hasMultipleSessions && (
-                      <span
-                        data-testid="split-shift-glyph"
-                        data-split-shift="true"
-                        aria-label="Split shift: dual indicator dots"
-                        title="Split shift (multiple sessions) - click to open Session Timeline"
-                        className="mt-0.5 flex items-center justify-center gap-1"
-                      >
-                        <span className="size-1 rounded-full bg-current opacity-90" />
-                        <span className="size-1 rounded-full bg-current opacity-90" />
-                      </span>
-                    )}
                   </button>
                 </div>
               );

@@ -204,15 +204,37 @@ export function formatDays(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-/** Readable text colour for a given background hex. */
-export function contrastText(hex: string): string {
+/** WCAG relative luminance of a 6-digit hex colour, or null when the input is not a 6-digit hex. */
+export function relativeLuminance(hex: string): number | null {
   const clean = hex.replace("#", "");
-  if (clean.length !== 6) return "#ffffff";
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#111827" : "#ffffff";
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  const channel = (start: number) => {
+    const c = parseInt(clean.slice(start, start + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+}
+
+/** WCAG contrast ratio between two hex colours (1 to 21), or null when either is not 6-digit hex. */
+export function contrastRatio(a: string, b: string): number | null {
+  const la = relativeLuminance(a);
+  const lb = relativeLuminance(b);
+  if (la === null || lb === null) return null;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * Readable text colour for a given background hex: whichever of white or the app's ink colour
+ * gives the higher WCAG contrast. When neither reaches 4.5:1 the caller should warn (see
+ * `contrastRatio`); this returns the better of the two regardless.
+ */
+export function contrastText(hex: string): string {
+  const white = "#ffffff";
+  const ink = "#111827";
+  const onWhite = contrastRatio(hex, white);
+  const onInk = contrastRatio(hex, ink);
+  if (onWhite === null || onInk === null) return white;
+  return onInk > onWhite ? ink : white;
 }
 
 /**

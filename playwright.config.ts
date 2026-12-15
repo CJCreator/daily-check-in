@@ -1,5 +1,21 @@
 import { defineConfig, devices } from "@playwright/test";
 
+/**
+ * Placeholder backend for the browser specs. The fixtures in tests/fixtures answer every request to a
+ * `*.supabase.co` host with mock data, so the app boots and the specs run with no Supabase project,
+ * no Docker and no network. Only applied when no real Supabase settings are present, so the local
+ * e2e stack (scripts/e2e) keeps its own URLs. The host is a placeholder, never a real project.
+ */
+const MOCK_SUPABASE_PROJECT = "mockproject";
+if (!process.env.SUPABASE_URL && !process.env.VITE_SUPABASE_URL) {
+  const mockUrl = `https://${MOCK_SUPABASE_PROJECT}.supabase.co`;
+  process.env.SUPABASE_URL = mockUrl;
+  process.env.VITE_SUPABASE_URL = mockUrl;
+  process.env.SUPABASE_PUBLISHABLE_KEY ??= "mock-publishable-key";
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??= "mock-publishable-key";
+  process.env.VITE_SUPABASE_PROJECT_ID ??= MOCK_SUPABASE_PROJECT;
+}
+
 /** Specs that run only in the 360px "mobile" project. */
 const PHONE_SPECS = [
   "**/tests/e2e/mobile/**/*.spec.ts",
