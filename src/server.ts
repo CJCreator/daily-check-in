@@ -1,7 +1,14 @@
+import { createHash } from "node:crypto";
+
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { THEME_SCRIPT } from "./lib/theme-script";
+
+const THEME_SCRIPT_SHA256 = createHash("sha256")
+  .update(THEME_SCRIPT, "utf8")
+  .digest("base64");
 
 type ServerEntry = {
   fetch: (
@@ -58,11 +65,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // F7: this app handles payroll and PII with no CSP, frame-ancestors, HSTS,
 // Referrer-Policy or X-Content-Type-Options at all. Added here (every
 // response passes through this fetch handler) rather than per-route so
-// nothing can forget it. CSP starts in report-only mode — the inline theme
-// script (__root.tsx) still needs 'unsafe-inline' or a nonce plumbed
-// through SSR before it can be enforced; the other headers carry no such
+// nothing can forget it. CSP starts in report-only mode. The inline theme
+// script (THEME_SCRIPT, rendered in __root.tsx) is allowed by its SHA-256
+// hash; 'unsafe-inline' is still present. The other headers carry no such
 // risk and are enforced immediately.
-function securityHeaders(): Headers {
+export function securityHeaders(): Headers {
   const headers = new Headers();
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
@@ -87,8 +94,8 @@ function securityHeaders(): Headers {
 
   const csp = [
     "default-src 'self'",
-    // TODO(F52/F7-enforce): drop 'unsafe-inline' once the inline theme
-    "script-src 'self' 'unsafe-inline'",
+    // Enforcement is owner-gated: drop 'unsafe-inline' only after a week of clean reports.
+    `script-src 'self' 'unsafe-inline' 'sha256-${THEME_SCRIPT_SHA256}'`,
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     `img-src 'self' data: ${supabaseOrigin}`.trim(),

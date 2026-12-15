@@ -599,6 +599,28 @@ export function capDeductionsInOrder(
   return { pf, esi, pt, tds, other };
 }
 
+const STATUTORY_CAP_LABELS = [
+  ["pf", "PF"],
+  ["esi", "ESI"],
+  ["pt", "PT"],
+  ["tds", "TDS"],
+] as const;
+
+/** Lists which statutory deductions (PF, ESI, PT, TDS) were reduced below their wanted amounts. */
+export function listCappedStatutoryComponents(
+  wanted: { pf: number; esi: number; pt: number; tds: number },
+  capped: { pf: number; esi: number; pt: number; tds: number },
+): string[] {
+  const reduced: string[] = [];
+  for (const [key, label] of STATUTORY_CAP_LABELS) {
+    const target = Math.max(0, round2(wanted[key]));
+    if (capped[key] < target) {
+      reduced.push(label);
+    }
+  }
+  return reduced;
+}
+
 type SubPeriodProration = {
   startDate: string;
   endDate: string;
@@ -657,6 +679,8 @@ export type PayslipBreakdown = {
   pt_state?: string | null | undefined;
   /** Set when the company default was used because the work state is missing or not set up. */
   pt_needs_fixing_reason?: string | null | undefined;
+  /** Statutory deduction names (PF, ESI, PT, TDS) reduced to fit available pay. */
+  statutoryCapped?: string[] | undefined;
 };
 
 /* ------------------------------------------------ one-time earnings */
@@ -1080,7 +1104,7 @@ export function computePayslip(input: {
   oneTimeCredits?: number | undefined;
   /** One-time deduction lines for this run, recovered from net pay. Not tax-deductible. */
   oneTimeDeductions?: number | undefined;
-}): PayslipBreakdown & { summary: Summary } {
+}): PayslipBreakdown & { summary: Summary; statutoryCapped: string[] } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
   // Bug 6: with dated slots, a half-day leave counts 0.5 against the allowance, not 1.
@@ -1572,13 +1596,15 @@ export function computePayslip(input: {
   // the month's salary). With no lines this is exactly the old rule.
   // When the deductions are more than that, each is cut in the fixed order PF, ESI, PT, TDS,
   // other (capDeductionsInOrder), so the stored components are what was actually deducted.
-  const capped = capDeductionsInOrder(round2(gross + oneTimeCredits), {
-    pf,
-    esi,
-    pt,
-    tds,
-    other,
-  });
+  const wantedDeductions = { pf, esi, pt, tds, other };
+  const capped = capDeductionsInOrder(
+    round2(gross + oneTimeCredits),
+    wantedDeductions,
+  );
+  const statutoryCapped = listCappedStatutoryComponents(
+    wantedDeductions,
+    capped,
+  );
   const totalDeductions = round2(
     capped.pf + capped.esi + capped.pt + capped.tds + capped.other,
   );
@@ -1619,6 +1645,7 @@ export function computePayslip(input: {
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
+    statutoryCapped,
     ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
     ...(hasOneTimeLines
       ? {

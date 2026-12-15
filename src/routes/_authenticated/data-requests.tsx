@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { DataRequestsScreen } from "@/features/retention/DataRequestsScreen";
 import { LoadingState } from "@/components/ui/loading-state";
 import { meQuery } from "@/lib/data";
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/_authenticated/data-requests")({
 });
 
 function DataRequestsPage() {
-  const { data: me, isPending } = useQuery(meQuery);
+  const { data: me, isPending, isError, error, refetch } = useQuery(meQuery);
   // HR only: people.edit at company scope is held by the HR role alone. The server checks it too.
   const allowed = holdsAtLeast(me?.roles ?? [], "people.edit", "org");
 
@@ -31,6 +32,8 @@ function DataRequestsPage() {
     <AppShell title="Data Requests">
       {isPending ? (
         <LoadingState message="Loading data requests" />
+      ) : isError ? (
+        <QueryErrorState error={error} refetch={refetch} />
       ) : allowed ? (
         <DataRequestsScreen />
       ) : (

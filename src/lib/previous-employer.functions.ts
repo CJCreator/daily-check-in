@@ -303,9 +303,11 @@ export const getPreviousEmployerIncome = createServerFn({ method: "POST" })
       financialYear: input.financialYear,
     };
   })
-  .handler(async ({ data, context }) =>
-    getPreviousEmployerCore(data, await productionDeps(context)),
-  );
+  .handler(async ({ data, context }) => {
+    const deps = await productionDeps(context);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return getPreviousEmployerCore(data, deps);
+  });
 
 export const savePreviousEmployerIncome = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

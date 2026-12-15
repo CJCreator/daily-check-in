@@ -6,6 +6,7 @@ import { AccessDenied } from "@/components/AccessDenied";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 
 import { AppShell } from "@/components/AppShell";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { LeaveBalancesPanel } from "@/components/policies/LeaveBalancesPanel";
 import { LeaveRulesPanel } from "@/components/policies/LeaveRulesPanel";
 import { ExitPolicyPanel } from "@/components/policies/ExitPolicyPanel";
@@ -42,7 +43,7 @@ const OTHER_POLICIES = [
 ] as const;
 
 function PoliciesPage() {
-  const { data: me } = useQuery(meQuery);
+  const { data: me, isError, error, refetch } = useQuery(meQuery);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const tabs = getPolicyTabs(me?.roles ?? []);
@@ -50,6 +51,14 @@ function PoliciesPage() {
   const [dirty, setDirty] = useState(false);
   useUnsavedChangesWarning(dirty);
   useEffect(() => setDirty(false), [search.tab]);
+
+  if (isError) {
+    return (
+      <AppShell title="Policies">
+        <QueryErrorState error={error} refetch={refetch} />
+      </AppShell>
+    );
+  }
 
   if (me && tabs.length === 0) {
     return (

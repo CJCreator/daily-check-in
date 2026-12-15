@@ -15,6 +15,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -32,7 +35,7 @@ jobs:
           bun-version: 1.3.8
       - run: bun install --frozen-lockfile
       - name: Lint
-        run: bun run lint
+        run: bunx eslint . --max-warnings 262
       - name: Typecheck
         run: bun run typecheck
       - name: Typecheck tests
@@ -72,8 +75,11 @@ jobs:
           bun-version: 1.3.8
       - run: bun install --frozen-lockfile
       # apply-migrations.test.ts replays every migration onto the empty database. It cannot be
-      # repeated on the same database, and it sorts first, so it runs before the other suites.
+      # repeated on the same database, so it runs once, in its own step, before every other suite.
+      # (Running it inside the same `bun test` call did not guarantee that order.)
+      - name: Replay migrations onto the empty database
+        run: bun test tests/integration/apply-migrations.test.ts
       - name: Integration tests (real Postgres)
-        run: bun run test:integration
+        run: bun test tests/integration --path-ignore-patterns "**/apply-migrations.test.ts"
       - name: Performance tests
         run: bun run test:perf

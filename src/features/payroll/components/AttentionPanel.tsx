@@ -28,8 +28,15 @@ export function AttentionPanel({ selected }: Props) {
   const unconfirmedItems = all.filter((i) => i.kind === "unconfirmed_day");
   const ptItems = all.filter((i) => i.kind === "pt_needs_fixing");
   const pfItems = all.filter((i) => i.kind === "pf_coverage_check");
+  const taxTableItem = all.find((i) => i.kind === "tax_table_fallback");
   return (
     <>
+      {taxTableItem && (
+        <section className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
+          <p className="font-medium">New tax slabs are not loaded yet</p>
+          <p className="mt-1">{taxTableItem.message}</p>
+        </section>
+      )}
       <MessageListSection
         items={overtimeItems}
         title={`${plural(overtimeItems.length, "employee")} ${verb(overtimeItems.length)} overtime waiting for approval`}

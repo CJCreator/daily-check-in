@@ -20,9 +20,10 @@ export const listPayPeriodConflicts = createServerFn({ method: "POST" })
 
 export const listBaseSalaries = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) =>
-    (await import("@/lib/payroll.server")).listBaseSalariesCore(context),
-  );
+  .handler(async ({ context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).listBaseSalariesCore(context);
+  });
 
 export const setBaseSalary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -38,9 +39,13 @@ export const setBaseSalary = createServerFn({ method: "POST" })
       throw new Error("Enter a valid amount.");
     return { employeeId: String(input.employeeId), amount };
   })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).setBaseSalaryCore(data, context),
-  );
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).setBaseSalaryCore(
+      data,
+      context,
+    );
+  });
 
 export const createPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -238,9 +243,10 @@ export const payslipDownloadUrl = createServerFn({ method: "POST" })
     if (!input?.payslipId) throw new Error("Missing payslip.");
     return { payslipId: String(input.payslipId) };
   })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).payslipDownloadUrlCore(
+  .handler(async ({ data, context }) => {
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    return (await import("@/lib/payroll.server")).payslipDownloadUrlCore(
       data,
       context,
-    ),
-  );
+    );
+  });

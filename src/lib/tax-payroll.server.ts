@@ -33,6 +33,7 @@ import {
   settlementTaxableLumpSums,
 } from "@/lib/fnf";
 import type { SalaryRule } from "@/lib/payroll";
+import { getTaxTable } from "@/lib/tax";
 
 /**
  * The part of the service-role client this module uses. Several tables read here (for example
@@ -169,6 +170,8 @@ type EmployeeTaxInput = {
 
 type RunTaxInputs = {
   financialYear: string;
+  /** True when no statutory tax table exists for `financialYear` and the latest prior table was used. */
+  taxTableFallback: boolean;
   byEmployee: Map<string, EmployeeTaxInput>;
   /** Employees taxed under the new regime only because they have no declaration. */
   missingDeclaration: { employeeId: string; employeeName: string }[];
@@ -651,6 +654,9 @@ export async function loadRunTaxInputs(
   employees: { id: string; name: string; monthly_tds?: number | null }[],
 ): Promise<RunTaxInputs> {
   const financialYear = financialYearOf(run.period_end);
+  // COMPLIANCE VERIFICATION REQUIRED: when exact is false, payroll falls back to the most recent
+  // configured slab table until a CA supplies statutory figures for `financialYear`.
+  const { exact } = getTaxTable(financialYear);
   const ids = employees.map((e) => e.id);
 
   const declarationByEmployee = new Map<string, DeclarationRow>();
@@ -725,6 +731,7 @@ export async function loadRunTaxInputs(
 
   return {
     financialYear,
+    taxTableFallback: !exact,
     byEmployee,
     missingDeclaration,
     fingerprint: taxInputFingerprint(

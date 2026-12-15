@@ -1,6 +1,6 @@
 name: Scheduled Cron Jobs
 
-# The database timer (pg_cron) is the only schedule for the 10 CheckInDaily jobs.
+# The database timer (pg_cron) is the only schedule for the 11 CheckInDaily jobs.
 # This workflow is a manual fallback: run it by hand to fire one job, or all of them.
 # Requires two GitHub repository secrets (it fails loudly if either is missing):
 #   APP_URL      - e.g. https://your-app.vercel.app (no trailing slash)
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "Optional single job name, e.g. work-sessions (leave empty to run all 10)"
+        description: "Optional single job name, e.g. work-sessions (leave empty to run all 11)"
         required: false
         default: ""
 

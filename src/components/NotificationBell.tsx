@@ -85,20 +85,31 @@ export function NotificationBell() {
 
   const markRead = useMutation({
     mutationFn: (ids: string[]) => markNotificationsRead(ids),
-    onMutate: (ids: string[]) => {
+    onMutate: async (ids: string[]) => {
+      await queryClient.cancelQueries({ queryKey: ["notifications"] });
+      const previous = queryClient.getQueriesData<Notification[]>({
+        queryKey: ["notifications"],
+      });
       // Optimistically mark notifications as read to preserve unread badge accuracy
       const idSet = new Set(ids);
+      const now = new Date().toISOString();
       queryClient.setQueriesData<Notification[]>(
         { queryKey: ["notifications"] },
         (old) =>
           old?.map((item) =>
             idSet.has(item.id) && !item.read_at
-              ? { ...item, read_at: new Date().toISOString() }
+              ? { ...item, read_at: now }
               : item,
           ),
       );
+      return { previous };
     },
-    onError: (error) => toastError(error, "Could not mark as read."),
+    onError: (error, _ids, context) => {
+      context?.previous.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+      toastError(error, "Could not mark as read.");
+    },
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["notifications"] }),
   });

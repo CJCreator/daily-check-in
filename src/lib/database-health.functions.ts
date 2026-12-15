@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requirePermission } from "@/lib/authz.server";
+import { getTodayInIst } from "@/lib/timezone";
 
 type HealthStatus = "pass" | "fail" | "warn";
 
@@ -403,7 +404,7 @@ WHERE status = 'draft'
       .from("work_sessions")
       .select("id")
       .is("check_out_at", null)
-      .lt("date", new Date().toISOString().slice(0, 10))
+      .lt("date", getTodayInIst())
       .limit(5);
 
     if (staleSessions && staleSessions.length > 0) {

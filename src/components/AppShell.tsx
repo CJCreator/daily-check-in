@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   User,
   Wallet,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -247,6 +248,7 @@ export function AppShell({
   const [logoFailed, setLogoFailed] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
   const [accessNotice, setAccessNotice] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
   // "Ctrl K" until we know the person is on a Mac.
   const [isMac, setIsMac] = useState(false);
   const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
@@ -266,6 +268,17 @@ export function AppShell({
   // on screen until they dismiss it (a toast disappears before it can be read).
   useEffect(() => {
     if (takeAccessDeniedNotice()) setAccessNotice(true);
+  }, []);
+
+  useEffect(() => {
+    const syncOnline = () => setIsOffline(navigator.onLine === false);
+    syncOnline();
+    window.addEventListener("online", syncOnline);
+    window.addEventListener("offline", syncOnline);
+    return () => {
+      window.removeEventListener("online", syncOnline);
+      window.removeEventListener("offline", syncOnline);
+    };
   }, []);
 
   // Global Cmd+K / Ctrl+K keyboard shortcut
@@ -621,6 +634,21 @@ export function AppShell({
           isWide ? "max-w-[1600px]" : "max-w-3xl",
         )}
       >
+        {isOffline && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
+          >
+            <WifiOff
+              className="size-4 shrink-0 text-warning-text"
+              aria-hidden="true"
+            />
+            <p className="flex-1">
+              <span className="font-medium">You are offline.</span> Changes may
+              not save until your connection returns.
+            </p>
+          </div>
+        )}
         {accessNotice && (
           <div
             role="status"

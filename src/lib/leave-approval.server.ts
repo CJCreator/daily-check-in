@@ -378,7 +378,7 @@ export async function decide(
           conversionAudit = async () => {
             const { recordAuditLog } = await import("@/lib/security");
             await recordAuditLog(db, {
-              actorUserId: actor.employeeId,
+              actorUserId: actor.userId ?? actor.employeeId,
               action: "convert_leave_shortfall_to_lwp",
               entityType: "leave_requests",
               entityId: requestId,
@@ -430,14 +430,41 @@ export async function decide(
     if (action === "approve") rpcAction = "approve_complete";
   }
 
+  const targetClient = actor.client ?? db;
+  let capturedRpcError: {
+    code?: string | null;
+    message?: string | null;
+  } | null = null;
+  const rpcClient =
+    targetClient && typeof targetClient.rpc === "function"
+      ? new Proxy(targetClient as object, {
+          get(target, prop) {
+            if (prop === "rpc") {
+              return async (...args: unknown[]) => {
+                const rpcFn = (
+                  target as {
+                    rpc: (...rpcArgs: unknown[]) => Promise<{
+                      error?: {
+                        code?: string | null;
+                        message?: string | null;
+                      } | null;
+                    }>;
+                  }
+                ).rpc;
+                const res = await rpcFn.apply(target, args);
+                if (res?.error) capturedRpcError = res.error;
+                return res;
+              };
+            }
+            const value = Reflect.get(target, prop, target);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        })
+      : targetClient;
+
   let result;
   try {
-    result = await callTransition(
-      actor.client ?? db,
-      requestId,
-      rpcAction,
-      comment,
-    );
+    result = await callTransition(rpcClient, requestId, rpcAction, comment);
   } catch (err) {
     if (undoConversion) {
       try {
@@ -445,6 +472,15 @@ export async function decide(
       } catch {
         // Keep the transition's error: it is the one the caller needs to see.
       }
+    }
+    if (
+      capturedRpcError &&
+      err instanceof Error &&
+      err.message === "Could not process approval chain stages."
+    ) {
+      const { toUserMessage } = await import("@/lib/user-message");
+      const surfaced = toUserMessage(capturedRpcError, err.message);
+      throw new Error(surfaced);
     }
     throw err;
   }

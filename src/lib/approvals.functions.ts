@@ -481,8 +481,45 @@ export async function submitLeaveRequestRangeCore({
         onConflict: "employee_id,date,slot",
       });
     if (entryErr) throw dbError(entryErr, "Could not save attendance entry.");
+  } catch (postInsertErr) {
+    // F87: Compensating rollback so no orphan rows are left on failure.
+    // Each delete is checked; a failed one is logged with the request ids.
+    const { error: undoEntryErr } = await db
+      .from("attendance_entries")
+      .delete()
+      .in("leave_request_id", insertedIds);
+    if (undoEntryErr)
+      console.error("[leave-submit] rollback failed on attendance_entries", {
+        requestIds: insertedIds,
+        error: undoEntryErr,
+      });
+    const { error: undoEventErr } = await db
+      .from("leave_request_events")
+      .delete()
+      .in("request_id", insertedIds);
+    if (undoEventErr)
+      console.error("[leave-submit] rollback failed on leave_request_events", {
+        requestIds: insertedIds,
+        error: undoEventErr,
+      });
+    const { error: undoRequestErr } = await db
+      .from("leave_requests")
+      .delete()
+      .in("id", insertedIds);
+    if (undoRequestErr)
+      console.error("[leave-submit] rollback failed on leave_requests", {
+        requestIds: insertedIds,
+        error: undoRequestErr,
+      });
+    throw dbError(
+      postInsertErr as { code?: string; message?: string },
+      "Could not submit leave request.",
+    );
+  }
 
-    // 5. Consolidated Notification
+  // 5. Consolidated notification. The request is saved by now, so a failure
+  // here is logged and never undoes or hides the request.
+  try {
     const { notify } = await import("@/lib/notify.server");
     const { data: self } = await db
       .from("employees")
@@ -541,21 +578,11 @@ export async function submitLeaveRequestRangeCore({
         );
       }
     }
-  } catch (postInsertErr) {
-    // F87: Compensating rollback so no orphan rows are left on failure
-    await db
-      .from("attendance_entries")
-      .delete()
-      .in("leave_request_id", insertedIds);
-    await db
-      .from("leave_request_events")
-      .delete()
-      .in("request_id", insertedIds);
-    await db.from("leave_requests").delete().in("id", insertedIds);
-    throw dbError(
-      postInsertErr as { code?: string; message?: string },
-      "Could not submit leave request.",
-    );
+  } catch (notifyErr) {
+    console.error("[leave-submit] request saved but notification failed", {
+      requestIds: insertedIds,
+      error: notifyErr,
+    });
   }
 
   return {
@@ -2132,6 +2159,133 @@ export async function resolveWorkClockLeaveCollision(
   });
 }
 
+/**
+ * Saves a work-from-home punch that needs approval: the leave request, on the
+ * same approval route a normal leave request uses, then the attendance entry
+ * that points at it. If the attendance write fails, the request is deleted so
+ * no orphan row is left behind.
+ */
+export type WfhAttendanceRow = {
+  employee_id: string;
+  date: string;
+  code_id: string;
+  slot: string;
+  note: string | null;
+  approval_state: "applied" | "approved";
+};
+
+export async function insertWfhPunchRequest(
+  db: AdminClient,
+  flowFns: Awaited<ReturnType<typeof flow>>,
+  input: {
+    employeeId: string;
+    teamId: string | null;
+    codeId: string;
+    date: string;
+    slot: string;
+    attendance: WfhAttendanceRow;
+  },
+): Promise<string> {
+  // Same route lookup as submitLeaveRequestRangeCore. With no usable route the
+  // request is still saved without a chain, and the approval sweep escalates it.
+  const { data: chainRows } = await db
+    .from("approval_chains")
+    .select("id, code_id, team_id")
+    .eq("code_id", input.codeId);
+  const chain = pickChain(
+    (chainRows ?? []) as {
+      id: string;
+      code_id: string;
+      team_id: string | null;
+    }[],
+    input.codeId,
+    input.teamId,
+  );
+  let route: {
+    chain_id: string;
+    current_stage: number;
+    stage_entered_at: string;
+  } | null = null;
+  if (chain) {
+    const stages = await flowFns.loadStages(db, chain.id);
+    if (validateChain(stages).ok) {
+      const { stage: first } = await flowFns.findActionableStage(
+        db,
+        stages,
+        stages[0]!.stage_order,
+        input.employeeId,
+      );
+      const landing = first ?? stages[stages.length - 1]!;
+      route = {
+        chain_id: chain.id,
+        current_stage: landing.stage_order,
+        stage_entered_at: new Date().toISOString(),
+      };
+    }
+  }
+
+  const { data: wfhReq, error: wfhErr } = await db
+    .from("leave_requests")
+    .insert({
+      employee_id: input.employeeId,
+      date: input.date,
+      code_id: input.codeId,
+      slot: input.slot,
+      status: "pending",
+      visible_status: "applied",
+      note: "Work From Home punch (requires approval)",
+      chain_id: route?.chain_id ?? null,
+      ...(route
+        ? {
+            current_stage: route.current_stage,
+            stage_entered_at: route.stage_entered_at,
+          }
+        : {}),
+    })
+    .select("id")
+    .single();
+  if (wfhErr) throw dbError(wfhErr, "Could not load leave requests.");
+  const requestId = wfhReq?.id as string | undefined;
+  if (!requestId) throw new Error("Could not save the leave request.");
+
+  const { error: upsertErr } = await db
+    .from("attendance_entries")
+    .upsert(
+      { ...input.attendance, leave_request_id: requestId },
+      { onConflict: "employee_id,date,slot" },
+    );
+  if (upsertErr) {
+    const { error: undoErr } = await db
+      .from("leave_requests")
+      .delete()
+      .eq("id", requestId);
+    if (undoErr)
+      console.error("[wfh-punch] rollback failed on leave_requests", {
+        requestId,
+        error: undoErr,
+      });
+    throw dbError(upsertErr, "Could not save attendance entry.");
+  }
+  return requestId;
+}
+
+/**
+ * Removes a WFH punch request and its attendance entry after a later step failed.
+ * This is an app-side undo, not a database transaction, so a failure here is only logged.
+ */
+export async function undoWfhPunchRequest(db: AdminClient, requestId: string) {
+  const { error: attErr } = await db
+    .from("attendance_entries")
+    .delete()
+    .eq("leave_request_id", requestId);
+  const { error: reqErr } = await db
+    .from("leave_requests")
+    .delete()
+    .eq("id", requestId);
+  if (attErr || reqErr)
+    console.error("[wfh-punch] undo failed", { requestId, attErr, reqErr });
+}
+
 export const punchAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -2259,39 +2413,37 @@ export const punchAttendance = createServerFn({ method: "POST" })
       confirmCancelLeave: data.confirmCancelLeave,
     });
 
-    let createdLeaveId: string | null = null;
-    if (isWfhApproval && !pendingReq) {
-      const { data: wfhReq, error: wfhErr } = await db
-        .from("leave_requests")
-        .insert({
-          employee_id: employee.id,
-          date: today,
-          code_id: data.codeId,
-          slot: punchSlot,
-          status: "pending",
-          note: "Work From Home punch (requires approval)",
-        })
-        .select("id")
-        .single();
-      if (wfhErr) throw dbError(wfhErr, "Could not load leave requests.");
-      createdLeaveId = wfhReq?.id ?? null;
-    }
-
-    // Upsert attendance entry
+    // Upsert attendance entry. A work-from-home punch that needs approval also
+    // creates its leave request, in the same step as the attendance write.
     const approvalState = isWfhApproval ? "applied" : "approved";
-    const { error: upsertErr } = await db.from("attendance_entries").upsert(
-      {
-        employee_id: employee.id,
+    const attendanceRow: WfhAttendanceRow = {
+      employee_id: employee.id,
+      date: today,
+      code_id: data.codeId,
+      slot: punchSlot,
+      note: isWfhApproval ? "WFH pending approval" : null,
+      approval_state: approvalState,
+    };
+    let wfhRequestId: string | null = null;
+    if (isWfhApproval && !pendingReq) {
+      wfhRequestId = await insertWfhPunchRequest(db, flowFns, {
+        employeeId: employee.id,
+        teamId: employee.team_id ?? null,
+        codeId: data.codeId,
         date: today,
-        code_id: data.codeId,
         slot: punchSlot,
-        note: isWfhApproval ? "WFH pending approval" : null,
-        approval_state: approvalState,
-        leave_request_id: createdLeaveId ?? pendingReq?.id ?? null,
-      },
-      { onConflict: "employee_id,date,slot" },
-    );
-    if (upsertErr) throw dbError(upsertErr, "Could not save attendance entry.");
+        attendance: attendanceRow,
+      });
+    } else {
+      const { error: upsertErr } = await db
+        .from("attendance_entries")
+        .upsert(
+          { ...attendanceRow, leave_request_id: pendingReq?.id ?? null },
+          { onConflict: "employee_id,date,slot" },
+        );
+      if (upsertErr)
+        throw dbError(upsertErr, "Could not save attendance entry.");
+    }
 
     // One work session per day (D5). Opening today's session is a no-op if it exists.
     const { data: todaySession } = await db
@@ -2307,8 +2459,11 @@ export const punchAttendance = createServerFn({ method: "POST" })
         check_in_at: new Date().toISOString(),
       });
       // 23505 means a concurrent punch opened the session first: that is fine.
-      if (sessionErr && sessionErr.code !== "23505")
+      if (sessionErr && sessionErr.code !== "23505") {
+        // A WFH punch must not stay as a pending request with no work session behind it.
+        if (wfhRequestId) await undoWfhPunchRequest(db, wfhRequestId);
         throw dbError(sessionErr, "Could not save work sessions.");
+      }
     }
 
     // Comp-off is credited at checkout / auto-checkout, once worked minutes exist.

@@ -49,13 +49,23 @@ describe("0141 Two-Step Sign-In inside the database", () => {
     expect(helper).toContain("coalesce(v_claims ->> 'aal', '') <> 'aal2'");
   });
 
+  // transition_request gets a newer body in 0152 (balance floor), built on the 0141 body.
+  const CHAIN_TAIL: Record<string, [string, string]> = {
+    transition_request: [
+      "0152_leave_transition_balance_floor.sql",
+      "0141_require_aal2_sensitive_rpcs.sql",
+    ],
+  };
+
   for (const [name, source] of SOURCES) {
-    it(`${name}: ${source} is the latest body before 0141, and nothing redefines it after`, () => {
+    const [latest, previous] = CHAIN_TAIL[name] ?? [
+      "0141_require_aal2_sensitive_rpcs.sql",
+      source,
+    ];
+    it(`${name}: ${previous} is the body before ${latest}, and nothing redefines it after`, () => {
       const files = definers(name);
-      expect(files[files.length - 1]).toBe(
-        "0141_require_aal2_sensitive_rpcs.sql",
-      );
-      expect(files[files.length - 2]).toBe(source);
+      expect(files[files.length - 1]).toBe(latest);
+      expect(files[files.length - 2]).toBe(previous);
     }, 30_000);
 
     it(`${name} is its ${source} body plus only the check line`, () => {

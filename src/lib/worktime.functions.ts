@@ -253,7 +253,12 @@ export async function startWorkBreakCore(
     .select()
     .single();
 
-  if (error) throw dbError(error, "Could not load work breaks.");
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("A break is already running.");
+    }
+    throw dbError(error, "Could not load work breaks.");
+  }
   return { ok: true as const, break: inserted };
 }
 
@@ -331,7 +336,8 @@ export async function checkOutWorkSessionCore(
     await db
       .from("work_breaks")
       .update({ ended_at: nowIso, minutes: breakMins })
-      .eq("id", openBreak.id);
+      .eq("id", openBreak.id)
+      .is("ended_at", null);
   }
 
   const { data: allBreaks } = await db
@@ -353,7 +359,7 @@ export async function checkOutWorkSessionCore(
   const breakTotal = derived.breakMinutes;
   const worked = derived.netMinutes;
 
-  const { error: sessionErr } = await db
+  const { data: updatedRows, error: sessionErr } = await db
     .from("work_sessions")
     .update({
       check_out_at: nowIso,
@@ -361,15 +367,48 @@ export async function checkOutWorkSessionCore(
       worked_minutes: Math.max(0, worked),
       auto_checked_out: false,
     })
-    .eq("id", session.id);
+    .eq("id", session.id)
+    .is("check_out_at", null)
+    .select();
 
   if (sessionErr) throw dbError(sessionErr, "Could not update work sessions.");
 
-  // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
-  const { creditCompOffForSession } = await import("@/lib/worktime.server");
-  await creditCompOffForSession(db, employee.id, session.date);
+  if (!updatedRows || updatedRows.length === 0) {
+    const { data: existing, error: existingErr } = await db
+      .from("work_sessions")
+      .select("*")
+      .eq("id", session.id)
+      .maybeSingle();
+    if (existingErr)
+      throw dbError(existingErr, "Could not load work sessions.");
+    if (existing) {
+      return {
+        ok: true as const,
+        workedMinutes: Number(existing.worked_minutes ?? 0),
+        breakTotal: Number(existing.break_minutes ?? 0),
+        session: existing,
+      };
+    }
+    throw new Error("Your day is already closed.");
+  }
 
-  return { ok: true as const, workedMinutes: Math.max(0, worked), breakTotal };
+  // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
+  try {
+    const { creditCompOffForSession } = await import("@/lib/worktime.server");
+    await creditCompOffForSession(db, employee.id, session.date);
+  } catch (err) {
+    console.error(
+      `Comp-off credit failed after check-out for ${employee.id} on ${session.date}:`,
+      err,
+    );
+  }
+
+  return {
+    ok: true as const,
+    workedMinutes: Math.max(0, worked),
+    breakTotal,
+    session: updatedRows[0],
+  };
 }
 
 /** Check-in / Start Shift from work clock or mark screen */

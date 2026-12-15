@@ -29,49 +29,73 @@ type Db = any;
 
 /**
  * Raises the comp-off credit for a day once its worked minutes are known.
- * Uses the day's attendance code; a day with no code or a non-working code
- * raises nothing. Errors propagate to the caller.
+ * Uses the day's paid working attendance code; a day with no code or a
+ * non-working code raises nothing. Failures are logged and do not propagate.
  */
 export async function creditCompOffForSession(
   db: Db,
   employeeId: string,
   date: string,
 ): Promise<void> {
-  const { data: entry, error: entryErr } = await db
-    .from("attendance_entries")
-    .select("code_id")
-    .eq("employee_id", employeeId)
-    .eq("date", date)
-    .maybeSingle();
-  if (entryErr) throw dbError(entryErr, "Could not load attendance entry.");
-  if (!entry?.code_id) return;
+  try {
+    const { data: entries, error: entryErr } = await db
+      .from("attendance_entries")
+      .select("code_id")
+      .eq("employee_id", employeeId)
+      .eq("date", date);
+    if (entryErr) throw dbError(entryErr, "Could not load attendance entry.");
+    const codeIds = [
+      ...new Set(
+        ((entries ?? []) as Array<{ code_id?: string | null }>)
+          .map((e) => e.code_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    if (codeIds.length === 0) return;
 
-  const { data: code, error: codeErr } = await db
-    .from("attendance_codes")
-    .select("short_code")
-    .eq("id", entry.code_id)
-    .maybeSingle();
-  if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
-  if (!code?.short_code) return;
+    const { data: codes, error: codeErr } = await db
+      .from("attendance_codes")
+      .select("id, short_code, payroll_treatment")
+      .in("id", codeIds);
+    if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
+    const codeList = (codes ?? []) as Array<{
+      id: string;
+      short_code: string | null;
+      payroll_treatment?: string | null;
+    }>;
+    const code =
+      codeList.find(
+        (c) =>
+          c.short_code &&
+          c.short_code !== "INC" &&
+          c.payroll_treatment === "paid_working",
+      ) ??
+      codeList.find(
+        (c) => c.short_code && c.payroll_treatment === "paid_working",
+      );
+    if (!code?.short_code) return;
 
-  const { data: session } = await db
-    .from("work_sessions")
-    .select("check_in_at, check_out_at")
-    .eq("employee_id", employeeId)
-    .eq("date", date)
-    .order("punch_sequence", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    const { data: session } = await db
+      .from("work_sessions")
+      .select("check_in_at, check_out_at")
+      .eq("employee_id", employeeId)
+      .eq("date", date)
+      .order("punch_sequence", { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
-  const { creditCompOffIfEligible } =
-    await import("@/lib/leave-balance.server");
-  await creditCompOffIfEligible(db, {
-    employeeId,
-    date,
-    codeShortCode: code.short_code,
-    checkInAt: session?.check_in_at,
-    checkOutAt: session?.check_out_at,
-  });
+    const { creditCompOffIfEligible } =
+      await import("@/lib/leave-balance.server");
+    await creditCompOffIfEligible(db, {
+      employeeId,
+      date,
+      codeShortCode: code.short_code,
+      checkInAt: session?.check_in_at,
+      checkOutAt: session?.check_out_at,
+    });
+  } catch (err) {
+    console.error(`Comp-off credit failed for ${employeeId} on ${date}:`, err);
+  }
 }
 
 /** Statuses that mean the person is expected at work today. */
@@ -106,7 +130,12 @@ async function autoCheckOutSession(
   shiftEndTime: Date,
   maxDailyHours: number,
   now: Date,
-): Promise<{ checkOutAt: Date; breakTotal: number; workedMinutes: number }> {
+): Promise<{
+  updated: boolean;
+  checkOutAt: Date;
+  breakTotal: number;
+  workedMinutes: number;
+}> {
   const checkOutAt = new Date(
     Math.max(shiftEndTime.getTime(), new Date(session.check_in_at).getTime()),
   );
@@ -151,7 +180,7 @@ async function autoCheckOutSession(
   // it. It is no longer downgraded to INC (a silent half-day). The attendance
   // entry is left as it is; payroll refuses to finalize while the flag is still set.
   // `is_missing_punch` exists since migration 0049, so this works before and after 0132.
-  await db
+  const { data: updated, error: updateErr } = await db
     .from("work_sessions")
     .update({
       check_out_at: checkOutAt.toISOString(),
@@ -160,10 +189,22 @@ async function autoCheckOutSession(
       break_minutes: breakTotal,
       worked_minutes: workedMinutes,
     })
-    .eq("id", session.id);
+    .eq("id", session.id)
+    .is("check_out_at", null)
+    .select("id");
+  if (updateErr) {
+    console.error(
+      `Auto-checkout failed for work_session ${session.id}:`,
+      updateErr,
+    );
+    return { updated: false, checkOutAt, breakTotal, workedMinutes };
+  }
+  if (!updated || (updated as unknown[]).length === 0) {
+    return { updated: false, checkOutAt, breakTotal, workedMinutes };
+  }
 
   // No comp-off credit here: the day is not confirmed yet. Confirming it as worked credits it.
-  return { checkOutAt, breakTotal, workedMinutes };
+  return { updated: true, checkOutAt, breakTotal, workedMinutes };
 }
 
 /* ------------------------------------------------------------------ Unconfirmed Day */
@@ -828,7 +869,7 @@ async function closeStaleWorkSessions(
       shift.start_time,
       shift.end_time,
     );
-    await autoCheckOutSession(
+    const checkoutResult = await autoCheckOutSession(
       db,
       session,
       person,
@@ -836,6 +877,7 @@ async function closeStaleWorkSessions(
       settings.max_daily_hours,
       now,
     );
+    if (!checkoutResult.updated) continue;
     closed += 1;
     const day = formatIstDay(session.date);
     if (person.user_id) {

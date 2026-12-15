@@ -116,6 +116,7 @@ export const listAuditLogs = createServerFn({ method: "POST" })
   .validator(validatePage)
   .handler(async ({ data, context }): Promise<AuditPage> => {
     await requireOrgPermission(context.supabase, "audit.view", DENIED);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const actorIds = await resolveActorIds(db, data.filters.actor);
     if (actorIds && actorIds.length === 0)
@@ -168,6 +169,7 @@ export const exportAuditLogs = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }): Promise<AuditExport> => {
     await requireOrgPermission(context.supabase, "audit.view", DENIED);
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const actorIds = await resolveActorIds(db, data.filters.actor);
 

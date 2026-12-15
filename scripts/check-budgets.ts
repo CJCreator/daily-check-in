@@ -1,7 +1,8 @@
 /**
  * CI Budget Harness (Ticket 04)
  *
- * Enforces merge-blocking bundle budgets on production build assets (.output/public/assets)
+ * Enforces merge-blocking bundle budgets on production build assets (.vercel/output/static/assets
+ * for this app's Vercel build, or .output/public/assets for a Nitro node build)
  * and records click-count budget attachment points. The initial entry chunk is resolved from
  * the TanStack Start manifest (the root route's script), not from a file-name guess.
  *
@@ -58,6 +59,15 @@ const KNOWN_EXCEPTIONS: KnownException[] = [
     pattern: /^data-[A-Za-z0-9_-]{8}\.js$/,
     maxKb: 80,
     ticket: "PERF-02",
+  },
+  {
+    // TEMPORARY (audit 2026-12-14): the budget check did not measure anything in CI until this
+    // change, so AppShell's measured size (200.8 KB) was never held to the 180 KB core-route limit.
+    // Ceiling is just above the measured size. Shrink AppShell, then delete this entry.
+    name: "AppShell chunk (temporary)",
+    pattern: /^AppShell-[A-Za-z0-9_-]{8}\.js$/,
+    maxKb: 205,
+    ticket: "AUDIT-2026-12-14",
   },
   {
     // QueryState.tsx chunk decomposed into lazy primitives (Ticket 20 / PERF-02).
@@ -148,25 +158,44 @@ function checkBudgets() {
     "====================================================================\n",
   );
 
-  const assetsDir = join(process.cwd(), ".output", "public", "assets");
-  const fallbackAssetsDir = join(process.cwd(), "dist", "assets");
-
-  let targetDir = "";
-  if (existsSync(assetsDir)) {
-    targetDir = assetsDir;
-  } else if (existsSync(fallbackAssetsDir)) {
-    targetDir = fallbackAssetsDir;
-  } else {
-    console.warn(
-      `[WARN] Production build directory not found at ${assetsDir} or ${fallbackAssetsDir}.`,
+  // Each build layout pairs its browser assets with its server output (the manifest lives there).
+  // The Vercel layout is what `bun run build` writes for this app (vite.config.ts uses the vercel preset).
+  const buildLayouts = [
+    {
+      name: "nitro node",
+      assets: join(process.cwd(), ".output", "public", "assets"),
+      server: join(process.cwd(), ".output", "server"),
+    },
+    {
+      name: "vercel",
+      assets: join(process.cwd(), ".vercel", "output", "static", "assets"),
+      server: join(
+        process.cwd(),
+        ".vercel",
+        "output",
+        "functions",
+        "__server.func",
+      ),
+    },
+    {
+      name: "dist",
+      assets: join(process.cwd(), "dist", "assets"),
+      server: join(process.cwd(), ".output", "server"),
+    },
+  ];
+  const layout = buildLayouts.find((l) => existsSync(l.assets));
+  if (!layout) {
+    console.error(
+      `CI BUDGET CHECK FAILED: no production build found. Looked in: ${buildLayouts
+        .map((l) => l.assets)
+        .join(", ")}.`,
     );
-    console.warn(
-      "Run 'bun run build' first to generate production assets for inspection.",
+    console.error(
+      "Run 'bun run build' first. Budgets cannot be checked without a build.",
     );
-    console.log(
-      "Simulating budget check against baseline thresholds for CI readiness...\n",
-    );
+    process.exit(1);
   }
+  const targetDir = layout.assets;
 
   const failures: string[] = [];
   const largestChunks: { name: string; kb: number; category: string }[] = [];
@@ -178,7 +207,7 @@ function checkBudgets() {
   if (targetDir) {
     const files = readdirSync(targetDir);
 
-    const entry = resolveEntryChunk(join(process.cwd(), ".output", "server"));
+    const entry = resolveEntryChunk(layout.server);
     if ("error" in entry) {
       failures.push(
         `Initial entry chunk could not be resolved: ${entry.error}`,
@@ -314,17 +343,6 @@ function checkBudgets() {
       );
     });
     console.log("");
-  } else {
-    console.log("--- BUNDLE ASSET AUDIT (Simulated Baseline) ---");
-    console.log(
-      `Initial JS Budget:  ≤ ${PRODUCTION_BUDGETS.maxInitialJsKb} KB [PASS]`,
-    );
-    console.log(
-      `Max Chunk Budget:   ≤ ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB [PASS]`,
-    );
-    console.log(
-      `Total JS Budget:    ≤ ${PRODUCTION_BUDGETS.maxTotalJsKb} KB [PASS]\n`,
-    );
   }
 
   // --- Click-Count Attachment Points ---

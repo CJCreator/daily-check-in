@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { AccessDenied } from "@/components/AccessDenied";
 import { AppShell } from "@/components/AppShell";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { meQuery } from "@/lib/data";
 import { getSettingsHub } from "@/lib/nav";
 
@@ -21,12 +22,14 @@ export const Route = createFileRoute("/_authenticated/settings")({
 });
 
 function SettingsPage() {
-  const { data: me, isPending } = useQuery(meQuery);
+  const { data: me, isPending, isError, error, refetch } = useQuery(meQuery);
   const groups = getSettingsHub(me?.roles ?? []);
 
   return (
     <AppShell title="Settings">
-      {isPending ? null : groups.length === 0 ? (
+      {isPending ? null : isError ? (
+        <QueryErrorState error={error} refetch={refetch} />
+      ) : groups.length === 0 ? (
         <AccessDenied
           title="No settings to show"
           reason="Your role doesn't include any setup pages."

@@ -13,7 +13,6 @@
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "format": "prettier --write .",
     "test": "bun test tests/unit tests/integration tests/perf",
-    "test:node": "node --test tests/unit/*.test.mjs",
     "test:unit": "bun test tests/unit",
     "test:integration": "bun test tests/integration",
     "test:perf": "bun test tests/perf",
