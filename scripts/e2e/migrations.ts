@@ -64,11 +64,28 @@ export function compareMigrationFiles(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * Run order for a fresh replay. 0077 tightens policies on `locations`, which 0095 creates, so it
+ * runs after 0095. Same rule as scripts/migrate-supabase.ts. The numbering check keeps the sorted order.
+ */
+export function replayOrder(sorted: readonly string[]): string[] {
+  const out = [...sorted];
+  const from = out.indexOf("0077_scope_reference_table_reads.sql");
+  const to = out.indexOf("0095_locations_holiday_calendars.sql");
+  if (from !== -1 && to !== -1 && from < to) {
+    const [moved] = out.splice(from, 1);
+    out.splice(out.indexOf("0095_locations_holiday_calendars.sql") + 1, 0, moved!);
+  }
+  return out;
+}
+
 /** Migration file names, in order, 0000 first. Squashed sync snapshots are left out. */
 export function listMigrationFiles(dir: string = MIGRATIONS_DIR): string[] {
-  return readdirSync(dir)
-    .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
-    .sort(compareMigrationFiles);
+  return replayOrder(
+    readdirSync(dir)
+      .filter((f) => MIGRATION_FILE.test(f) && !SQUASHED_SYNC_MIGRATIONS.has(f))
+      .sort(compareMigrationFiles),
+  );
 }
 
 /** Files on disk that the ledger does not contain, in order. Includes gaps below the current maximum. */

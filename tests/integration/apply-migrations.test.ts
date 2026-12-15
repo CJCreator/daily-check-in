@@ -15,6 +15,7 @@ import { skipWithoutDb } from "./skip-guard";
 import {
   SQUASHED_SYNC_MIGRATIONS,
   compareMigrationFiles,
+  replayOrder,
 } from "../../scripts/e2e/migrations";
 
 const root = join(
@@ -256,10 +257,13 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             "utf8",
           ),
         );
-        for (const file of migrationFiles) {
+        for (const file of replayOrder(migrationFiles)) {
           const sql = readFileSync(join(migrationsDir, file), "utf8");
-          // Execute each migration file
-          await sqlClient.unsafe(sql);
+          try {
+            await sqlClient.unsafe(sql);
+          } catch (err) {
+            throw new Error(`${file}: ${(err as Error).message}`);
+          }
         }
 
         // Verify can_edit_attendance privilege
