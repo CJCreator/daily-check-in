@@ -29,7 +29,9 @@ const PRODUCTION_BUDGETS: BudgetThresholds = {
   // Original target: 250 KB.
   // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
   // Measured 311.1 KB (index-*.js, root route script from the TanStack manifest).
-  maxInitialJsKb: 320,
+  // RAISED TO 321 KB on 2026-12-15 (approved by owner): the public landing page's search and
+  // social tags add ~1.3 KB to the entry chunk. Main was 319.4 KB before that change.
+  maxInitialJsKb: 321,
   maxCoreRouteChunkKb: 180,
   maxVendorChunkKb: 450,
   // exceljs client chunk eliminated in Ticket 19 (server-side workbook generation).

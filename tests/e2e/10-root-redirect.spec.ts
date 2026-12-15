@@ -1,11 +1,19 @@
 import { authenticateAs, expect, test } from "../fixtures/playwright-fixtures";
 
-test.describe("E2E Flow 10: Root redirect (no public landing page)", () => {
-  test("signed-out visitors to / land on /auth", async ({ page }) => {
+test.describe("E2E Flow 10: Public landing page at /", () => {
+  test("signed-out visitors to / see the landing page with a sign-in link", async ({
+    page,
+  }) => {
     await page.goto("/");
-    await expect(page).toHaveURL(/\/auth/);
-    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
-    await expect(page.getByText("Request a demo")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Daily check-ins/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Sign in" }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Request a demo" }).first(),
+    ).toBeVisible();
   });
 
   test("signed-in users visiting / land on /home", async ({ page }) => {
@@ -14,10 +22,15 @@ test.describe("E2E Flow 10: Root redirect (no public landing page)", () => {
     await expect(page).toHaveURL(/\/home/);
   });
 
-  test("pages are marked noindex and robots.txt disallows everything", async ({
+  test("/ is indexable, the sign-in page stays noindex, and robots.txt allows only /", async ({
     page,
     request,
   }) => {
+    await page.goto("/");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      "index,follow",
+    );
     await page.goto("/auth");
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
       "content",
@@ -25,7 +38,7 @@ test.describe("E2E Flow 10: Root redirect (no public landing page)", () => {
     );
     const robots = await request.get("/robots.txt");
     const body = await robots.text();
+    expect(body).toContain("Allow: /$");
     expect(body).toContain("Disallow: /");
-    expect(body).not.toMatch(/^Allow:/m);
   });
 });
