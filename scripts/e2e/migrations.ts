@@ -74,7 +74,11 @@ export function replayOrder(sorted: readonly string[]): string[] {
   const to = out.indexOf("0095_locations_holiday_calendars.sql");
   if (from !== -1 && to !== -1 && from < to) {
     const [moved] = out.splice(from, 1);
-    out.splice(out.indexOf("0095_locations_holiday_calendars.sql") + 1, 0, moved!);
+    out.splice(
+      out.indexOf("0095_locations_holiday_calendars.sql") + 1,
+      0,
+      moved!,
+    );
   }
   return out;
 }
