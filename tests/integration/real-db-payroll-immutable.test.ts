@@ -206,7 +206,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           },
           { persona: "hr_admin", extraSeed: lockedRun("fixture") },
         ),
-      ).rejects.toThrow(/Cannot modify a finalized payroll run/);
+      ).rejects.toThrow(
+        /Use Reopen draft to move a finalized payroll run back to draft/,
+      );
 
       await expect(
         asRole(
