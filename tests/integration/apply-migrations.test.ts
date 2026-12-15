@@ -9,12 +9,16 @@
  */
 
 import { describe, it, expect } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { skipWithoutDb } from "./skip-guard";
 import {
+  APPLIED_BY_HAND_IN_PRODUCTION,
+  SNAPSHOT_PATH,
   SQUASHED_SYNC_MIGRATIONS,
   compareMigrationFiles,
+  parseSnapshotApplied,
+  pendingMigrations,
 } from "../../scripts/e2e/migrations";
 
 const root = join(
@@ -243,9 +247,19 @@ const testDbUrl = process.env["TEST_DATABASE_URL"];
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "Live Migration Execution (TEST_DATABASE_URL)",
   () => {
-    it("applies all migrations sequentially without errors", async () => {
+    it("loads the production schema snapshot, then applies every migration production has not run", async () => {
       const { default: postgres } = await import("postgres");
       const sqlClient = postgres(testDbUrl!, { max: 1 });
+      if (!existsSync(SNAPSHOT_PATH)) {
+        throw new Error(
+          "tests/fixtures/prod-schema.sql is missing. Run scripts/snapshot-prod-schema.ts against production (read-only), then commit the file.",
+        );
+      }
+      const snapshotSql = readFileSync(SNAPSHOT_PATH, "utf8");
+      const pending = pendingMigrations(migrationFiles, [
+        ...parseSnapshotApplied(snapshotSql),
+        ...APPLIED_BY_HAND_IN_PRODUCTION,
+      ]);
 
       try {
         // A bare Supabase Postgres image has no `storage` schema (the Storage service
@@ -256,7 +270,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             "utf8",
           ),
         );
-        for (const file of migrationFiles) {
+        await sqlClient.unsafe(snapshotSql);
+        for (const file of pending) {
           const sql = readFileSync(join(migrationsDir, file), "utf8");
           // Execute each migration file
           await sqlClient.unsafe(sql);

@@ -10,6 +10,7 @@
  * functions take a postgres.js client.
  */
 
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -79,7 +80,75 @@ export function pendingMigrations(
   applied: Iterable<string>,
 ): string[] {
   const done = new Set(applied);
-  return [...files].sort().filter((f) => !done.has(f));
+  return [...files].sort(compareMigrationFiles).filter((f) => !done.has(f));
+}
+
+/** Where the production schema snapshot lives (structure only, written by scripts/snapshot-prod-schema.ts). */
+export const SNAPSHOT_PATH = join(
+  MIGRATIONS_DIR,
+  "..",
+  "..",
+  "tests",
+  "fixtures",
+  "prod-schema.sql",
+);
+export const SNAPSHOT_APPLIED_PREFIX = "-- applied: ";
+
+/**
+ * Migrations whose changes production already has, applied by hand. Production's runner skips them
+ * and its ledger does not record them, but the production schema snapshot contains the objects they
+ * create (checked 2026-12-15: e.g. reimbursement_claims, guard_payslip_finalized, asset_assignments).
+ * The replay must not run them again.
+ */
+export const APPLIED_BY_HAND_IN_PRODUCTION: ReadonlySet<string> = new Set([
+  "0074_employee_documents_asset_register.sql",
+  "0078_catch_up_0104_0112_schema.sql",
+  "0079_reimbursements.sql",
+  "0080_audit_logs_append_only.sql",
+  "0081_revoke_role_guarded_and_shift_write.sql",
+  "0082_last_admin_guard_unified.sql",
+]);
+
+/** Migration names the snapshot already contains, read from its `-- applied:` header lines. */
+export function parseSnapshotApplied(snapshotSql: string): string[] {
+  return snapshotSql
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith(SNAPSHOT_APPLIED_PREFIX))
+    .map((line) => line.slice(SNAPSHOT_APPLIED_PREFIX.length).trim())
+    .filter(Boolean);
+}
+
+/**
+ * Makes a pg_dump file runnable by the postgres driver. Drops the psql-only lines (`\restrict <key>`,
+ * `\unrestrict <key>`) and `CREATE SCHEMA public;`, which fails because the schema already exists.
+ */
+export function stripPsqlMetaCommands(sql: string): string {
+  return sql
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        !/^\\(un)?restrict\b/.test(line) && line !== "CREATE SCHEMA public;",
+    )
+    .join("\n");
+}
+
+/**
+ * Which migrations the production ledger has applied. A file counts as applied when its SHA-256 (of
+ * the exact bytes, or the LF / CRLF form) is in the ledger, the same rule as scripts/migrate-supabase.ts.
+ */
+export function appliedFilesFromLedger(
+  files: readonly { name: string; content: string }[],
+  ledgerHashes: ReadonlySet<string>,
+): string[] {
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  return files
+    .filter(({ content }) => {
+      const lf = content.replace(/\r\n/g, "\n");
+      return [content, lf, lf.replace(/\n/g, "\r\n")].some((c) =>
+        ledgerHashes.has(sha(c)),
+      );
+    })
+    .map(({ name }) => name);
 }
 
 /** Ledger entries that no longer exist on disk (renamed or deleted files). */
