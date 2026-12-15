@@ -17,6 +17,7 @@ Every production build (`bun run build`) generates client assets into `.output/p
 | Metric                                 | Budget               | Current    | Status    | Classification                  |
 | -------------------------------------- | -------------------- | ---------- | --------- | ------------------------------- |
 | **Initial JS Chunk (`client-*.js`)**   | ≤ 250 KB             | 222.8 KB   | Passing ✓ | Merge-blocking                  |
+| *Note (2026-12-15)*                    | Script limit raised to 321 KB (owner approved). Entry chunk measured at 320.7 KB after the public landing page's search and social tags. Main was 319.4 KB. |
 | **Core Route Chunks**                  | ≤ 150 KB             | < 125 KB   | Passing ✓ | Merge-blocking                  |
 | **Public Landing Page (`index-*.js`)** | ≤ 350 KB             | 303.0 KB   | Passing ✓ | Merge-blocking                  |
 | **Vendor Export Chunk (`xlsx-*.js`)**  | ≤ 450 KB             | 414.1 KB   | Passing ✓ | Merge-blocking (dynamic import) |

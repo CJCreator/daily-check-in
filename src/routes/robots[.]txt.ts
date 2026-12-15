@@ -1,11 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-// Internal app: keep every crawler out.
+// The public landing page at "/" may be crawled. Everything else (the signed-in app and sign-in) stays closed.
 export const Route = createFileRoute("/robots.txt")({
   server: {
     handlers: {
       GET: async () => {
-        const body = ["User-agent: *", "Disallow: /", ""].join("\n");
+        const body = ["User-agent: *", "Allow: /$", "Disallow: /", ""].join(
+          "\n",
+        );
 
         return new Response(body, {
           headers: {
