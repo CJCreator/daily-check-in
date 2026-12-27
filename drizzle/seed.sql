@@ -47,7 +47,7 @@ INSERT INTO public.attendance_codes (id, short_code, label, color, requires_appr
 VALUES ('40000000-0000-4000-8000-000000000004', 'CL', 'Casual Leave', '#f59e0b', true, false, 4, 'leave_deduction')
 ON CONFLICT (id) DO UPDATE SET short_code = EXCLUDED.short_code, label = EXCLUDED.label, color = EXCLUDED.color, requires_approval = EXCLUDED.requires_approval, payroll_treatment = EXCLUDED.payroll_treatment;
 INSERT INTO public.attendance_codes (id, short_code, label, color, requires_approval, archived, sort_order, payroll_treatment)
-VALUES ('40000000-0000-4000-8000-000000000005', 'WFH', 'Work From Home', '#6366f1', false, false, 5, 'paid_working')
+VALUES ('40000000-0000-4000-8000-000000000005', 'WFH', 'Work From Home', '#4f46e5', false, false, 5, 'paid_working')
 ON CONFLICT (id) DO UPDATE SET short_code = EXCLUDED.short_code, label = EXCLUDED.label, color = EXCLUDED.color, requires_approval = EXCLUDED.requires_approval, payroll_treatment = EXCLUDED.payroll_treatment;
 INSERT INTO public.attendance_codes (id, short_code, label, color, requires_approval, archived, sort_order, payroll_treatment)
 VALUES ('40000000-0000-4000-8000-000000000006', 'LA', 'Late Arrival', '#ef4444', false, false, 6, 'paid_working')
@@ -56,7 +56,7 @@ INSERT INTO public.attendance_codes (id, short_code, label, color, requires_appr
 VALUES ('40000000-0000-4000-8000-000000000007', 'HCL', 'Half-day Comp Leave', '#d946ef', true, false, 7, 'leave_deduction')
 ON CONFLICT (id) DO UPDATE SET short_code = EXCLUDED.short_code, label = EXCLUDED.label, color = EXCLUDED.color, requires_approval = EXCLUDED.requires_approval, payroll_treatment = EXCLUDED.payroll_treatment;
 INSERT INTO public.attendance_codes (id, short_code, label, color, requires_approval, archived, sort_order, payroll_treatment)
-VALUES ('40000000-0000-4000-8000-000000000008', 'CCL', 'Casual Comp Leave', '#a855f7', true, false, 8, 'leave_deduction')
+VALUES ('40000000-0000-4000-8000-000000000008', 'CCL', 'Casual Comp Leave', '#9333ea', true, false, 8, 'leave_deduction')
 ON CONFLICT (id) DO UPDATE SET short_code = EXCLUDED.short_code, label = EXCLUDED.label, color = EXCLUDED.color, requires_approval = EXCLUDED.requires_approval, payroll_treatment = EXCLUDED.payroll_treatment;
 INSERT INTO public.attendance_codes (id, short_code, label, color, requires_approval, archived, sort_order, payroll_treatment)
 VALUES ('40000000-0000-4000-8000-000000000009', 'OD', 'On Duty / Client Visit', '#0d9488', false, false, 9, 'paid_working')

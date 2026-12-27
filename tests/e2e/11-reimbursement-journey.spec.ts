@@ -10,6 +10,7 @@
 import {
   authenticateAs,
   expect,
+  mockServerFunctions,
   openScreen,
   test,
 } from "../fixtures/playwright-fixtures";
@@ -18,6 +19,17 @@ test.describe("Reimbursement journey: file a claim through to approval", () => {
   test("step 1: the employee can open the claim form and sees every field", async ({
     page,
   }) => {
+    await mockServerFunctions(page, {
+      listReimbursementCategories: [
+        {
+          id: "category-travel",
+          key: "travel",
+          label: "Travel",
+          cap_amount: 5000,
+          taxable: false,
+        },
+      ],
+    });
     await authenticateAs(page, "employee");
     const screen = await openScreen(page, "/reimbursements", "Reimbursements");
 

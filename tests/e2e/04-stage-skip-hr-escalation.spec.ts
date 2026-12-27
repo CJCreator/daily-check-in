@@ -7,6 +7,7 @@
 import {
   authenticateAs,
   expect,
+  expectSignedInAs,
   openScreen,
   test,
 } from "../fixtures/playwright-fixtures";
@@ -18,7 +19,7 @@ test.describe("HR: approvals safety net", () => {
     await authenticateAs(page, "hrAdmin");
     const screen = await openScreen(page, "/approvals", "Approvals");
 
-    await expect(page.getByText("[HR]")).toBeVisible();
+    await expectSignedInAs(page, "HR");
     await expect(
       page.getByRole("heading", {
         level: 2,
@@ -29,7 +30,7 @@ test.describe("HR: approvals safety net", () => {
     screen.assertNoPageErrors();
   });
 
-  test("the screen explains that an unavailable approver escalates after the timeout", async ({
+  test("the screen explains what happens when an approver has left or a request is stuck", async ({
     page,
   }) => {
     await authenticateAs(page, "hrAdmin");
@@ -37,7 +38,7 @@ test.describe("HR: approvals safety net", () => {
 
     await expect(
       page.getByText(
-        /If an approver is unavailable, the request escalates after the configured timeout/,
+        /If an approver has left, the request moves to the next approver\. A request stuck on its last step goes to HR/,
       ),
     ).toBeVisible();
   });

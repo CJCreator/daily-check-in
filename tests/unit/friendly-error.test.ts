@@ -32,6 +32,16 @@ describe("friendlyError", () => {
     ).toContain("permission");
   });
 
+  it("asks the person to sign in again when the server refuses the session", () => {
+    // Used to match the "invalid token" link rule and say "This link or code has expired".
+    const r = friendlyError(new Error("Unauthorized: Invalid token"));
+    expect(r.message).toBe("Your session has expired. Please sign in again.");
+    // A real one-time link problem keeps its own wording.
+    expect(
+      friendlyError(new Error("Token has expired or is invalid")).message,
+    ).toContain("link or code");
+  });
+
   it("falls back for empty or technical input", () => {
     expect(friendlyError(undefined).message).toBe(
       "Something went wrong. Please try again.",

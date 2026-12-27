@@ -186,7 +186,7 @@ export async function authenticateAs(
               id: "code-ph",
               short_code: "PH",
               label: "Paid Holiday",
-              color: "#8b5cf6",
+              color: "#0ea5e9",
               requires_approval: false,
               archived: false,
               sort_order: 5,
@@ -407,6 +407,44 @@ export async function openScreen(
     page.getByRole("heading", { level: 1, name: heading }),
   ).toBeVisible();
   return { assertNoPageErrors: () => expect(errors).toEqual([]) };
+}
+
+/** Name of the server function a dev-server URL calls: /_serverFn/<base64url of {file, export}>. */
+function serverFunctionName(url: string): string | null {
+  const id = new URL(url).pathname.split("/_serverFn/")[1] ?? "";
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(id, "base64url").toString("utf8"),
+    ) as { export?: string };
+    return decoded.export?.replace(/_createServerFn_handler$/, "") ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Answers every server function in the browser, by function name. Server functions run on the dev
+ * server, which checks the session with the real auth service, so the mock session above is refused
+ * there and the screen shows its error state. A function not named in `results` gets an empty list.
+ */
+export async function mockServerFunctions(
+  page: Page,
+  results: Record<string, unknown> = {},
+) {
+  await page.route("**/_serverFn/**", (route) => {
+    const name = serverFunctionName(route.request().url());
+    const result = name !== null && name in results ? results[name] : [];
+    return route.fulfill({ status: 200, json: { result, context: {} } });
+  });
+}
+
+/** The header names the signed-in person's role, next to their name. */
+export async function expectSignedInAs(page: Page, roleLabel: string) {
+  await expect(
+    page
+      .getByRole("banner")
+      .getByRole("button", { name: new RegExp(`\\s${roleLabel}$`) }),
+  ).toBeVisible();
 }
 
 export { expect };

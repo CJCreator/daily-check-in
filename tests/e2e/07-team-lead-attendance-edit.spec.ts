@@ -7,6 +7,7 @@
 import {
   authenticateAs,
   expect,
+  expectSignedInAs,
   openScreen,
   test,
 } from "../fixtures/playwright-fixtures";
@@ -18,7 +19,7 @@ test.describe("Team lead: attendance report", () => {
     await authenticateAs(page, "teamLead");
     const screen = await openScreen(page, "/report", "Attendance Report");
 
-    await expect(page.getByText("[Team Lead]")).toBeVisible();
+    await expectSignedInAs(page, "Team Lead");
     await expect(
       page.getByRole("textbox", { name: "Search employee" }),
     ).toBeVisible();

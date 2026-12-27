@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { toast } from "sonner";
-import { authErrorMessage } from "@/lib/user-message";
+import { authErrorMessage, SESSION_EXPIRED } from "@/lib/user-message";
 
 interface FriendlyError {
   /** One plain-English line that is safe to show to anyone. */
@@ -32,7 +32,7 @@ const RULES: Array<[RegExp, string]> = [
   ],
   [
     /jwt expired|not authenticated|unauthori[sz]ed|\b401\b|invalid refresh token|session (has )?expired/i,
-    "Your session has expired. Please sign in again.",
+    SESSION_EXPIRED,
   ],
   [
     /forbidden|permission denied|row-level security|\b403\b|violates row/i,

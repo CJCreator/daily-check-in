@@ -81,6 +81,16 @@ const AUTH_CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["mfa_challenge_expired", "That code has expired. Please try again."],
 ]);
 
+/** Shown when the server refuses the caller's session, whatever the reason. */
+export const SESSION_EXPIRED =
+  "Your session has expired. Please sign in again.";
+
+/**
+ * Refusals thrown by requireSupabaseAuth, such as "Unauthorized: Invalid token". They are about the
+ * session, so the "link or code" wording below must not claim them.
+ */
+const SESSION_REFUSED = /^\s*unauthorized:/i;
+
 /** Message wording the auth service uses when it sends no code. */
 const AUTH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/invalid login credentials/i, BAD_LOGIN],
@@ -113,7 +123,7 @@ const AUTH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
 /**
  * Plain-English text for common sign-in errors from the auth service, or
  * undefined when the error is not one of them. Session errors ("invalid
- * refresh token", "jwt expired") are not matched here.
+ * refresh token", "jwt expired", "Unauthorized: ...") are not matched here.
  */
 export function authErrorMessage(
   message: string | null | undefined,
@@ -122,7 +132,8 @@ export function authErrorMessage(
   const byCode = code ? AUTH_CODE_MESSAGES.get(code) : undefined;
   if (byCode) return byCode;
   const text = (message ?? "").trim();
-  if (!text || /refresh token|jwt/i.test(text)) return undefined;
+  if (!text || /refresh token|jwt/i.test(text) || SESSION_REFUSED.test(text))
+    return undefined;
   for (const [pattern, friendly] of AUTH_TEXT_RULES) {
     if (pattern.test(text)) return friendly;
   }
@@ -164,6 +175,7 @@ export function toUserMessage(error: unknown, fallback: string): string {
 
 function toUserMessageRaw(error: unknown, fallback: string): string {
   if (typeof error === "string") {
+    if (SESSION_REFUSED.test(error)) return SESSION_EXPIRED;
     const authText = authErrorMessage(error);
     if (authText) return authText;
     return error.trim() && !RAW_DB_TEXT.test(error) ? error : fallback;
@@ -173,6 +185,8 @@ function toUserMessageRaw(error: unknown, fallback: string): string {
     const mapped = code ? DB_CODE_MESSAGES.get(code) : undefined;
     if (mapped) return mapped;
     const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && SESSION_REFUSED.test(message))
+      return SESSION_EXPIRED;
     const authText = authErrorMessage(
       typeof message === "string" ? message : undefined,
       code,

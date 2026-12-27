@@ -372,7 +372,7 @@ export async function seedDatabase(
       id: TEST_IDS.codes.paidHoliday,
       short_code: "PH",
       label: "Paid Holiday",
-      color: "#8b5cf6",
+      color: "#0ea5e9",
       requires_approval: false,
       archived: false,
       payroll_treatment: "paid_holiday",

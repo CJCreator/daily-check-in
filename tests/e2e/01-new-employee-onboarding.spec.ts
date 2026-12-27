@@ -22,26 +22,26 @@ test.describe("Employee: home and requests", () => {
     const screen = await openScreen(page, "/home", "Home");
 
     await expect(
-      page.getByRole("button", { name: /Start Day \(Office\)/ }),
+      page.getByRole("button", { name: /Check in \(Office\)/ }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Start Day \(WFH\)/ }),
+      page.getByRole("button", { name: /Check in \(WFH\)/ }),
     ).toBeVisible();
     await expect(page.getByText("Last 10 days")).toBeVisible();
 
     screen.assertNoPageErrors();
   });
 
-  test("the home shortcut to request history opens My Requests", async ({
+  test("the home shortcut to request history opens Requests", async ({
     page,
   }) => {
     await authenticateAs(page, "employee");
     await openScreen(page, "/home", "Home");
 
-    await page.getByRole("link", { name: "View workflow history" }).click();
+    await page.getByRole("link", { name: "View request history" }).click();
     await expect(page).toHaveURL(/\/requests/);
     await expect(
-      page.getByRole("heading", { level: 1, name: "My Requests" }),
+      page.getByRole("heading", { level: 1, name: "Requests" }),
     ).toBeVisible();
   });
 

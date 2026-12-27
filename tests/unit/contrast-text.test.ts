@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { contrastRatio, contrastText } from "@/lib/attendance";
 
 describe("contrastRatio (WCAG 2.x)", () => {
@@ -38,5 +39,22 @@ describe("contrastText", () => {
     expect(best).toBeLessThan(4.5);
     // White (about 4.24:1) edges out the ink (about 4.19:1).
     expect(contrastText("#8b5cf6")).toBe("#ffffff");
+  });
+});
+
+describe("default attendance code colours", () => {
+  it("every colour in the company seed is readable with its text colour (WCAG AA 4.5:1)", () => {
+    const seed = readFileSync("scripts/seed-company.ts", "utf8");
+    const codes = [
+      ...seed.matchAll(
+        /short_code: "(\w+)",\s+label: "[^"]+",\s+color: "(#\w{6})"/g,
+      ),
+    ].map((m) => ({ code: m[1]!, color: m[2]! }));
+    expect(codes.length).toBeGreaterThanOrEqual(9);
+
+    const unreadable = codes.filter(
+      (c) => contrastRatio(c.color, contrastText(c.color))! < 4.5,
+    );
+    expect(unreadable).toEqual([]);
   });
 });

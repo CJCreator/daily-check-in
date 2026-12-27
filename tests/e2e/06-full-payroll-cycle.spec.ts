@@ -40,7 +40,7 @@ test.describe("HR: payroll runs", () => {
     page,
   }) => {
     await authenticateAs(page, "employee");
-    const screen = await openScreen(page, "/my-payslips", "My Payslips");
+    const screen = await openScreen(page, "/my-payslips", "Payslips");
 
     await expect(
       page.getByText(/No published payslips available yet/),

@@ -44,7 +44,7 @@ test.describe("HR: bulk onboarding", () => {
     await authenticateAs(page, "hrAdmin");
     await openScreen(page, "/employees/bulk-upload", "Bulk onboarding");
     await expect(
-      page.getByRole("main").getByRole("link", { name: "Employees" }),
+      page.getByRole("main").getByRole("link", { name: "Back to People" }),
     ).toHaveAttribute("href", "/employees");
   });
 });

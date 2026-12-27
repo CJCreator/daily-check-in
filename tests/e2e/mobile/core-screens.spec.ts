@@ -28,23 +28,23 @@ test.describe("Phone (360px): core screens", () => {
     page,
   }) => {
     await authenticateAs(page, "employee");
-    const screen = await openScreen(page, "/requests", "My Requests");
+    const screen = await openScreen(page, "/requests", "Requests");
     await expectNoSidewaysScroll(page);
 
-    const apply = page.getByRole("button", { name: "Apply for Leave" });
+    const apply = page.getByRole("button", { name: "Apply for leave" });
     await expectTappable(apply);
     await apply.click();
 
-    const submit = page.getByRole("button", { name: "Submit Leave Request" });
+    const submit = page.getByRole("button", { name: "Submit leave request" });
     await submit.scrollIntoViewIfNeeded();
     await expectTappable(submit);
     await expectNoSidewaysScroll(page);
     screen.assertNoPageErrors();
   });
 
-  test("payslip: My Payslips fits the screen", async ({ page }) => {
+  test("payslip: Payslips fits the screen", async ({ page }) => {
     await authenticateAs(page, "employee");
-    const screen = await openScreen(page, "/my-payslips", "My Payslips");
+    const screen = await openScreen(page, "/my-payslips", "Payslips");
 
     await expectNoSidewaysScroll(page);
     screen.assertNoPageErrors();

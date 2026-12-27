@@ -7,21 +7,22 @@
 import {
   authenticateAs,
   expect,
+  expectSignedInAs,
   openScreen,
   test,
 } from "../fixtures/playwright-fixtures";
 
 test.describe("Leave requests: employee and approver screens", () => {
-  test("the employee can open the one leave form from My Requests", async ({
+  test("the employee can open the one leave form from Requests", async ({
     page,
   }) => {
     await authenticateAs(page, "employee");
-    const screen = await openScreen(page, "/requests", "My Requests");
+    const screen = await openScreen(page, "/requests", "Requests");
 
-    // One leave flow (WP 5.2): a single "Apply for Leave" button opens the sheet.
-    await page.getByRole("button", { name: "Apply for Leave" }).click();
+    // One leave flow (WP 5.2): a single "Apply for leave" button opens the sheet.
+    await page.getByRole("button", { name: "Apply for leave" }).click();
     await expect(
-      page.getByRole("button", { name: "Submit Leave Request" }),
+      page.getByRole("button", { name: "Submit leave request" }),
     ).toBeVisible();
 
     screen.assertNoPageErrors();
@@ -31,24 +32,24 @@ test.describe("Leave requests: employee and approver screens", () => {
     page,
   }) => {
     await authenticateAs(page, "employee");
-    await openScreen(page, "/requests", "My Requests");
+    await openScreen(page, "/requests", "Requests");
 
     const balance = page.getByRole("region", { name: /Your leave balance/ });
     await expect(balance).toBeVisible();
     await expect(balance.getByText("Casual Leave")).toBeVisible();
     await expect(balance.getByText("3 days left")).toBeVisible(); // 1 + 4 - 2
-    await expect(balance.getByText(/paid as loss of pay/)).toBeVisible();
+    await expect(balance.getByText(/paid as Loss of Pay/)).toBeVisible();
   });
 
   test("with nothing submitted the employee sees an empty history, not an error", async ({
     page,
   }) => {
     await authenticateAs(page, "employee");
-    await openScreen(page, "/requests", "My Requests");
+    await openScreen(page, "/requests", "Requests");
 
     const table = page.getByRole("table");
     await expect(
-      table.getByRole("columnheader", { name: "Status & Stage" }),
+      table.getByRole("columnheader", { name: "Status and stage" }),
     ).toBeVisible();
     await expect(
       table.getByText(/No leave requests submitted yet/),
@@ -61,7 +62,7 @@ test.describe("Leave requests: employee and approver screens", () => {
     await authenticateAs(page, "teamLead");
     const screen = await openScreen(page, "/approvals", "Approvals");
 
-    await expect(page.getByText("[Team Lead]")).toBeVisible();
+    await expectSignedInAs(page, "Team Lead");
     await expect(
       page.getByRole("heading", {
         level: 2,

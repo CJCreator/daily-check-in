@@ -7,6 +7,7 @@
 import {
   authenticateAs,
   expect,
+  expectSignedInAs,
   openScreen,
   test,
 } from "../fixtures/playwright-fixtures";
@@ -16,7 +17,7 @@ test.describe("Skip-level manager: reachable screens", () => {
     await authenticateAs(page, "skipLevelManager");
     const screen = await openScreen(page, "/approvals", "Approvals");
 
-    await expect(page.getByText("[Manager]")).toBeVisible();
+    await expectSignedInAs(page, "Manager");
     await expect(
       page.getByRole("heading", {
         level: 2,

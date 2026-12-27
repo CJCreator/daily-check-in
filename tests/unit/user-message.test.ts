@@ -113,6 +113,19 @@ describe("toUserMessage (REM-035, FE-47)", () => {
     ).toBe("Start date must be before end date.");
   });
 
+  it("asks the person to sign in again when the server refuses the session", () => {
+    const signIn = "Your session has expired. Please sign in again.";
+    expect(
+      toUserMessage(new Error("Unauthorized: Invalid token"), "Fallback."),
+    ).toBe(signIn);
+    expect(
+      toUserMessage(
+        "Unauthorized: No authorization header provided",
+        "Fallback.",
+      ),
+    ).toBe(signIn);
+  });
+
   it("replaces raw Postgres text with the fallback", () => {
     expect(toUserMessage(new Error(RAW_UNIQUE), "Could not save.")).toBe(
       "Could not save.",
