@@ -27,11 +27,13 @@ export const requestRegularization = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
 
-    const { data: employee } = await supabase
+    const { data: employee, error: employeeErr } = await supabase
       .from("employees")
       .select("id, name")
       .eq("user_id", userId)
       .maybeSingle();
+    if (employeeErr)
+      throw dbError(employeeErr, "Could not load employee details.");
     if (!employee) {
       throw new Error("Your account isn't linked to an employee record.");
     }
@@ -74,11 +76,12 @@ async function notifyApprovers(args: {
     await import("@/lib/chain-flow.server");
   const { notify, usersWithRole } = await import("@/lib/notify.server");
 
-  const { data: row } = await db
+  const { data: row, error: rowErr } = await db
     .from("leave_requests")
     .select("chain_id, current_stage")
     .eq("id", args.requestId)
     .maybeSingle();
+  if (rowErr) throw dbError(rowErr, "Could not load leave requests.");
 
   let approverIds: string[] = [];
   if (row?.chain_id) {

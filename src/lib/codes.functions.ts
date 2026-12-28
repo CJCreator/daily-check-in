@@ -91,15 +91,19 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       // F49: Lock short_code if code is in use
       if (existing.short_code !== shortCode) {
-        const { count: entryCount } = await db
+        const { count: entryCount, error: entryCountErr } = await db
           .from("attendance_entries")
           .select("id", { count: "exact", head: true })
           .eq("code_id", codeId);
+        if (entryCountErr)
+          throw dbError(entryCountErr, "Could not load attendance entries.");
 
-        const { count: requestCount } = await db
+        const { count: requestCount, error: requestCountErr } = await db
           .from("leave_requests")
           .select("id", { count: "exact", head: true })
           .eq("code_id", codeId);
+        if (requestCountErr)
+          throw dbError(requestCountErr, "Could not load leave requests.");
 
         if ((entryCount ?? 0) > 0 || (requestCount ?? 0) > 0) {
           throw new Error(
@@ -127,11 +131,13 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
       });
     } else {
       // Create new code
-      const { data: duplicate } = await db
+      const { data: duplicate, error: duplicateErr } = await db
         .from("attendance_codes")
         .select("id")
         .ilike("short_code", shortCode)
         .maybeSingle();
+      if (duplicateErr)
+        throw dbError(duplicateErr, "Could not load attendance codes.");
 
       if (duplicate) {
         throw new Error(
@@ -244,15 +250,19 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
     const db = await admin();
     const userId = context.userId;
 
-    const { count: entryCount } = await db
+    const { count: entryCount, error: entryCountErr } = await db
       .from("attendance_entries")
       .select("id", { count: "exact", head: true })
       .eq("code_id", data.id);
+    if (entryCountErr)
+      throw dbError(entryCountErr, "Could not load attendance entries.");
 
-    const { count: requestCount } = await db
+    const { count: requestCount, error: requestCountErr } = await db
       .from("leave_requests")
       .select("id", { count: "exact", head: true })
       .eq("code_id", data.id);
+    if (requestCountErr)
+      throw dbError(requestCountErr, "Could not load leave requests.");
 
     if ((entryCount ?? 0) > 0 || (requestCount ?? 0) > 0) {
       throw new Error(
@@ -261,15 +271,26 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
     }
 
     // Delete associated approval chains first
-    const { data: chains } = await db
+    const { data: chains, error: chainsErr } = await db
       .from("approval_chains")
       .select("id")
       .eq("code_id", data.id);
+    if (chainsErr) throw dbError(chainsErr, "Could not load approval chains.");
 
     if (chains && chains.length > 0) {
       const chainIds = chains.map((c) => c.id);
-      await db.from("approval_chain_stages").delete().in("chain_id", chainIds);
-      await db.from("approval_chains").delete().eq("code_id", data.id);
+      const { error: stagesDeleteErr } = await db
+        .from("approval_chain_stages")
+        .delete()
+        .in("chain_id", chainIds);
+      if (stagesDeleteErr)
+        throw dbError(stagesDeleteErr, "Could not delete approval chains.");
+      const { error: chainsDeleteErr } = await db
+        .from("approval_chains")
+        .delete()
+        .eq("code_id", data.id);
+      if (chainsDeleteErr)
+        throw dbError(chainsDeleteErr, "Could not delete approval chains.");
     }
 
     const { error: deleteError } = await db

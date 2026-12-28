@@ -342,11 +342,12 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
     // WP 6.8: only an HR edit changes an employee's location, and only to an active one.
     if (data.location_id) {
-      const { data: loc } = await db
+      const { data: loc, error: locErr } = await db
         .from("locations")
         .select("id, active")
         .eq("id", data.location_id)
         .maybeSingle();
+      if (locErr) throw dbError(locErr, "Could not load locations.");
       if (!loc) throw new Error("Location not found.");
       if (!loc.active) throw new Error("That location is inactive.");
     }
@@ -714,11 +715,12 @@ export const setTeamLead = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id, name, lead_employee_id")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load teams.");
     if (!team) throw new Error("Team not found.");
 
     if (data.employeeId === null) {
@@ -739,11 +741,13 @@ export const setTeamLead = createServerFn({ method: "POST" })
       return { ok: true as const };
     }
 
-    const { data: candidate } = await db
+    const { data: candidate, error: candidateErr } = await db
       .from("employees")
       .select("id, user_id, name, team_id, active")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (candidateErr)
+      throw dbError(candidateErr, "Could not load employee details.");
     if (!candidate) throw new Error("Employee not found.");
     if (!candidate.active) {
       throw new Error("Cannot appoint an inactive employee as team lead.");
@@ -770,19 +774,22 @@ export const setTeamLead = createServerFn({ method: "POST" })
     }
 
     // One team per lead: clear this person as lead of any other team.
-    const { data: otherLeadTeams } = await db
+    const { data: otherLeadTeams, error: otherLeadTeamsErr } = await db
       .from("teams")
       .select("id")
       .eq("lead_employee_id", data.employeeId)
       .neq("id", data.teamId);
+    if (otherLeadTeamsErr)
+      throw dbError(otherLeadTeamsErr, "Could not load teams.");
     if (otherLeadTeams && otherLeadTeams.length > 0) {
-      await db
+      const { error: clearLeadErr } = await db
         .from("teams")
         .update({ lead_employee_id: null })
         .in(
           "id",
           otherLeadTeams.map((t) => t.id),
         );
+      if (clearLeadErr) throw dbError(clearLeadErr, "Could not update teams.");
     }
 
     const { error } = await db
@@ -843,19 +850,22 @@ export const assignTeam = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: employeeRow } = await db
+    const { data: employeeRow, error: employeeRowErr } = await db
       .from("employees")
       .select("id, team_id")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (employeeRowErr)
+      throw dbError(employeeRowErr, "Could not load employee details.");
     if (!employeeRow) throw new Error("Employee not found.");
 
     if (data.teamId) {
-      const { data: team } = await db
+      const { data: team, error: teamErr } = await db
         .from("teams")
         .select("id")
         .eq("id", data.teamId)
         .maybeSingle();
+      if (teamErr) throw dbError(teamErr, "Could not load teams.");
       if (!team) throw new Error("Team not found.");
     }
 
@@ -867,11 +877,13 @@ export const assignTeam = createServerFn({ method: "POST" })
 
     // If moved off a team they led, they can no longer lead it.
     if (employeeRow.team_id && employeeRow.team_id !== data.teamId) {
-      await db
+      const { error: clearOldLeadErr } = await db
         .from("teams")
         .update({ lead_employee_id: null })
         .eq("id", employeeRow.team_id)
         .eq("lead_employee_id", data.employeeId);
+      if (clearOldLeadErr)
+        throw dbError(clearOldLeadErr, "Could not update teams.");
     }
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -915,11 +927,12 @@ export const createTeam = createServerFn({ method: "POST" })
     const trimmedName = data.name.trim();
     if (!trimmedName) throw new Error("Team name is required.");
 
-    const { data: existing } = await db
+    const { data: existing, error: existingErr } = await db
       .from("teams")
       .select("id")
       .ilike("name", trimmedName)
       .maybeSingle();
+    if (existingErr) throw dbError(existingErr, "Could not load teams.");
 
     if (existing) {
       throw new Error(`A team named "${trimmedName}" already exists.`);
@@ -973,11 +986,12 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id, name, department")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load teams.");
 
     if (!team) throw new Error("Team not found.");
 
@@ -1084,10 +1098,11 @@ export const resendInvitation = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const db = await admin();
 
-    const { data: roleRows } = await supabase
+    const { data: roleRows, error: roleRowsErr } = await supabase
       .from("user_roles")
       .select("role")
       .eq("user_id", userId);
+    if (roleRowsErr) throw dbError(roleRowsErr, "Could not load user roles.");
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roleGrantsAtLeast(
@@ -1112,16 +1127,19 @@ export const resendInvitation = createServerFn({ method: "POST" })
     }
 
     if (isManager && !isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load employee details.");
 
-      const { data: mgrTeams } = await db
+      const { data: mgrTeams, error: mgrTeamsErr } = await db
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
+      if (mgrTeamsErr)
+        throw dbError(mgrTeamsErr, "Could not load manager teams.");
       const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(
@@ -1175,10 +1193,11 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const db = await admin();
 
-    const { data: roleRows } = await supabase
+    const { data: roleRows, error: roleRowsErr } = await supabase
       .from("user_roles")
       .select("role")
       .eq("user_id", userId);
+    if (roleRowsErr) throw dbError(roleRowsErr, "Could not load user roles.");
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roleGrantsAtLeast(
@@ -1191,24 +1210,28 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
       throw new Error("Only HR Admins or Managers can send a reset link.");
     }
 
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("id, email, team_id, active")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!emp) throw new Error("Employee not found.");
     if (!emp.active) throw new Error("This employee is not active.");
 
     if (isManager && !isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
-      const { data: mgrTeams } = await db
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load employee details.");
+      const { data: mgrTeams, error: mgrTeamsErr } = await db
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
+      if (mgrTeamsErr)
+        throw dbError(mgrTeamsErr, "Could not load manager teams.");
       const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(

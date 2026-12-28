@@ -36,7 +36,7 @@ export const getRetentionOverview = createServerFn({ method: "GET" })
         .limit(10),
     ]);
     if (policies.error)
-      throw dbError(policies.error, "Could not load retention runs.");
+      throw dbError(policies.error, "Could not load retention policies.");
     if (runs.error) throw dbError(runs.error, "Could not load retention runs.");
     return {
       policies: (policies.data ?? []) as RetentionPolicy[],
@@ -69,11 +69,13 @@ export const updateRetentionPolicy = createServerFn({ method: "POST" })
     await requireOrgPermission(context.supabase, "settings.manage", DENIED);
     const db = await admin();
     // The statutory floor is a CHECK in the database; a lower value is rejected there.
-    const { data: before } = await db
+    const { data: before, error: beforeErr } = await db
       .from("retention_policies")
       .select("retention_days, action, enabled")
       .eq("record_type", data.recordType)
       .maybeSingle();
+    if (beforeErr)
+      throw dbError(beforeErr, "Could not load retention policies.");
     if (!before) throw new Error("Unknown record type.");
     const { error } = await db
       .from("retention_policies")

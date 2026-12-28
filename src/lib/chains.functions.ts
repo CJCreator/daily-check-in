@@ -132,7 +132,10 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         query = query.is("team_id", null);
       }
 
-      const { data: existingChain } = await query.maybeSingle();
+      const { data: existingChain, error: existingChainErr } =
+        await query.maybeSingle();
+      if (existingChainErr)
+        throw dbError(existingChainErr, "Could not load approval chains.");
       if (existingChain) {
         chainId = existingChain.id;
       } else {
@@ -268,11 +271,14 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     const userId = context.userId;
 
     // Check for pending requests on this chain
-    const { count: pendingCount } = await db
+    const { count: pendingCount, error: pendingError } = await db
       .from("leave_requests")
       .select("id", { count: "exact", head: true })
       .eq("chain_id", data.chainId)
       .eq("status", "pending");
+
+    if (pendingError)
+      throw dbError(pendingError, "Could not check the pending requests.");
 
     if ((pendingCount ?? 0) > 0) {
       throw new Error(
@@ -281,10 +287,13 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     }
 
     // Delete stages then chain
-    await db
+    const { error: stagesError } = await db
       .from("approval_chain_stages")
       .delete()
       .eq("chain_id", data.chainId);
+
+    if (stagesError)
+      throw dbError(stagesError, "Could not delete approval chains.");
 
     const { error: delError } = await db
       .from("approval_chains")

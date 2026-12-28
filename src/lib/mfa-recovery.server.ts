@@ -281,12 +281,18 @@ export async function generateBackupCodesCore(
     );
   } catch (e) {
     // Nobody has seen the new codes, so drop them; the old set stays as it was.
-    if (newIds.length > 0)
-      await db
+    if (newIds.length > 0) {
+      const { error: dropErr } = await db
         .from(CODES_TABLE)
         .delete()
         .eq("user_id", input.userId)
         .in("id", newIds);
+      if (dropErr)
+        console.error(
+          "[mfa-recovery] new backup codes not dropped:",
+          dropErr.message,
+        );
+    }
     throw e;
   }
 
@@ -339,7 +345,7 @@ export async function backupCodesRemainingCore(
 export async function redeemBackupCodeCore(
   input: { userId: string; claims: unknown; code: string },
   deps: Deps & { mfa: AdminMfaApi; now?: () => Date },
-): Promise<{ factorsRemoved: number; remaining: number }> {
+): Promise<{ factorsRemoved: number; remaining: number | null }> {
   if (sessionLevel(input.claims) === "aal2") throw new Error(ALREADY_TWO_STEP);
   const { db } = deps;
   await assertRecoveryReady(db);
@@ -401,11 +407,16 @@ export async function redeemBackupCodeCore(
     factorsRemoved = await removeTotpFactors(deps.mfa, input.userId);
   } catch (e) {
     // Give the code back, so a failure here never costs the person a code.
-    await db
+    const { error: restoreErr } = await db
       .from(CODES_TABLE)
       .update({ used_at: null })
       .eq("id", matchId)
       .eq("used_at", usedAt);
+    if (restoreErr)
+      console.error(
+        "[mfa-recovery] backup code not restored:",
+        restoreErr.message,
+      );
     throw e;
   }
 
@@ -427,12 +438,18 @@ export async function redeemBackupCodeCore(
     deps.audit,
   );
 
-  const { count: left } = await db
+  // The code is already spent; a failed count must not report the redeem as failed.
+  const { count: left, error: leftErr } = await db
     .from(CODES_TABLE)
     .select("id", { count: "exact", head: true })
     .eq("user_id", input.userId)
     .is("used_at", null);
-  return { factorsRemoved, remaining: left ?? 0 };
+  if (leftErr)
+    console.error(
+      "[mfa-recovery] could not count backup codes left:",
+      leftErr.message,
+    );
+  return { factorsRemoved, remaining: leftErr ? null : (left ?? 0) };
 }
 
 /**
