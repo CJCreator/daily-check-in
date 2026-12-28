@@ -87,7 +87,7 @@ describe("leave request submit", () => {
     });
     await expect(
       submitLeaveRequestRangeCore({ ...params, context: context(client) }),
-    ).rejects.toThrow("Could not load user roles.");
+    ).rejects.toThrow("Could not load your roles.");
   });
 
   it("rejects when the caller's employee record cannot be read", async () => {
@@ -96,7 +96,7 @@ describe("leave request submit", () => {
     });
     await expect(
       submitLeaveRequestRangeCore({ ...params, context: context(client) }),
-    ).rejects.toThrow("Could not load employee details.");
+    ).rejects.toThrow("Could not load your employee record.");
   });
 });
 
