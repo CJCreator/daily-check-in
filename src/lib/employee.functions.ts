@@ -101,149 +101,236 @@ export function withoutBlankStatutory<P extends Record<string, unknown>>(
 
 /* ------------------------------------------------------------- save employee */
 
+export type SaveEmployeeInput = {
+  id?: string;
+  name: string;
+  email: string;
+  team_id?: string | null;
+  join_date: string;
+  phone_number?: string | null;
+  employee_code?: string | null;
+  reporting_manager_id?: string | null;
+  skip_level_manager_id?: string | null;
+  hr_contact_id?: string | null;
+  location_id?: string | null;
+  pan?: string | null | undefined;
+  uan?: string | null;
+  esi_number?: string | null;
+  is_pf_eligible?: boolean;
+  pf_capped?: boolean;
+  is_esi_eligible?: boolean;
+  monthly_tds?: number;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+  bank_ifsc?: string | null;
+  bank_account_holder_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  current_address?: string | null;
+  permanent_address?: string | null;
+  classification?: string;
+  pay_frequency?: string;
+  tax_regime?: string;
+};
+
+/** Undefined when not sent; a blank or null value is written as null. */
+function optionalText(
+  value: string | null | undefined,
+  transform: (s: string) => string = (s) => s.trim(),
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  return value ? transform(String(value)) : null;
+}
+
+/**
+ * Checks a save request and normalises it. A field that was not sent stays undefined, so an edit
+ * leaves it alone. Blank classification, tax regime and pay frequency count as not sent.
+ */
+export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
+  const name = String(input?.name ?? "").trim();
+  const email = String(input?.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!name || name.length > 100) throw new Error("A name is required.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    throw new Error("A valid email is required.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
+    throw new Error("Valid join date required.");
+  if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
+    throw new Error("Valid date of birth required (YYYY-MM-DD).");
+
+  const statutoryErrors = validateStatutoryFields({
+    pan: input?.pan,
+    bank_ifsc: input?.bank_ifsc,
+    bank_account_number: input?.bank_account_number,
+  });
+  const firstStatutoryError = Object.values(statutoryErrors)[0];
+  if (firstStatutoryError) throw new Error(firstStatutoryError);
+
+  const allowedClassifications = [
+    "full_time",
+    "part_time",
+    "contractor",
+    "intern",
+    "hourly",
+  ];
+  const classification =
+    String(input?.classification ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+  if (
+    classification !== undefined &&
+    !allowedClassifications.includes(classification)
+  ) {
+    throw new Error(
+      `Invalid classification. Must be one of: ${allowedClassifications.join(", ")}`,
+    );
+  }
+
+  const taxRegime =
+    String(input?.tax_regime ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+  if (taxRegime !== undefined && !["new", "old"].includes(taxRegime)) {
+    throw new Error("Tax regime must be either 'new' or 'old'.");
+  }
+
+  const payFrequency =
+    String(input?.pay_frequency ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+
+  return {
+    id: input.id ? String(input.id) : undefined,
+    name,
+    email,
+    team_id: optionalText(input.team_id, (s) => s),
+    join_date: input.join_date,
+    phone_number: optionalText(input.phone_number),
+    employee_code: optionalText(input.employee_code),
+    reporting_manager_id: optionalText(input.reporting_manager_id, (s) => s),
+    skip_level_manager_id: optionalText(input.skip_level_manager_id, (s) => s),
+    hr_contact_id: optionalText(input.hr_contact_id, (s) => s),
+    location_id: optionalText(input.location_id, (s) => s),
+    pan: optionalText(input.pan, (s) => s.trim().toUpperCase()),
+    uan: optionalText(input.uan),
+    esi_number: optionalText(input.esi_number),
+    is_pf_eligible:
+      typeof input.is_pf_eligible === "boolean"
+        ? input.is_pf_eligible
+        : undefined,
+    pf_capped:
+      typeof input.pf_capped === "boolean" ? input.pf_capped : undefined,
+    is_esi_eligible:
+      typeof input.is_esi_eligible === "boolean"
+        ? input.is_esi_eligible
+        : undefined,
+    monthly_tds:
+      input.monthly_tds === undefined || input.monthly_tds === null
+        ? undefined
+        : Math.max(0, Number(input.monthly_tds)),
+    bank_name: optionalText(input.bank_name),
+    bank_account_number: optionalText(input.bank_account_number),
+    bank_ifsc: optionalText(input.bank_ifsc, (s) => s.trim().toUpperCase()),
+    bank_account_holder_name: optionalText(input.bank_account_holder_name),
+    dob: optionalText(input.dob),
+    gender: optionalText(input.gender),
+    emergency_contact_name: optionalText(input.emergency_contact_name),
+    emergency_contact_phone: optionalText(input.emergency_contact_phone),
+    current_address: optionalText(input.current_address),
+    permanent_address: optionalText(input.permanent_address),
+    classification,
+    pay_frequency: payFrequency,
+    tax_regime: taxRegime,
+  };
+}
+
+export type ParsedSaveEmployee = ReturnType<typeof parseSaveEmployeeInput>;
+
+/** The columns a save can write. Each is undefined when the request did not send it. */
+function saveColumns(data: ParsedSaveEmployee) {
+  return {
+    name: data.name,
+    email: data.email,
+    team_id: data.team_id,
+    join_date: data.join_date,
+    phone_number: data.phone_number,
+    employee_code: data.employee_code,
+    reporting_manager_id: data.reporting_manager_id,
+    skip_level_manager_id: data.skip_level_manager_id,
+    hr_contact_id: data.hr_contact_id,
+    ...(data.location_id ? { location_id: data.location_id } : {}),
+    pan: data.pan,
+    uan: data.uan,
+    esi_number: data.esi_number,
+    is_pf_eligible: data.is_pf_eligible,
+    pf_capped: data.pf_capped,
+    is_esi_eligible: data.is_esi_eligible,
+    monthly_tds: data.monthly_tds,
+    bank_name: data.bank_name,
+    bank_account_number: data.bank_account_number,
+    bank_ifsc: data.bank_ifsc,
+    bank_account_holder_name: data.bank_account_holder_name,
+    dob: data.dob,
+    gender: data.gender,
+    emergency_contact_name: data.emergency_contact_name,
+    emergency_contact_phone: data.emergency_contact_phone,
+    current_address: data.current_address,
+    permanent_address: data.permanent_address,
+    classification: data.classification,
+    pay_frequency: data.pay_frequency,
+    tax_regime: data.tax_regime,
+  };
+}
+
+type SaveColumns = ReturnType<typeof saveColumns>;
+
+/** The columns a save writes. Name, email and join date are always there; the rest only when sent. */
+type SaveWrite = Pick<SaveColumns, "name" | "email" | "join_date"> & {
+  [K in Exclude<keyof SaveColumns, "name" | "email" | "join_date">]?: Exclude<
+    SaveColumns[K],
+    undefined
+  >;
+};
+
+/**
+ * The columns a save writes. An edit writes only the fields that were sent, and a blank PAN or
+ * bank value never overwrites a stored one. A create fills in defaults for what was not sent.
+ */
+export function employeeSavePayload(data: ParsedSaveEmployee): SaveWrite {
+  const sent = saveColumns(data);
+
+  if (data.id) {
+    return Object.fromEntries(
+      Object.entries(withoutBlankStatutory(sent)).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ) as SaveWrite;
+  }
+
+  const created = {
+    ...sent,
+    is_pf_eligible: data.is_pf_eligible ?? true,
+    pf_capped: data.pf_capped ?? true,
+    is_esi_eligible: data.is_esi_eligible ?? true,
+    monthly_tds: data.monthly_tds ?? 0,
+    classification: data.classification ?? "full_time",
+    pay_frequency: data.pay_frequency ?? "monthly",
+    tax_regime: data.tax_regime ?? "new",
+  };
+  return Object.fromEntries(
+    Object.entries(created).map(([key, value]) => [
+      key,
+      value === undefined ? null : value,
+    ]),
+  ) as SaveWrite;
+}
+
 export const saveEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      id?: string;
-      name: string;
-      email: string;
-      team_id?: string | null;
-      join_date: string;
-      phone_number?: string | null;
-      employee_code?: string | null;
-      reporting_manager_id?: string | null;
-      skip_level_manager_id?: string | null;
-      hr_contact_id?: string | null;
-      location_id?: string | null;
-      pan?: string | null | undefined;
-      uan?: string | null;
-      esi_number?: string | null;
-      is_pf_eligible?: boolean;
-      pf_capped?: boolean;
-      is_esi_eligible?: boolean;
-      monthly_tds?: number;
-      bank_name?: string | null;
-      bank_account_number?: string | null;
-      bank_ifsc?: string | null;
-      bank_account_holder_name?: string | null;
-      dob?: string | null;
-      gender?: string | null;
-      emergency_contact_name?: string | null;
-      emergency_contact_phone?: string | null;
-      current_address?: string | null;
-      permanent_address?: string | null;
-      classification?: string;
-      pay_frequency?: string;
-      tax_regime?: string;
-    }) => {
-      const name = String(input?.name ?? "").trim();
-      const email = String(input?.email ?? "")
-        .trim()
-        .toLowerCase();
-      if (!name || name.length > 100) throw new Error("A name is required.");
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
-        throw new Error("A valid email is required.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
-        throw new Error("Valid join date required.");
-      if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
-        throw new Error("Valid date of birth required (YYYY-MM-DD).");
-
-      const statutoryErrors = validateStatutoryFields({
-        pan: input?.pan,
-        bank_ifsc: input?.bank_ifsc,
-        bank_account_number: input?.bank_account_number,
-      });
-      const firstStatutoryError = Object.values(statutoryErrors)[0];
-      if (firstStatutoryError) throw new Error(firstStatutoryError);
-
-      const allowedClassifications = [
-        "full_time",
-        "part_time",
-        "contractor",
-        "intern",
-        "hourly",
-      ];
-      const classification = input?.classification
-        ? String(input.classification).trim().toLowerCase()
-        : "full_time";
-      if (!allowedClassifications.includes(classification)) {
-        throw new Error(
-          `Invalid classification. Must be one of: ${allowedClassifications.join(", ")}`,
-        );
-      }
-
-      const taxRegime = input?.tax_regime
-        ? String(input.tax_regime).trim().toLowerCase()
-        : "new";
-      if (!["new", "old"].includes(taxRegime)) {
-        throw new Error("Tax regime must be either 'new' or 'old'.");
-      }
-
-      return {
-        id: input.id ? String(input.id) : undefined,
-        name,
-        email,
-        team_id: input.team_id ? String(input.team_id) : null,
-        join_date: input.join_date,
-        phone_number: input.phone_number
-          ? String(input.phone_number).trim()
-          : null,
-        employee_code: input.employee_code
-          ? String(input.employee_code).trim()
-          : null,
-        reporting_manager_id: input.reporting_manager_id
-          ? String(input.reporting_manager_id)
-          : null,
-        skip_level_manager_id: input.skip_level_manager_id
-          ? String(input.skip_level_manager_id)
-          : null,
-        hr_contact_id: input.hr_contact_id ? String(input.hr_contact_id) : null,
-        // Omitted (or blank) keeps the current location on edit and uses the default office on create.
-        location_id: input.location_id ? String(input.location_id) : null,
-        pan: input.pan ? String(input.pan).trim().toUpperCase() : null,
-        uan: input.uan ? String(input.uan).trim() : null,
-        esi_number: input.esi_number ? String(input.esi_number).trim() : null,
-        is_pf_eligible: input.is_pf_eligible ?? true,
-        pf_capped: input.pf_capped ?? true,
-        is_esi_eligible: input.is_esi_eligible ?? true,
-        // Left undefined when not sent, so an edit keeps the stored value.
-        monthly_tds:
-          input.monthly_tds === undefined || input.monthly_tds === null
-            ? undefined
-            : Math.max(0, Number(input.monthly_tds)),
-        bank_name: input.bank_name ? String(input.bank_name).trim() : null,
-        bank_account_number: input.bank_account_number
-          ? String(input.bank_account_number).trim()
-          : null,
-        bank_ifsc: input.bank_ifsc
-          ? String(input.bank_ifsc).trim().toUpperCase()
-          : null,
-        bank_account_holder_name: input.bank_account_holder_name
-          ? String(input.bank_account_holder_name).trim()
-          : null,
-        dob: input.dob ? String(input.dob).trim() : null,
-        gender: input.gender ? String(input.gender).trim() : null,
-        emergency_contact_name: input.emergency_contact_name
-          ? String(input.emergency_contact_name).trim()
-          : null,
-        emergency_contact_phone: input.emergency_contact_phone
-          ? String(input.emergency_contact_phone).trim()
-          : null,
-        current_address: input.current_address
-          ? String(input.current_address).trim()
-          : null,
-        permanent_address: input.permanent_address
-          ? String(input.permanent_address).trim()
-          : null,
-        classification,
-        pay_frequency: input.pay_frequency
-          ? String(input.pay_frequency).trim().toLowerCase()
-          : "monthly",
-        tax_regime: taxRegime,
-      };
-    },
-  )
+  .validator((input: SaveEmployeeInput) => parseSaveEmployeeInput(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requirePermission(
@@ -264,48 +351,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       if (!loc.active) throw new Error("That location is inactive.");
     }
 
-    const fullPayloadRaw = {
-      name: data.name,
-      email: data.email,
-      team_id: data.team_id,
-      ...(data.location_id ? { location_id: data.location_id } : {}),
-      join_date: data.join_date,
-      phone_number: data.phone_number,
-      employee_code: data.employee_code,
-      reporting_manager_id: data.reporting_manager_id,
-      skip_level_manager_id: data.skip_level_manager_id,
-      hr_contact_id: data.hr_contact_id,
-      pan: data.pan,
-      uan: data.uan,
-      esi_number: data.esi_number,
-      is_pf_eligible: data.is_pf_eligible,
-      pf_capped: data.pf_capped,
-      is_esi_eligible: data.is_esi_eligible,
-      monthly_tds: data.monthly_tds ?? 0,
-      bank_name: data.bank_name,
-      bank_account_number: data.bank_account_number,
-      bank_ifsc: data.bank_ifsc,
-      bank_account_holder_name: data.bank_account_holder_name,
-      dob: data.dob,
-      gender: data.gender,
-      emergency_contact_name: data.emergency_contact_name,
-      emergency_contact_phone: data.emergency_contact_phone,
-      current_address: data.current_address,
-      permanent_address: data.permanent_address,
-      classification: data.classification,
-      pay_frequency: data.pay_frequency,
-      tax_regime: data.tax_regime,
-    };
-    // Only fields actually sent are written; a blank PAN or bank value never overwrites a stored one.
-    const fullPayload = Object.fromEntries(
-      Object.entries(
-        data.id ? withoutBlankStatutory(fullPayloadRaw) : fullPayloadRaw,
-      ).filter(
-        ([key, value]) =>
-          value !== undefined &&
-          !(key === "monthly_tds" && data.id && data.monthly_tds === undefined),
-      ),
-    ) as typeof fullPayloadRaw;
+    const fullPayload = employeeSavePayload(data);
 
     // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
     // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new

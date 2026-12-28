@@ -49,6 +49,7 @@ export function buildEmployeeDraft({
     bank_account_number: statutory?.bank_account_number ?? "",
     bank_ifsc: statutory?.bank_ifsc ?? "",
     bank_account_holder_name: statutory?.bank_account_holder_name ?? "",
+    statutory_loaded: statutory !== undefined,
   };
 }
 
