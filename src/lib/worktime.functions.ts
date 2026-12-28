@@ -367,7 +367,15 @@ export async function checkOutWorkSessionCore(
 
   // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
   const { creditCompOffForSession } = await import("@/lib/worktime.server");
-  await creditCompOffForSession(db, employee.id, session.date);
+  // The day is already closed, so a failed credit is logged, not shown as a failed check-out.
+  try {
+    await creditCompOffForSession(db, employee.id, session.date);
+  } catch (err) {
+    console.error(
+      `Comp-off credit failed after check-out of ${employee.id} on ${session.date}:`,
+      err,
+    );
+  }
 
   return { ok: true as const, workedMinutes: Math.max(0, worked), breakTotal };
 }
