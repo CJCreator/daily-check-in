@@ -31,3 +31,30 @@ describe("cell edit ledger", () => {
     expect(ledger.isLatest("e2|2026-09-02", kept)).toBe(true);
   });
 });
+
+describe("in-flight saves per day", () => {
+  it("waits for a save that is already running on that day, and only that day", async () => {
+    const { createInFlightSaves } =
+      await import("@/features/reports/cell-edit-ledger");
+    const saves = createInFlightSaves();
+    let finish!: (ok: boolean) => void;
+    const running = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    saves.track("emp|2026-03-05", running);
+
+    let settled = false;
+    const wait = saves.settled("emp|2026-03-05").then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    finish(false);
+    await wait;
+    expect(settled).toBe(true);
+
+    // Another day has nothing in flight, so it settles at once.
+    await saves.settled("emp|2026-03-06");
+  });
+});

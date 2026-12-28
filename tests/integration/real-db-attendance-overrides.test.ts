@@ -197,6 +197,35 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       });
     });
 
+    test("overriding a pending leave day does not give back a day never deducted", async () => {
+      await inTx("service_role", seedFixture, async (tx, s) => {
+        // Pending CL: the row is 'applied' and the balance has not moved yet (used stays 1).
+        const [{ request_id }] = await tx`
+          INSERT INTO public.leave_requests
+            (employee_id, date, code_id, status, visible_status, slot)
+          VALUES (${s.employeeId}, '2026-11-18', ${s.leaveCodeId}, 'pending', 'applied', 'full_day')
+          RETURNING id AS request_id`;
+        await tx`
+          INSERT INTO public.attendance_entries
+            (employee_id, date, code_id, slot, leave_request_id, approval_state)
+          VALUES (${s.employeeId}, '2026-11-18', ${s.leaveCodeId}, 'full_day', ${request_id}, 'applied')`;
+
+        await applyOverrides(tx, [
+          {
+            employee_id: s.employeeId,
+            date: "2026-11-18",
+            code_id: s.presentCodeId,
+          },
+        ]);
+
+        await tx.unsafe("RESET ROLE");
+        expect(await usedDays(tx, s)).toBe(1);
+        const [request] = await tx`
+            SELECT status FROM public.leave_requests WHERE id = ${request_id}`;
+        expect(request!.status).toBe("withdrawn");
+      });
+    });
+
     test("a missing balance row refuses the whole batch", async () => {
       await inTx("service_role", seedFixture, async (tx, s) => {
         let message = "";

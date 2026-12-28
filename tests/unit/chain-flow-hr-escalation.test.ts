@@ -88,8 +88,20 @@ function fakeDb(seed: {
     const result = () =>
       rows.filter((row) => filters.every((keep) => keep(row))).slice(0, max);
 
-    const query: QueryDouble = {
-      select: () => query,
+    // An update applies its patch to the rows the filters match, when the chain is awaited or selected.
+    let pendingPatch: Row | null = null;
+    const query = {
+      select: () => {
+        if (!pendingPatch) return query;
+        const matched = result();
+        for (const row of matched) Object.assign(row, pendingPatch);
+        pendingPatch = null;
+        return Promise.resolve({ data: matched, error: null });
+      },
+      update: (patch: Row) => {
+        pendingPatch = patch;
+        return query;
+      },
       eq: (column: string, value: unknown) => {
         filters.push((row) => row[column] === value);
         return query;
@@ -114,7 +126,7 @@ function fakeDb(seed: {
         reject: (reason: unknown) => unknown,
       ) =>
         Promise.resolve({ data: result(), error: null }).then(resolve, reject),
-    };
+    } as unknown as QueryDouble & { update: (patch: Row) => QueryDouble };
     return query;
   }
 
@@ -526,5 +538,71 @@ describe("ISS-15: HR-stage approver resolution never returns the requester", () 
     const ids = await hrEscalationUserIds(db, "emp-req");
 
     expect(ids.slice().sort()).toEqual(["user-admin", "user-admin2"]);
+  });
+});
+
+describe("a departed approver's step is skipped, and an unsaved notice counts as a failure", () => {
+  const DEPARTED_THEN_HR: Row[] = [
+    {
+      chain_id: "chain-1",
+      stage_order: 1,
+      approver_role: "manager",
+      timeout_days: 2,
+    },
+    {
+      chain_id: "chain-1",
+      stage_order: 2,
+      approver_role: "hr_admin",
+      timeout_days: null,
+    },
+  ];
+  const stuckOnManager = (): Row => ({
+    id: "req-departed",
+    employee_id: "emp-req",
+    date: "2026-11-02",
+    chain_id: "chain-1",
+    current_stage: 1,
+    stage_entered_at: "2026-10-01T00:00:00.000Z",
+    status: "pending",
+  });
+
+  /** The fake db, but every notification insert fails, as a dropped write would. */
+  function withFailingNotices(db: ReturnType<typeof fakeDb>) {
+    return {
+      ...db,
+      from: (table: string) => {
+        if (table !== "notifications") return db.from(table);
+        return {
+          insert: async () => ({
+            data: null,
+            error: { message: "insert failed" },
+          }),
+        };
+      },
+    } as unknown as Parameters<typeof sweepApprovalTimeouts>[0];
+  }
+
+  it("moves the request on and reports the sweep as failed when its notices are not saved", async () => {
+    const db = fakeDb({
+      user_roles: MIXED_ROLES,
+      approval_chain_stages: DEPARTED_THEN_HR.map((s) => ({ ...s })),
+      leave_requests: [stuckOnManager()],
+    });
+    const failing = withFailingNotices(db);
+    await expect(sweepApprovalTimeouts(failing)).rejects.toThrow(
+      /1 of 1 requests failed/,
+    );
+    // The move is not undone.
+    expect(db.tables.leave_requests![0]!.current_stage).toBe(2);
+  });
+
+  it("counts the step as moved when its notices are saved", async () => {
+    const db = fakeDb({
+      user_roles: MIXED_ROLES,
+      approval_chain_stages: DEPARTED_THEN_HR.map((s) => ({ ...s })),
+      leave_requests: [stuckOnManager()],
+    });
+    expect(await sweepApprovalTimeouts(db)).toBe(1);
+    expect(db.tables.leave_requests![0]!.current_stage).toBe(2);
   });
 });

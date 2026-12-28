@@ -48,6 +48,14 @@ export function buildBulkMarkPlan(
   };
 }
 
+/** Splits items into consecutive chunks of at most `size`, so each batch call stays under the server's cell limit. */
+export function chunkForBatch<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size)
+    out.push(items.slice(i, i + size));
+  return out;
+}
+
 /** Deep link to one request on the approvals page. */
 export const approvalRequestSearch = (id: string) => ({ request: id });
 

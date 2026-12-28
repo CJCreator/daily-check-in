@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import {
   approvalRequestSearch,
   buildBulkMarkPlan,
+  chunkForBatch,
   canSeeTeamBlock,
   orderRoster,
 } from "@/lib/home-team";
@@ -78,5 +79,18 @@ describe("canSeeTeamBlock", () => {
     expect(canSeeTeamBlock(["employee"])).toBe(false);
     expect(canSeeTeamBlock(["employee", "team_lead"])).toBe(true);
     expect(canSeeTeamBlock(["employee", "hr_admin"])).toBe(true);
+  });
+});
+
+describe("chunkForBatch (batch override limit is 200 cells)", () => {
+  it("splits into consecutive chunks of at most the size, keeping order", () => {
+    const items = Array.from({ length: 450 }, (_, i) => i);
+    const chunks = chunkForBatch(items, 200);
+    expect(chunks.map((c) => c.length)).toEqual([200, 200, 50]);
+    expect(chunks.flat()).toEqual(items);
+  });
+  it("returns no chunks for an empty list and one chunk when under the size", () => {
+    expect(chunkForBatch([], 200)).toEqual([]);
+    expect(chunkForBatch([1, 2, 3], 200)).toEqual([[1, 2, 3]]);
   });
 });

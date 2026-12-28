@@ -16,3 +16,24 @@ export function createCellEditLedger<T>() {
     },
   };
 }
+
+/**
+ * Saves that have started but not finished, by day. A new edit of a day waits for these, so it
+ * reads the stored rows the earlier save actually left, not its optimistic guess.
+ */
+export function createInFlightSaves() {
+  const runs = new Map<string, Promise<unknown>>();
+  return {
+    track(dayKey: string, run: Promise<unknown>) {
+      runs.set(dayKey, run);
+      const clear = () => {
+        if (runs.get(dayKey) === run) runs.delete(dayKey);
+      };
+      void run.then(clear, clear);
+    },
+    async settled(dayKey: string): Promise<void> {
+      const run = runs.get(dayKey);
+      if (run) await run.catch(() => undefined);
+    },
+  };
+}

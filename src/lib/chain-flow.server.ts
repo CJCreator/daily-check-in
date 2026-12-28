@@ -620,7 +620,7 @@ async function skipDepartedStage(
 
   await recordSkips(db, request.id, [current, ...found.skipped]);
 
-  await notify(db, [
+  const sent = await notify(db, [
     ...nextApprovers.map((uid) => ({
       userId: uid,
       type: "approval_waiting",
@@ -636,6 +636,12 @@ async function skipDepartedStage(
       message: `Your ${noun} for ${request.date} moved on to the next approver, because the previous approver has left.`,
     },
   ]);
+  // The move is saved and stays; the sweep counts the unsaved notices as a failure, as notifyClaimed does.
+  if (!sent) {
+    throw new Error(
+      "The request moved on, but its notices could not be saved.",
+    );
+  }
   return true;
 }
 

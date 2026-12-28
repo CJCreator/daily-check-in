@@ -13,7 +13,8 @@
 --
 -- Same rules as dayOverrideBalanceMoves (src/lib/approvals.functions.ts): an
 -- unchanged day does nothing; a half-day row gives back at most 0.5; a day already
--- given back by withdrawing its approved request is not given back twice.
+-- given back by withdrawing its approved request is not given back twice; a row
+-- still 'applied' (a pending request) was never deducted, so gives back nothing.
 -- Balance rows must exist (the caller creates them, so carry-forward rules apply).
 --
 -- The app uses its old path until this is applied, so either order is safe.
@@ -95,7 +96,8 @@ BEGIN
 
     -- Prior rows are read before the withdrawals below delete some of them.
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
-             'code_id', a.code_id, 'slot', a.slot, 'leave_request_id', a.leave_request_id)), '[]'::jsonb)
+             'code_id', a.code_id, 'slot', a.slot, 'leave_request_id', a.leave_request_id,
+             'approval_state', a.approval_state)), '[]'::jsonb)
     INTO v_prior
     FROM public.attendance_entries a
     WHERE a.employee_id = v_cell.employee_id AND a.date = v_cell.date;
@@ -130,10 +132,12 @@ BEGIN
 
     FOR v_row IN
       SELECT p.*
-      FROM jsonb_to_recordset(v_prior) AS p(code_id uuid, slot text, leave_request_id uuid)
+      FROM jsonb_to_recordset(v_prior)
+        AS p(code_id uuid, slot text, leave_request_id uuid, approval_state text)
       JOIN public.attendance_codes ac ON ac.id = p.code_id
       WHERE ac.requires_approval
     LOOP
+      CONTINUE WHEN v_row.approval_state = 'applied';
       CONTINUE WHEN v_row.leave_request_id = ANY (v_restored_requests);
       CONTINUE WHEN v_row.leave_request_id IS NULL AND v_row.code_id = ANY (v_restored_codes);
       v_moves := v_moves || jsonb_build_object(

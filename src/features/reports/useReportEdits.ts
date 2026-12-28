@@ -11,7 +11,7 @@ import {
   overrideAttendanceEntry,
 } from "@/lib/approvals.functions";
 
-import { createCellEditLedger } from "./cell-edit-ledger";
+import { createCellEditLedger, createInFlightSaves } from "./cell-edit-ledger";
 import {
   createUndoableCommit,
   restoreAllowedAfterSave,
@@ -105,6 +105,8 @@ export function useReportEdits({
   );
   // The latest edit per day. Only that edit's Undo may run.
   const latestCellEditRef = useRef(createCellEditLedger<UndoableCellEdit>());
+  // Saves that have started, so a later edit of the day reads what they actually left.
+  const inFlightSavesRef = useRef(createInFlightSaves());
 
   const flushAllPendingCellCommits = useCallback(async () => {
     const commits = Array.from(pendingCellCommitsRef.current.values());
@@ -137,8 +139,9 @@ export function useReportEdits({
 
       // Save any earlier edit first, so only this one can still be undone.
       await flushAllPendingCellCommits();
-
       const dayKey = `${employeeId}|${date}`;
+      await inFlightSavesRef.current.settled(dayKey);
+
       const previousRows = rowsForDay(employeeId, date);
       const previousRow =
         previousRows.length === 1 ? (previousRows[0] ?? null) : null;
@@ -166,7 +169,7 @@ export function useReportEdits({
 
       let withdrawnRequests: number | undefined;
 
-      const save = async () => {
+      const writeCell = async (): Promise<boolean> => {
         if (pendingCellCommitsRef.current.get(dayKey) === item) {
           pendingCellCommitsRef.current.delete(dayKey);
         }
@@ -191,6 +194,11 @@ export function useReportEdits({
           toastError(err, `Couldn't update attendance for ${name}.`);
           return false;
         }
+      };
+      const save = () => {
+        const run = writeCell();
+        inFlightSavesRef.current.track(dayKey, run);
+        return run;
       };
 
       const restore = reversible

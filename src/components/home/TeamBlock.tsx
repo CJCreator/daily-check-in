@@ -45,6 +45,7 @@ import {
 import {
   approvalRequestSearch,
   buildBulkMarkPlan,
+  chunkForBatch,
   orderRoster,
 } from "@/lib/home-team";
 import { formatDayShortIst } from "@/lib/format";
@@ -52,6 +53,9 @@ import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
+
+/** Cells the batch override endpoint accepts per call. */
+const MARK_BATCH_SIZE = 200;
 
 /** Several queries as one: pending while any is, errored when any is, retried together. */
 function combineQueries(...queries: QueryLike<unknown>[]): QueryLike<true> {
@@ -252,9 +256,23 @@ export function TeamBlock() {
 
   const markMutation = useMutation({
     mutationFn: async () => {
-      await batchOverride({
-        data: { entries: plan.entries, reason: reason.trim() },
-      });
+      // The server refuses more than 200 cells per call, so send the plan in chunks.
+      const chunks = chunkForBatch(plan.entries, MARK_BATCH_SIZE);
+      let saved = 0;
+      try {
+        for (const chunk of chunks) {
+          await batchOverride({
+            data: { entries: chunk, reason: reason.trim() },
+          });
+          saved += chunk.length;
+        }
+      } catch (err) {
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+        const detail = `Saved ${saved} of ${plan.entries.length}. Refresh before trying the rest.`;
+        throw new Error(
+          `${err instanceof Error ? err.message : "Could not mark attendance."} ${detail}`,
+        );
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });

@@ -1268,6 +1268,7 @@ type PriorDayRow = {
   code_id: string | null;
   leave_request_id: string | null;
   slot?: string | null;
+  approval_state?: string | null;
 };
 
 /**
@@ -1297,6 +1298,8 @@ export function dayOverrideBalanceMoves(
   }
   const restores: { codeId: string; days: number }[] = [];
   for (const row of priorRows) {
+    // A pending request's row is 'applied'; its days are deducted only on approval.
+    if (row.approval_state === "applied") continue;
     const oldCode = overrideCodeRef(codeById, row.code_id ?? null);
     const restore = balanceDeltaForOverride(oldCode, null).restore;
     if (!restore) continue;
@@ -1402,11 +1405,20 @@ function overrideBalanceNeeds(
   return needs;
 }
 
-/** After the override function saved: carried-forward leave, then draft payroll runs. */
-async function settleAppliedOverrides(
+/**
+ * After the override function saved: flags draft payroll runs, then updates carried-forward leave.
+ * The flag goes first: a retry of a saved override sees it as unchanged and skips this step, so
+ * a failed carry-forward must not stop the flag. The attendance is already saved, so a carry-forward
+ * failure is logged and does not fail the override.
+ */
+export async function settleAppliedOverrides(
   db: AdminClient,
   applied: OverrideResult,
 ): Promise<void> {
+  await flagDraftRunsForRecalc(
+    db,
+    applied.changed.map((c) => c.date),
+  );
   const { recalculateCarryForward } =
     await import("@/lib/leave-balance.server");
   for (const balance of applied.balances) {
@@ -1419,15 +1431,8 @@ async function settleAppliedOverrides(
       );
     } catch (err) {
       console.error("Carry-forward recalculation failed after override:", err);
-      throw new Error(
-        "Attendance was saved, but next year's carried-forward leave could not be updated. Check this person's leave balance.",
-      );
     }
   }
-  await flagDraftRunsForRecalc(
-    db,
-    applied.changed.map((c) => c.date),
-  );
 }
 
 /**
@@ -1747,7 +1752,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     // A day can hold two half-day rows, so read them all rather than one.
     const { data: priorData, error: priorDataErr } = await db
       .from("attendance_entries")
-      .select("code_id, leave_request_id, slot")
+      .select("code_id, leave_request_id, slot, approval_state")
       .eq("employee_id", data.employeeId)
       .eq("date", data.date);
     if (priorDataErr)
@@ -2132,7 +2137,9 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const priorRows = await fetchAll<BatchPriorRow>((from, to) =>
       db
         .from("attendance_entries")
-        .select("id, employee_id, date, code_id, leave_request_id, slot")
+        .select(
+          "id, employee_id, date, code_id, leave_request_id, slot, approval_state",
+        )
         .in("employee_id", targetEmployeeIds)
         .gte("date", minDate)
         .lte("date", maxDate)
