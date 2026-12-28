@@ -12,6 +12,7 @@ interface AttendanceCodeRef {
 interface AttendanceEntryRef {
   employee_id: string;
   code_id: string;
+  slot?: string | null | undefined;
   approval_state?: string | null | undefined;
 }
 
@@ -59,8 +60,11 @@ interface FilterTodayRosterOptions {
 export interface TodayPersonStatus {
   employee: Employee;
   kind: "marked" | "unmarked" | "week_off" | "holiday";
+  /** The first row for the day (the first half when there are two). */
   entry?: AttendanceEntryRef | undefined;
   code?: AttendanceCodeRef | undefined;
+  /** Every code marked for the day, first half before second half. */
+  codes?: AttendanceCodeRef[] | undefined;
   isOnLeave: boolean;
 }
 
@@ -73,6 +77,12 @@ interface TodayRosterSummary {
   onWeekOffOrHoliday: Employee[];
 }
 
+/** Orders one person's rows: a full day or the first half, then the second half. */
+function sortHalvesFirst(rows: AttendanceEntryRef[]): AttendanceEntryRef[] {
+  const rank = (r: AttendanceEntryRef) => (r.slot === "second_half" ? 1 : 0);
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
 export function filterTodayRoster({
   employees,
   today,
@@ -83,7 +93,12 @@ export function filterTodayRoster({
   teamIds,
 }: FilterTodayRosterOptions): TodayRosterSummary {
   const codeById = new Map(codes.map((c) => [c.id, c]));
-  const entryByEmployee = new Map(entries.map((e) => [e.employee_id, e]));
+  const entriesByEmployee = new Map<string, AttendanceEntryRef[]>();
+  for (const e of entries) {
+    const list = entriesByEmployee.get(e.employee_id) ?? [];
+    list.push(e);
+    entriesByEmployee.set(e.employee_id, list);
+  }
   // WP 6.8: holidays that fall today, resolved per employee location below.
   const todaysHolidays = holidays.filter((h) => h.date === today);
 
@@ -119,12 +134,16 @@ export function filterTodayRoster({
   const onWeekOffOrHoliday: Employee[] = [];
 
   for (const emp of activeEmployees) {
-    const entry = entryByEmployee.get(emp.id);
+    const rows = sortHalvesFirst(entriesByEmployee.get(emp.id) ?? []);
+    const entry = rows[0];
 
     if (entry) {
       const code = codeById.get(entry.code_id);
-      const isOnLeave =
-        entry.approval_state === "approved" && isLeaveTreatmentCode(code);
+      const isOnLeave = rows.some(
+        (r) =>
+          r.approval_state === "approved" &&
+          isLeaveTreatmentCode(codeById.get(r.code_id)),
+      );
 
       marked.push(emp);
       if (isOnLeave) {
@@ -136,6 +155,9 @@ export function filterTodayRoster({
         kind: "marked",
         entry,
         code,
+        codes: rows
+          .map((r) => codeById.get(r.code_id))
+          .filter((c): c is AttendanceCodeRef => c !== undefined),
         isOnLeave,
       });
       continue;

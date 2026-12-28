@@ -412,50 +412,74 @@ export function TeamBlock() {
             <div className="overflow-auto">
               <table className="w-full border-collapse text-xs">
                 <tbody>
-                  {ordered.map(({ employee: person, kind, entry, code }) => (
-                    <tr key={person.id} className="border-t first:border-t-0">
-                      <td className="w-8 py-2 pr-2">
-                        {canMarkForOthers && kind === "unmarked" && (
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(person.id)}
-                            onChange={() => toggle(person.id)}
-                            aria-label={`Select ${person.name}`}
-                            className="size-4 cursor-pointer accent-primary"
-                          />
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 font-medium">{person.name}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">
-                        {person.team_id
-                          ? (teamById.get(person.team_id) ?? "—")
-                          : "No team"}
-                      </td>
-                      <td className="py-2 text-right">
-                        {kind === "marked" && code ? (
-                          <StatusChip
-                            code={code.short_code}
-                            status={
-                              entry?.approval_state === "approved"
-                                ? code.short_code
-                                : "applied"
-                            }
-                            label={
-                              entry?.approval_state === "approved"
-                                ? code.short_code
-                                : `${code.short_code} (Applied)`
-                            }
-                          />
-                        ) : kind === "week_off" ? (
-                          <StatusChip variant="neutral" label="Week-off" />
-                        ) : kind === "holiday" ? (
-                          <StatusChip variant="neutral" label="Holiday" />
-                        ) : (
-                          <StatusChip variant="neutral" label="Not marked" />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {ordered.map(
+                    ({
+                      employee: person,
+                      kind,
+                      entry,
+                      code,
+                      codes: dayCodes,
+                    }) => {
+                      // "CL" for a full day, "CL/P" when two halves are marked.
+                      const short = code
+                        ? (dayCodes?.length ? dayCodes : [code])
+                            .map((c) => c.short_code)
+                            .join("/")
+                        : "";
+                      return (
+                        <tr
+                          key={person.id}
+                          className="border-t first:border-t-0"
+                        >
+                          <td className="w-8 py-2 pr-2">
+                            {canMarkForOthers && kind === "unmarked" && (
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(person.id)}
+                                onChange={() => toggle(person.id)}
+                                aria-label={`Select ${person.name}`}
+                                className="size-4 cursor-pointer accent-primary"
+                              />
+                            )}
+                          </td>
+                          <td className="py-2 pr-3 font-medium">
+                            {person.name}
+                          </td>
+                          <td className="py-2 pr-3 text-muted-foreground">
+                            {person.team_id
+                              ? (teamById.get(person.team_id) ?? "—")
+                              : "No team"}
+                          </td>
+                          <td className="py-2 text-right">
+                            {kind === "marked" && code ? (
+                              <StatusChip
+                                code={code.short_code}
+                                status={
+                                  entry?.approval_state === "approved"
+                                    ? short
+                                    : "applied"
+                                }
+                                label={
+                                  entry?.approval_state === "approved"
+                                    ? short
+                                    : `${short} (Applied)`
+                                }
+                              />
+                            ) : kind === "week_off" ? (
+                              <StatusChip variant="neutral" label="Week-off" />
+                            ) : kind === "holiday" ? (
+                              <StatusChip variant="neutral" label="Holiday" />
+                            ) : (
+                              <StatusChip
+                                variant="neutral"
+                                label="Not marked"
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    },
+                  )}
                 </tbody>
               </table>
             </div>

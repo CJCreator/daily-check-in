@@ -189,6 +189,23 @@ export function summarize(
   return result;
 }
 
+/** Totals for dated entries. A half-day entry counts at most 0.5. */
+export function summarizeEntries(
+  entries: { code: string; slot?: AttendanceSlot | null | undefined }[],
+): Summary {
+  const total: Summary = { ...EMPTY };
+  for (const { code, slot } of entries) {
+    const one = summarize([code]);
+    const weight = weightOf(code);
+    const factor =
+      slot && slot !== "full_day" ? Math.min(0.5, weight) / weight : 1;
+    for (const key of Object.keys(total) as (keyof Summary)[]) {
+      total[key] += one[key] * factor;
+    }
+  }
+  return total;
+}
+
 export const SUMMARY_COLUMNS: { key: keyof Summary; label: string }[] = [
   { key: "present", label: "Present" },
   { key: "paid_holiday", label: "Paid Holiday" },

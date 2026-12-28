@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -11,7 +11,35 @@ import {
   overrideAttendanceEntry,
 } from "@/lib/approvals.functions";
 
-import type { Cell, PendingCellCommit } from "./types";
+import { createUndoableCommit } from "./undoable-commit";
+import type { Cell } from "./types";
+
+const CANNOT_UNDO_MESSAGE =
+  "This change is already saved and can't be undone, because it replaced a leave request or a half-day. Edit the day again instead.";
+
+/** Thrown by an undo that cannot put the old rows back, for example after leave requests were withdrawn. */
+class CannotRestoreError extends Error {}
+
+type UndoableCellEdit = ReturnType<typeof createUndoableCommit>;
+
+function optimisticRow(
+  employeeId: string,
+  date: string,
+  codeId: string,
+  userId: string | null | undefined,
+): AttendanceEntry {
+  return {
+    id: `opt-${employeeId}-${date}`,
+    employee_id: employeeId,
+    date,
+    code_id: codeId,
+    slot: "full_day",
+    note: null,
+    approval_state: "approved",
+    leave_request_id: null,
+    created_by: userId ?? null,
+  };
+}
 
 /** Edit state and write paths for the report: single-cell undo queue and bulk edit. */
 export function useReportEdits({
@@ -21,7 +49,7 @@ export function useReportEdits({
 }: {
   month: string;
   me: { userId?: string | null } | null | undefined;
-  grid: Map<string, Map<string, Cell>>;
+  grid: Map<string, Map<string, Cell[]>>;
 }) {
   const [cell, setCell] = useState<{
     employeeId: string;
@@ -43,86 +71,44 @@ export function useReportEdits({
   const queryClient = useQueryClient();
   const overrideFn = useServerFn(overrideAttendanceEntry);
   const batchOverrideFn = useServerFn(batchOverrideAttendanceEntries);
-  // Single-cell direct query cache patcher (<400ms feedback, no full month refetch)
+
+  const entriesKey = useMemo(() => ["entries", month, "all"], [month]);
+
+  /** Replaces every cached row of one employee and day (both halves included) with `rows`. */
   const patchEntriesCache = useCallback(
-    (
-      empId: string,
-      date: string,
-      codeId: string | null,
-      userId?: string | null,
-    ) => {
-      const queryKey = ["entries", month, "all"];
+    (empId: string, date: string, rows: AttendanceEntry[]) => {
       const previous =
-        queryClient.getQueryData<AttendanceEntry[]>(queryKey) ?? [];
-      let updated: AttendanceEntry[];
-      if (codeId === null) {
-        updated = previous.filter(
-          (e) => !(e.employee_id === empId && e.date === date),
-        );
-      } else {
-        const idx = previous.findIndex(
-          (e) => e.employee_id === empId && e.date === date,
-        );
-        if (idx >= 0) {
-          updated = [...previous];
-          updated[idx] = {
-            ...updated[idx]!,
-            code_id: codeId,
-            approval_state: "approved",
-            leave_request_id: null,
-          };
-        } else {
-          updated = [
-            ...previous,
-            {
-              id: `opt-${empId}-${date}`,
-              employee_id: empId,
-              date,
-              code_id: codeId,
-              note: null,
-              approval_state: "approved",
-              leave_request_id: null,
-              created_by: userId ?? null,
-            },
-          ];
-        }
-      }
-      queryClient.setQueryData(queryKey, updated);
+        queryClient.getQueryData<AttendanceEntry[]>(entriesKey) ?? [];
+      const others = previous.filter(
+        (e) => !(e.employee_id === empId && e.date === date),
+      );
+      queryClient.setQueryData(entriesKey, [...others, ...rows]);
     },
-    [month, queryClient],
+    [entriesKey, queryClient],
   );
 
-  // Deferred 5-second undo queue for single-cell edits
-  const pendingCellCommitsRef = useRef<Map<string, PendingCellCommit>>(
+  const rowsForDay = useCallback(
+    (empId: string, date: string) =>
+      (queryClient.getQueryData<AttendanceEntry[]>(entriesKey) ?? []).filter(
+        (e) => e.employee_id === empId && e.date === date,
+      ),
+    [entriesKey, queryClient],
+  );
+
+  // Saves not yet written, by employee and day. Flushing commits them all.
+  const pendingCellCommitsRef = useRef<Map<string, UndoableCellEdit>>(
     new Map(),
   );
+  // The latest edit per day. Only that edit's Undo may run.
+  const latestCellEditRef = useRef<Map<string, UndoableCellEdit>>(new Map());
 
   const flushAllPendingCellCommits = useCallback(async () => {
     const commits = Array.from(pendingCellCommitsRef.current.values());
-    if (commits.length === 0) return;
     pendingCellCommitsRef.current.clear();
-
-    for (const c of commits) {
-      clearTimeout(c.timeoutId);
-      try {
-        await overrideFn({
-          data: {
-            employeeId: c.employeeId,
-            date: c.date,
-            codeId: c.newCodeId,
-            leaveRequestId: c.leaveRequestId,
-            reason: c.reason,
-          },
-        });
-      } catch (err) {
-        patchEntriesCache(c.employeeId, c.date, c.previousCodeId, me?.userId);
-        toast.error(
-          `Failed to update attendance for ${c.employeeName}: ${(err as Error).message}`,
-        );
-      }
+    for (const commit of commits) {
+      await commit.commit();
     }
-    queryClient.invalidateQueries({ queryKey: ["requests"] });
-  }, [overrideFn, me?.userId, patchEntriesCache, queryClient]);
+  }, []);
 
   useEffect(() => {
     const onBeforeUnload = () => {
@@ -145,63 +131,117 @@ export function useReportEdits({
       setPendingOverrideCode(null);
       setCellReason("");
 
-      // Flush any prior commit immediately
+      // Save any earlier edit first, so only this one can still be undone.
       await flushAllPendingCellCommits();
 
-      const existingEntry = (
-        queryClient.getQueryData<AttendanceEntry[]>([
-          "entries",
-          month,
-          "all",
-        ]) ?? []
-      ).find((e) => e.employee_id === employeeId && e.date === date);
-      const previousCodeId = existingEntry?.code_id ?? null;
+      const dayKey = `${employeeId}|${date}`;
+      const previousRows = rowsForDay(employeeId, date);
+      const previousRow =
+        previousRows.length === 1 ? (previousRows[0] ?? null) : null;
+      // Undo can only write the old state back when the day was one approved full-day row
+      // (or empty) and nothing else was attached. The save may still withdraw leave requests,
+      // so the restore re-checks that.
+      const reversible =
+        leaveRequestId === null &&
+        (previousRows.length === 0 ||
+          (previousRow !== null &&
+            (previousRow.slot ?? "full_day") === "full_day" &&
+            previousRow.approval_state === "approved" &&
+            !previousRow.leave_request_id));
+      const previousCodeId = previousRow?.code_id ?? null;
+      const userId = me?.userId;
 
-      // Optimistically patch cache directly (<400ms feedback, no month refetch)
-      patchEntriesCache(employeeId, date, newCodeId, me?.userId);
-
-      const key = `${employeeId}|${date}`;
-      const commitItem: PendingCellCommit = {
+      // Optimistic patch: the day shows the new code at once.
+      patchEntriesCache(
         employeeId,
-        employeeName: name,
         date,
-        previousCodeId,
-        newCodeId,
-        leaveRequestId,
-        reason,
-        timeoutId: setTimeout(async () => {
-          pendingCellCommitsRef.current.delete(key);
-          try {
+        newCodeId === null
+          ? []
+          : [optimisticRow(employeeId, date, newCodeId, userId)],
+      );
+
+      let withdrawnRequests: number | undefined;
+
+      const save = async () => {
+        if (pendingCellCommitsRef.current.get(dayKey) === item) {
+          pendingCellCommitsRef.current.delete(dayKey);
+        }
+        try {
+          const result = (await overrideFn({
+            data: {
+              employeeId,
+              date,
+              codeId: newCodeId,
+              leaveRequestId,
+              reason,
+            },
+          })) as { withdrawnRequests?: number } | undefined;
+          withdrawnRequests = result?.withdrawnRequests;
+          queryClient.invalidateQueries({ queryKey: ["requests"] });
+          return true;
+        } catch (err) {
+          patchEntriesCache(employeeId, date, previousRows);
+          toastError(err, `Couldn't update attendance for ${name}.`);
+          return false;
+        }
+      };
+
+      const restore = reversible
+        ? async () => {
+            if ((withdrawnRequests ?? 0) > 0) throw new CannotRestoreError();
             await overrideFn({
               data: {
                 employeeId,
                 date,
-                codeId: newCodeId,
-                leaveRequestId,
-                reason,
+                codeId: previousCodeId,
+                leaveRequestId: null,
+                reason: `Undo: ${reason}`,
               },
             });
-            queryClient.invalidateQueries({ queryKey: ["requests"] });
-          } catch (err) {
-            patchEntriesCache(employeeId, date, previousCodeId, me?.userId);
-            toast.error(
-              `Failed to update attendance for ${name}: ${(err as Error).message}`,
-            );
+            patchEntriesCache(employeeId, date, previousRows);
           }
-        }, 5000),
-      };
+        : null;
 
-      pendingCellCommitsRef.current.set(key, commitItem);
+      const item: UndoableCellEdit = createUndoableCommit({
+        delayMs: 5000,
+        save,
+        restore,
+      });
+      pendingCellCommitsRef.current.set(dayKey, item);
+      latestCellEditRef.current.set(dayKey, item);
+
+      const undo = async () => {
+        if (latestCellEditRef.current.get(dayKey) !== item) {
+          toast.info(
+            "This day was changed again. Undo the later change first.",
+          );
+          return;
+        }
+        try {
+          const outcome = await item.undo();
+          if (outcome === "not_saved") return;
+          if (outcome === "cannot_restore") {
+            toast.error(CANNOT_UNDO_MESSAGE);
+            return;
+          }
+          patchEntriesCache(employeeId, date, previousRows);
+          toast.info(`Undid attendance change for ${name}`);
+        } catch (err) {
+          if (err instanceof CannotRestoreError) {
+            toast.error(CANNOT_UNDO_MESSAGE);
+            return;
+          }
+          toastError(err, "Couldn't undo the change.");
+          queryClient.invalidateQueries({ queryKey: entriesKey });
+        }
+      };
 
       toast(`Attendance updated for ${name} (${date})`, {
         duration: 5000,
         action: {
           label: "Undo",
           onClick: () => {
-            clearTimeout(commitItem.timeoutId);
-            pendingCellCommitsRef.current.delete(key);
-            patchEntriesCache(employeeId, date, previousCodeId, me?.userId);
-            toast.info(`Undid attendance change for ${name}`);
+            void undo();
           },
         },
       });
@@ -209,11 +249,12 @@ export function useReportEdits({
     [
       cell,
       flushAllPendingCellCommits,
-      queryClient,
-      month,
+      rowsForDay,
       patchEntriesCache,
       me?.userId,
       overrideFn,
+      queryClient,
+      entriesKey,
       cellReason,
     ],
   );
@@ -230,54 +271,37 @@ export function useReportEdits({
     if (keys.length === 0 || !reason) return;
     setBulkProgress({ done: 0, total: keys.length });
 
-    const queryKey = ["entries", month, "all"];
-    await queryClient.cancelQueries({ queryKey });
-    const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
+    // Save pending single-cell edits first, so the bulk write does not race them.
+    await flushAllPendingCellCommits();
 
-    // Optimistic update
+    await queryClient.cancelQueries({ queryKey: entriesKey });
+    const previous = queryClient.getQueryData<AttendanceEntry[]>(entriesKey);
+
+    // Optimistic update: drop the selected days (both halves) and add one full-day row each.
+    // Everyone else's rows stay.
     if (previous) {
-      const updatedMap = new Map(
-        previous.map((e) => [`${e.employee_id}|${e.date}`, e]),
+      const selectedKeys = new Set(keys);
+      const kept = previous.filter(
+        (e) => !selectedKeys.has(`${e.employee_id}|${e.date}`),
       );
-      for (const key of keys) {
-        const [employeeId, date] = key.split("|") as [string, string];
-        if (codeId === null) {
-          updatedMap.delete(key);
-        } else {
-          const existing = updatedMap.get(key);
-          if (existing) {
-            updatedMap.set(key, {
-              ...existing,
-              code_id: codeId,
-              approval_state: "approved",
-              leave_request_id: null,
+      const added =
+        codeId === null
+          ? []
+          : keys.map((key) => {
+              const [employeeId, date] = key.split("|") as [string, string];
+              return optimisticRow(employeeId, date, codeId, me?.userId);
             });
-          } else {
-            updatedMap.set(key, {
-              id: `opt-${employeeId}-${date}`,
-              employee_id: employeeId,
-              date,
-              code_id: codeId,
-              note: null,
-              approval_state: "approved",
-              leave_request_id: null,
-              created_by: me?.userId ?? null,
-            });
-          }
-        }
-      }
-      queryClient.setQueryData(queryKey, Array.from(updatedMap.values()));
+      queryClient.setQueryData(entriesKey, [...kept, ...added]);
     }
 
     const entriesToUpdate = keys.map((key) => {
       const [employeeId, date] = key.split("|") as [string, string];
-      const existing = grid.get(employeeId)?.get(date) ?? null;
-      return {
-        employeeId,
-        date,
-        codeId,
-        leaveRequestId: existing?.leaveRequestId ?? null,
-      };
+      const leaveRequestId =
+        grid
+          .get(employeeId)
+          ?.get(date)
+          ?.find((c) => c.leaveRequestId)?.leaveRequestId ?? null;
+      return { employeeId, date, codeId, leaveRequestId };
     });
 
     try {
@@ -297,9 +321,8 @@ export function useReportEdits({
       setSelected(new Set());
       setBulkProgress(null);
     } catch (e) {
-      if (previous) {
-        queryClient.setQueryData(queryKey, previous);
-      }
+      // Earlier chunks may already be saved, so reload the month instead of restoring `previous`.
+      queryClient.invalidateQueries({ queryKey: entriesKey });
       setBulkProgress(null);
       toastError(e, "Couldn't update those days. Please try again.");
     } finally {

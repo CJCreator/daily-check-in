@@ -6,12 +6,18 @@ import type { Employee } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 import type { Cell } from "./types";
+import { dayState } from "./cell-display";
 
 type ReportCellProps = {
   date: string;
   employee: Employee;
-  cellValue: Cell | undefined;
+  cells: Cell[] | undefined;
+  /** The day's first row, which sets the colour. */
   code: AttendanceCode | undefined;
+  /** Short text, e.g. "P" or "P/CL". */
+  text: string;
+  /** Plain-language description for titles and screen readers. */
+  label: string;
   today: string;
   locked: boolean;
   canEditCell: boolean;
@@ -33,8 +39,10 @@ type ReportCellProps = {
 export const ReportCell = memo(function ReportCell({
   date,
   employee,
-  cellValue,
+  cells,
   code,
+  text,
+  label,
   today,
   locked,
   canEditCell,
@@ -47,12 +55,14 @@ export const ReportCell = memo(function ReportCell({
   onToggleKey,
   onOpenCell,
 }: ReportCellProps) {
-  const state = cellValue?.state ?? null;
+  const state = cells?.length ? dayState(cells) : null;
+  const leaveRequestId = cells?.find((c) => c.leaveRequestId)?.leaveRequestId;
+  const createdBy = cells?.[0]?.createdBy ?? null;
   const future = date > today;
   const manual =
-    !!cellValue?.createdBy &&
-    !!employee.user_id &&
-    cellValue.createdBy !== employee.user_id;
+    !!createdBy && !!employee.user_id && createdBy !== employee.user_id;
+  const halfDay = cells?.some((c) => c.slot !== "full_day") ?? false;
+  const description = label || (future ? "Future date" : "Not marked");
 
   const key = `${employee.id}|${date}`;
 
@@ -63,16 +73,16 @@ export const ReportCell = memo(function ReportCell({
         type="button"
         tabIndex={isFocused ? 0 : -1}
         onFocus={() => onFocusCell(rowIndex, colIndex)}
-        aria-label={`${employee.name} ${date}: ${code?.label ?? (future ? "Future date" : "Not marked")}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
+        aria-label={`${employee.name} ${date}: ${description}${state && state !== "approved" ? ` (${state})` : ""}${manual ? " (edited by admin)" : ""}`}
         aria-pressed={bulkMode ? isSelected : undefined}
         data-attendance-cell={
           code && (!state || state === "approved") ? "true" : undefined
         }
         title={
           locked
-            ? `${code?.label ?? "Not marked"} — payroll for this period is closed`
+            ? `${description} — payroll for this period is closed`
             : [
-                code?.label ?? (future ? "Future date" : "Not marked"),
+                description,
                 state && state !== "approved" ? `(${state})` : "",
                 manual ? "• manually edited" : "",
               ]
@@ -90,12 +100,13 @@ export const ReportCell = memo(function ReportCell({
             employeeId: employee.id,
             date,
             name: employee.name,
-            leaveRequestId: cellValue?.leaveRequestId ?? null,
+            leaveRequestId: leaveRequestId ?? null,
           });
         }}
         style={code ? cellStyle(state, code.color, contrastText) : undefined}
         className={cn(
-          "relative flex min-h-[44px] sm:min-h-0 sm:h-7 w-8 items-center justify-center text-xs font-semibold tabular-nums transition-opacity after:absolute after:-inset-2 after:content-['']",
+          "relative flex min-h-[44px] sm:min-h-0 sm:h-7 w-8 items-center justify-center font-semibold tabular-nums transition-opacity after:absolute after:-inset-2 after:content-['']",
+          halfDay ? "text-xs tracking-tighter" : "text-xs",
           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
           code && neutralCellClass(state),
           !code && future && "bg-muted/30",
@@ -113,7 +124,7 @@ export const ReportCell = memo(function ReportCell({
             className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
           />
         )}
-        {code?.short_code ??
+        {text ||
           (!future ? (
             <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">
               ·

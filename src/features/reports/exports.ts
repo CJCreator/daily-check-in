@@ -8,12 +8,13 @@ import { downloadWorkbook } from "@/lib/bulk-upload";
 import { isoDate } from "@/lib/month";
 import type { Employee } from "@/lib/data";
 
+import { dayText } from "./cell-display";
 import type { Cell } from "./types";
 
 interface ReportExportInput {
   rows: {
     employee: Employee;
-    byDate: Map<string, Cell>;
+    byDate: Map<string, Cell[]>;
     summary: Summary;
   }[];
   days: Date[];
@@ -38,14 +39,7 @@ export function exportCsv({
   const lines = rows.map((row) => [
     row.employee.name,
     row.employee.team_id ? (teamById.get(row.employee.team_id) ?? "") : "",
-    ...days.map((d) => {
-      const cellValue = row.byDate.get(isoDate(d));
-      if (!cellValue) return "";
-      const short = codeById.get(cellValue.codeId)?.short_code ?? "";
-      return cellValue.state === "approved"
-        ? short
-        : `${short} (${cellValue.state})`;
-    }),
+    ...days.map((d) => dayText(row.byDate.get(isoDate(d)), codeById, true)),
     ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
   ]);
   const sanitizeCsvCell = (val: unknown) => {
@@ -86,14 +80,7 @@ export async function exportExcel({
     row.employee.name,
     row.employee.employee_code ?? "",
     row.employee.team_id ? (teamById.get(row.employee.team_id) ?? "") : "",
-    ...days.map((d) => {
-      const cellValue = row.byDate.get(isoDate(d));
-      if (!cellValue) return "";
-      const short = codeById.get(cellValue.codeId)?.short_code ?? "";
-      return cellValue.state === "approved"
-        ? short
-        : `${short} (${cellValue.state})`;
-    }),
+    ...days.map((d) => dayText(row.byDate.get(isoDate(d)), codeById, true)),
     ...SUMMARY_COLUMNS.map((c) => formatDays(row.summary[c.key])),
   ]);
   const filename = `attendance-${month}.xlsx`;

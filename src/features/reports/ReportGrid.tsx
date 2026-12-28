@@ -21,11 +21,12 @@ import { cn } from "@/lib/utils";
 
 import { ReportCell } from "./ReportCell";
 import type { ReportCellTarget } from "./ReportDialogs";
+import { dayLabel, dayText } from "./cell-display";
 import { OVERSCAN, ROW_HEIGHT, type Cell } from "./types";
 
 export interface ReportRow {
   employee: Employee;
-  byDate: Map<string, Cell>;
+  byDate: Map<string, Cell[]>;
   summary: Summary;
 }
 
@@ -342,9 +343,9 @@ export function ReportGrid({
                     </th>
                     {days.map((d, colIdx) => {
                       const date = isoDate(d);
-                      const cellValue = byDate.get(date);
-                      const code = cellValue
-                        ? codeById.get(cellValue.codeId)
+                      const cells = byDate.get(date);
+                      const code = cells?.[0]
+                        ? codeById.get(cells[0].codeId)
                         : undefined;
                       const locked = isLocked(employee.id, date);
                       const canEditCell = canEdit(employee.id, date);
@@ -354,8 +355,10 @@ export function ReportGrid({
                           key={date}
                           date={date}
                           employee={employee}
-                          cellValue={cellValue}
+                          cells={cells}
                           code={code}
+                          text={dayText(cells, codeById)}
+                          label={dayLabel(cells, codeById)}
                           today={today}
                           locked={locked}
                           canEditCell={canEditCell}

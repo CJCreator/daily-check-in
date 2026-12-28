@@ -1,22 +1,14 @@
 import type { VisibleStatus } from "@/lib/approval";
+import type { AttendanceSlot } from "@/lib/attendance";
 
+/** One attendance row of a day. A day can hold a first half and a second half. */
 export type Cell = {
   codeId: string;
+  slot: AttendanceSlot;
   state: VisibleStatus;
   leaveRequestId: string | null;
   createdBy: string | null;
 };
-
-export interface PendingCellCommit {
-  employeeId: string;
-  employeeName: string;
-  date: string;
-  previousCodeId: string | null;
-  newCodeId: string | null;
-  leaveRequestId: string | null;
-  reason: string;
-  timeoutId: ReturnType<typeof setTimeout>;
-}
 
 export const ROW_HEIGHT = 38;
 export const OVERSCAN = 12;
