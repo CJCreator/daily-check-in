@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { round2 } from "@/lib/fnf";
+import { fields, parseInput } from "@/lib/validation";
 
 export { computePeriodForMonth } from "@/lib/payroll";
 
@@ -88,64 +89,62 @@ export const calculatePayrollRun = createServerFn({ method: "POST" })
     ),
   );
 
+export type PayslipDeductionInput = {
+  payslipId: string;
+  deductions?: number;
+  pf?: number;
+  esi?: number;
+  pt?: number;
+  tds?: number;
+  other?: number;
+  itemizedDeductions?: Array<{ id: string; name: string; amount: number }>;
+};
+
+/** Checks every amount that was sent, itemised ones too, and rounds them to paise. */
+export function parsePayslipDeductionInput(input: PayslipDeductionInput) {
+  if (!input?.payslipId) throw new Error("Missing payslip.");
+  // F6: a deduction may never be negative, and must be a real number.
+  for (const [label, value] of Object.entries({
+    Deductions: input.deductions,
+    PF: input.pf,
+    ESI: input.esi,
+    PT: input.pt,
+    TDS: input.tds,
+    Other: input.other,
+  })) {
+    if (value !== undefined) parseInput(fields.money(label))(value);
+  }
+  if (Array.isArray(input.itemizedDeductions)) {
+    for (const item of input.itemizedDeductions) {
+      if (!item.name || typeof item.name !== "string") {
+        throw new Error("Itemized deduction requires a name.");
+      }
+      parseInput(fields.money(`Deduction "${item.name}"`))(item.amount);
+    }
+  }
+  return {
+    payslipId: String(input.payslipId),
+    deductions:
+      input.deductions !== undefined ? round2(input.deductions) : undefined,
+    pf: input.pf !== undefined ? round2(input.pf) : undefined,
+    esi: input.esi !== undefined ? round2(input.esi) : undefined,
+    pt: input.pt !== undefined ? round2(input.pt) : undefined,
+    tds: input.tds !== undefined ? round2(input.tds) : undefined,
+    other: input.other !== undefined ? round2(input.other) : undefined,
+    itemizedDeductions: Array.isArray(input.itemizedDeductions)
+      ? input.itemizedDeductions.map((it) => ({
+          id: String(it.id || Math.random().toString(36).slice(2)),
+          name: String(it.name),
+          amount: round2(it.amount),
+        }))
+      : undefined,
+  };
+}
+
 export const setPayslipDeduction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      payslipId: string;
-      deductions?: number;
-      pf?: number;
-      esi?: number;
-      pt?: number;
-      tds?: number;
-      other?: number;
-      itemizedDeductions?: Array<{ id: string; name: string; amount: number }>;
-    }) => {
-      if (!input?.payslipId) throw new Error("Missing payslip.");
-      // F6: a deduction may never be negative.
-      for (const [label, value] of Object.entries({
-        deductions: input.deductions,
-        pf: input.pf,
-        esi: input.esi,
-        pt: input.pt,
-        tds: input.tds,
-        other: input.other,
-      })) {
-        if (value !== undefined && Number(value) < 0) {
-          throw new Error(`${label} cannot be negative.`);
-        }
-      }
-      if (Array.isArray(input.itemizedDeductions)) {
-        for (const item of input.itemizedDeductions) {
-          if (!item.name || typeof item.name !== "string") {
-            throw new Error("Itemized deduction requires a name.");
-          }
-          if (item.amount === undefined || Number(item.amount) < 0) {
-            throw new Error(`Deduction "${item.name}" cannot be negative.`);
-          }
-        }
-      }
-      return {
-        payslipId: String(input.payslipId),
-        deductions:
-          input.deductions !== undefined
-            ? round2(Number(input.deductions))
-            : undefined,
-        pf: input.pf !== undefined ? round2(Number(input.pf)) : undefined,
-        esi: input.esi !== undefined ? round2(Number(input.esi)) : undefined,
-        pt: input.pt !== undefined ? round2(Number(input.pt)) : undefined,
-        tds: input.tds !== undefined ? round2(Number(input.tds)) : undefined,
-        other:
-          input.other !== undefined ? round2(Number(input.other)) : undefined,
-        itemizedDeductions: Array.isArray(input.itemizedDeductions)
-          ? input.itemizedDeductions.map((it) => ({
-              id: String(it.id || Math.random().toString(36).slice(2)),
-              name: String(it.name),
-              amount: round2(Number(it.amount)),
-            }))
-          : undefined,
-      };
-    },
+  .validator((input: PayslipDeductionInput) =>
+    parsePayslipDeductionInput(input),
   )
   .handler(async ({ data, context }) =>
     (await import("@/lib/payroll.server")).setPayslipDeductionCore(
