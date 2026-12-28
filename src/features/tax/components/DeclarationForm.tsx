@@ -817,7 +817,8 @@ export function DeclarationForm({
                 id="annual_rent_paid-hint"
                 className="text-xs text-muted-foreground"
               >
-                Used for the HRA exemption.
+                Rent for the full year, April to March. The HRA exemption uses
+                only the months you are paid here.
               </p>
               <FieldError id="annual_rent_paid-err">
                 {touched["annual_rent_paid"]

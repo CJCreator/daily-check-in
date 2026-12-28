@@ -1033,6 +1033,7 @@ async function settlementTdsFromEngine(
       hra: 0,
       pt: 0,
       monthsProcessed: 0,
+      monthsWithBasic: 0,
     }),
   };
   // The exit month paid in a finalised run is not in the year-to-date yet when its run ends on the
@@ -1077,6 +1078,7 @@ async function settlementTdsFromEngine(
     );
     ytd.basic = round2(Number(ytd.basic) + Number(lockedSlip.basic_wage ?? 0));
     ytd.hra = round2(Number(ytd.hra) + Number(lockedSlip.hra ?? 0));
+    if (Number(lockedSlip.basic_wage ?? 0) > 0) ytd.monthsWithBasic += 1;
     ytd.pt = round2(Number(ytd.pt) + Number(lockedSlip.deduction_pt ?? 0));
     ytd.tds = round2(Number(ytd.tds) + Number(lockedSlip.deduction_tds ?? 0));
   }
@@ -1097,6 +1099,7 @@ async function settlementTdsFromEngine(
       // The engine multiplies these by 12, so pass the year's totals spread over 12 months.
       basicWageMonthly: round2((Number(ytd.basic) + monthBasic) / 12),
       hraMonthly: round2((Number(ytd.hra) + monthHra) / 12),
+      monthsPaidHere: ytd.monthsWithBasic + (monthBasic > 0 ? 1 : 0),
       ytdPt: Number(ytd.pt),
       ptMonthly: monthPt,
       currentDate: lastWorkingDay,

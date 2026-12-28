@@ -44,7 +44,9 @@ export function PreviousEmployerCard({ employeeId, financialYear }: Props) {
         <p className="text-xs text-muted-foreground">
           For someone who joined during {financialYear}. Payroll adds this to
           their income for the year and counts the TDS already deducted, so tax
-          is not taken twice.
+          is not taken twice. If the earlier employer exempted HRA, enter the
+          gross after that exemption: payroll works out HRA only for the months
+          paid here.
         </p>
       </div>
       {query.isPending ? (

@@ -124,6 +124,8 @@ export function normalizeDeclaration(raw: unknown): DeclarationFields {
 
 export type YtdTotals = {
   monthsProcessed: number;
+  /** Payslips with basic pay: the months the HRA exemption covers. Settlement-only slips have none. */
+  monthsWithBasic: number;
   gross: number;
   basic: number;
   hra: number;
@@ -135,6 +137,7 @@ export type YtdTotals = {
 
 export const EMPTY_YTD: YtdTotals = {
   monthsProcessed: 0,
+  monthsWithBasic: 0,
   gross: 0,
   basic: 0,
   hra: 0,
@@ -161,6 +164,7 @@ export function sumYtd(payslips: YtdPayslip[]): YtdTotals {
   const t = { ...EMPTY_YTD };
   for (const p of payslips) {
     t.monthsProcessed += 1;
+    if (money(p.basic_wage) > 0) t.monthsWithBasic += 1;
     t.gross += money(p.gross_pay);
     t.basic += money(p.basic_wage);
     t.hra += money(p.hra);
@@ -190,6 +194,7 @@ export type ResolvedTds = {
     ytdTdsDeducted: number;
     ytdBasic: number;
     ytdHra: number;
+    monthsPaidHere: number;
     monthsCompleted: number;
     declarations: Partial<TaxDeclarations>;
     currentDate?: string;
@@ -227,6 +232,11 @@ export function resolveTds(params: {
       ytdTdsDeducted: params.ytd.tds,
       ytdBasic: params.ytd.basic,
       ytdHra: params.ytd.hra,
+      // Months already paid here plus this month and the rest of the year.
+      monthsPaidHere: Math.min(
+        12,
+        params.ytd.monthsWithBasic + 12 - fiscalMonthIndex(params.periodEnd),
+      ),
       monthsCompleted: fiscalMonthIndex(params.periodEnd),
       declarations: declaration ?? {},
       currentDate: params.periodEnd,
