@@ -295,6 +295,13 @@ export async function endWorkBreakCore(
     throw new Error("No break is running.");
   }
 
+  // Read before saving, so nothing can fail between ending the break and answering.
+  const { data: allBreaks, error: allErr } = await db
+    .from("work_breaks")
+    .select("*")
+    .eq("session_id", session.id);
+  if (allErr) throw dbError(allErr, "Could not load work breaks.");
+
   const minutes = grossMinutes(openBreak.started_at, nowIso);
   const { error: updateErr } = await db
     .from("work_breaks")
@@ -303,18 +310,17 @@ export async function endWorkBreakCore(
 
   if (updateErr) throw dbError(updateErr, "Could not update work breaks.");
 
-  const { data: allBreaks, error: allErr } = await db
-    .from("work_breaks")
-    .select("*")
-    .eq("session_id", session.id);
-  if (allErr) throw dbError(allErr, "Could not load work breaks.");
-
-  const total = totalBreakMinutes(allBreaks ?? []);
+  const total = totalBreakMinutes(
+    (allBreaks ?? []).map((b: { id: string }) =>
+      b.id === openBreak.id ? { ...b, ended_at: nowIso, minutes } : b,
+    ),
+  );
   const { error: totalErr } = await db
     .from("work_sessions")
     .update({ break_minutes: total })
     .eq("id", session.id);
-  if (totalErr) throw dbError(totalErr, "Could not update work sessions.");
+  // The break is ended, and check-out works the total out again from the breaks.
+  if (totalErr) console.error("Could not save the break total:", totalErr);
 
   return { ok: true as const, minutes, breakTotal: total };
 }
