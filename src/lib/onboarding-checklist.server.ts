@@ -253,79 +253,99 @@ export async function sendProbationReviewReminders(
   const reviewers = await reviewerUserIds(db, people);
   const hrUserIds = await deps.userIdsWithOrgPermission(db, "people.edit");
   let reminders = 0;
+  let failed = 0;
+  let firstError: unknown = null;
 
+  // One person who cannot be reminded about is counted and skipped; the others still get theirs.
   for (const person of people) {
-    const window = probationReminderWindow(
-      person.probation_end_date,
-      today,
-      settings.review_reminder_days,
-    );
-    if (window === null) continue;
-
-    const { data: claimed, error: claimErr } = await db
-      .from("probation_review_notices")
-      .upsert(
-        {
-          employee_id: person.id,
-          window_days: window,
-          probation_end_date: person.probation_end_date,
-        },
-        {
-          onConflict: "employee_id,window_days,probation_end_date",
-          ignoreDuplicates: true,
-        },
-      )
-      .select("employee_id");
-    if (claimErr)
-      throw dbError(claimErr, "Could not load probation review notices.");
-    if (!claimed || claimed.length === 0) continue;
-
     try {
-      const r = reviewers.get(person.id);
-      const recipients = new Set<string>([
-        ...pickReviewerUserIds({
-          managerUserId: r?.managerUserId,
-          leadUserId: r?.leadUserId,
-          hrUserIds,
-        }),
-        ...hrUserIds,
-      ]);
-      if (person.user_id) recipients.delete(person.user_id);
-      const message = probationReminderMessage(
-        window,
+      const window = probationReminderWindow(
         person.probation_end_date,
-        person.name,
+        today,
+        settings.review_reminder_days,
       );
-      if (
-        (await deps.notify(
-          db,
-          [...recipients].map((userId) => ({
-            userId,
-            type: "probation_review",
-            entityType: "employees",
-            entityId: person.id,
-            message,
-          })),
-        )) === false
-      ) {
-        throw new Error("Could not save the reminder.");
-      }
-      reminders += 1;
-    } catch (err) {
-      const { error: releaseErr } = await db
+      if (window === null) continue;
+
+      const { data: claimed, error: claimErr } = await db
         .from("probation_review_notices")
-        .delete()
-        .eq("employee_id", person.id)
-        .eq("window_days", window)
-        .eq("probation_end_date", person.probation_end_date);
-      if (releaseErr) {
-        console.error(
-          "Could not release a probation reminder claim:",
-          releaseErr,
+        .upsert(
+          {
+            employee_id: person.id,
+            window_days: window,
+            probation_end_date: person.probation_end_date,
+          },
+          {
+            onConflict: "employee_id,window_days,probation_end_date",
+            ignoreDuplicates: true,
+          },
+        )
+        .select("employee_id");
+      if (claimErr)
+        throw dbError(claimErr, "Could not load probation review notices.");
+      if (!claimed || claimed.length === 0) continue;
+
+      try {
+        const r = reviewers.get(person.id);
+        const recipients = new Set<string>([
+          ...pickReviewerUserIds({
+            managerUserId: r?.managerUserId,
+            leadUserId: r?.leadUserId,
+            hrUserIds,
+          }),
+          ...hrUserIds,
+        ]);
+        if (person.user_id) recipients.delete(person.user_id);
+        const message = probationReminderMessage(
+          window,
+          person.probation_end_date,
+          person.name,
         );
+        if (
+          (await deps.notify(
+            db,
+            [...recipients].map((userId) => ({
+              userId,
+              type: "probation_review",
+              entityType: "employees",
+              entityId: person.id,
+              message,
+            })),
+          )) === false
+        ) {
+          throw new Error("Could not save the reminder.");
+        }
+        reminders += 1;
+      } catch (err) {
+        const { error: releaseErr } = await db
+          .from("probation_review_notices")
+          .delete()
+          .eq("employee_id", person.id)
+          .eq("window_days", window)
+          .eq("probation_end_date", person.probation_end_date);
+        if (releaseErr) {
+          console.error(
+            "Could not release a probation reminder claim:",
+            releaseErr,
+          );
+        }
+        throw err;
       }
-      throw err;
+    } catch (err) {
+      failed += 1;
+      firstError ??= err;
+      console.error(
+        `Failed to send the probation reminder for ${person.id}:`,
+        err,
+      );
     }
+  }
+
+  if (failed > 0) {
+    const detail =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(
+      `Probation reminders: ${failed} of ${people.length} people failed (${reminders} sent). First error: ${detail}`,
+    );
   }
   return { reminders, people: people.length };
 }

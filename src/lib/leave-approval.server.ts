@@ -620,25 +620,30 @@ async function requestCancellation(
     null,
   );
 
-  const stages: ChainStage[] = request.chain_id
-    ? await loadStages(db, request.chain_id)
-    : [];
-  const approverIds = await cancellationApproverUserIds(
-    db,
-    stages,
-    request.employee_id,
-  );
-  const { notify } = await import("@/lib/notify.server");
-  await notify(
-    db,
-    approverIds.map((userId) => ({
-      userId,
-      type: "cancellation_requested",
-      entityType: "leave_request",
-      entityId: request.id,
-      message: `A cancellation has been requested for the approved leave on ${request.date}. Review it in Approvals.`,
-    })),
-  );
+  // The cancellation is saved: a failed notice is logged, never reported as a failed request.
+  try {
+    const stages: ChainStage[] = request.chain_id
+      ? await loadStages(db, request.chain_id)
+      : [];
+    const approverIds = await cancellationApproverUserIds(
+      db,
+      stages,
+      request.employee_id,
+    );
+    const { notify } = await import("@/lib/notify.server");
+    await notify(
+      db,
+      approverIds.map((userId) => ({
+        userId,
+        type: "cancellation_requested",
+        entityType: "leave_request",
+        entityId: request.id,
+        message: `A cancellation has been requested for the approved leave on ${request.date}. Review it in Approvals.`,
+      })),
+    );
+  } catch (err) {
+    console.error("Could not send the cancellation notice:", err);
+  }
 }
 
 /**
@@ -949,7 +954,9 @@ export async function override(
     actor_role: recordedRole,
     comment: comment ?? null,
   });
-  if (eventErr) throw dbError(eventErr, "Could not record the decision.");
+  // The status is already saved, so a failed event is logged and the attendance still follows it.
+  if (eventErr)
+    console.error("Could not record the skip-level decision:", eventErr);
 
   await syncRequest(db, request.id, targetStatus);
 

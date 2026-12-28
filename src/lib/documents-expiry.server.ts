@@ -46,56 +46,46 @@ export async function sendDocumentExpiryReminders(
 
   const hrUserIds = await deps.userIdsWithOrgPermission(db, "documents.manage");
   let reminders = 0;
+  let failed = 0;
+  let firstError: unknown = null;
 
+  // One document that cannot be reminded about is counted and skipped; the others still go out.
   for (const doc of (docs ?? []) as unknown as {
     id: string;
     title: string;
     expires_on: string;
     employee: { id: string; name: string; user_id: string | null } | null;
   }[]) {
-    const window: ReminderWindow | null = reminderWindowFor(
-      doc.expires_on,
-      today,
-    );
-    if (window === null) continue;
-
-    // Claim first: only the run that inserts the row sends.
-    const { data: claimed, error: claimErr } = await db
-      .from("document_expiry_notices")
-      .upsert(
-        {
-          document_id: doc.id,
-          window_days: window,
-          expires_on: doc.expires_on,
-        },
-        {
-          onConflict: "document_id,window_days,expires_on",
-          ignoreDuplicates: true,
-        },
-      )
-      .select("document_id");
-    if (claimErr)
-      throw dbError(claimErr, "Could not load document expiry notices.");
-    if (!claimed || claimed.length === 0) continue;
-
     try {
-      const rows = [
-        {
-          userId: doc.employee?.user_id,
-          type: "document_expiring",
-          entityType: "employee_documents",
-          entityId: doc.id,
-          message: reminderMessage(
-            doc.title,
-            window,
-            doc.expires_on,
-            "employee",
-          ),
-        },
-        ...hrUserIds
-          .filter((id) => id !== doc.employee?.user_id)
-          .map((userId) => ({
-            userId,
+      const window: ReminderWindow | null = reminderWindowFor(
+        doc.expires_on,
+        today,
+      );
+      if (window === null) continue;
+
+      // Claim first: only the run that inserts the row sends.
+      const { data: claimed, error: claimErr } = await db
+        .from("document_expiry_notices")
+        .upsert(
+          {
+            document_id: doc.id,
+            window_days: window,
+            expires_on: doc.expires_on,
+          },
+          {
+            onConflict: "document_id,window_days,expires_on",
+            ignoreDuplicates: true,
+          },
+        )
+        .select("document_id");
+      if (claimErr)
+        throw dbError(claimErr, "Could not load document expiry notices.");
+      if (!claimed || claimed.length === 0) continue;
+
+      try {
+        const rows = [
+          {
+            userId: doc.employee?.user_id,
             type: "document_expiring",
             entityType: "employee_documents",
             entityId: doc.id,
@@ -103,28 +93,61 @@ export async function sendDocumentExpiryReminders(
               doc.title,
               window,
               doc.expires_on,
-              "hr",
-              doc.employee?.name,
+              "employee",
             ),
-          })),
-      ];
-      if ((await deps.notify(db, rows)) === false) {
-        throw new Error("Could not save the reminder.");
+          },
+          ...hrUserIds
+            .filter((id) => id !== doc.employee?.user_id)
+            .map((userId) => ({
+              userId,
+              type: "document_expiring",
+              entityType: "employee_documents",
+              entityId: doc.id,
+              message: reminderMessage(
+                doc.title,
+                window,
+                doc.expires_on,
+                "hr",
+                doc.employee?.name,
+              ),
+            })),
+        ];
+        if ((await deps.notify(db, rows)) === false) {
+          throw new Error("Could not save the reminder.");
+        }
+        reminders += 1;
+      } catch (err) {
+        // Release the claim so the next run retries.
+        const { error: releaseErr } = await db
+          .from("document_expiry_notices")
+          .delete()
+          .eq("document_id", doc.id)
+          .eq("window_days", window)
+          .eq("expires_on", doc.expires_on);
+        if (releaseErr) {
+          console.error(
+            "Could not release a document expiry claim:",
+            releaseErr,
+          );
+        }
+        throw err;
       }
-      reminders += 1;
     } catch (err) {
-      // Release the claim so the next run retries.
-      const { error: releaseErr } = await db
-        .from("document_expiry_notices")
-        .delete()
-        .eq("document_id", doc.id)
-        .eq("window_days", window)
-        .eq("expires_on", doc.expires_on);
-      if (releaseErr) {
-        console.error("Could not release a document expiry claim:", releaseErr);
-      }
-      throw err;
+      failed += 1;
+      firstError ??= err;
+      console.error(
+        `Failed to send the expiry reminder for document ${doc.id}:`,
+        err,
+      );
     }
+  }
+
+  if (failed > 0) {
+    const detail =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(
+      `Document expiry reminders: ${failed} of ${(docs ?? []).length} documents failed (${reminders} sent). First error: ${detail}`,
+    );
   }
 
   return { reminders, documents: (docs ?? []).length };

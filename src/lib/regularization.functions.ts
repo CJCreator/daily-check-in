@@ -51,13 +51,18 @@ export const requestRegularization = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "Could not process employee details.");
     const id = String(requestId);
 
-    await notifyApprovers({
-      requestId: id,
-      employeeId: employee.id,
-      employeeUserId: userId,
-      date: data.date,
-      employeeName: employee.name ?? "An employee",
-    });
+    // The request is saved: a failed notice is logged, never reported as a failed request.
+    try {
+      await notifyApprovers({
+        requestId: id,
+        employeeId: employee.id,
+        employeeUserId: userId,
+        date: data.date,
+        employeeName: employee.name ?? "An employee",
+      });
+    } catch (err) {
+      console.error("Could not send the regularization notice:", err);
+    }
 
     return { ok: true as const, requestId: id };
   });

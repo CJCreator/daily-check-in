@@ -795,7 +795,8 @@ export async function applyAttendancePlan(
 /**
  * Closes every open session, on any day, whose shift ended more than the checkout grace
  * period ago. A session that cannot be closed is counted and skipped, so the others still close.
- * Returns how many were closed, how many failed, and how many were open.
+ * Returns how many were closed, how many failed, how many were open, and how many notices could not
+ * be looked up or saved (the sessions themselves are closed either way).
  */
 async function closeStaleWorkSessions(
   db: Db,
@@ -807,7 +808,12 @@ async function closeStaleWorkSessions(
   },
   date: string,
   now: Date,
-): Promise<{ closed: number; failed: number; total: number }> {
+): Promise<{
+  closed: number;
+  failed: number;
+  total: number;
+  noticesFailed: number;
+}> {
   const openSessions = await fetchAll<any>((from, to) =>
     db
       .from("work_sessions")
@@ -818,7 +824,8 @@ async function closeStaleWorkSessions(
       .range(from, to),
   );
   const open = openSessions as any[];
-  if (open.length === 0) return { closed: 0, failed: 0, total: 0 };
+  if (open.length === 0)
+    return { closed: 0, failed: 0, total: 0, noticesFailed: 0 };
 
   const { data: owners, error: ownersError } = await db
     .from("employees")
@@ -834,6 +841,7 @@ async function closeStaleWorkSessions(
   const notices: any[] = [];
   let closed = 0;
   let failed = 0;
+  let noticesFailed = 0;
   for (const session of open) {
     const person = ownerById.get(session.employee_id);
     if (!person) continue;
@@ -894,6 +902,7 @@ async function closeStaleWorkSessions(
         });
       }
     } catch (err) {
+      noticesFailed += 1;
       console.error(
         `Could not find the manager to notify for ${person.id} on ${session.date}:`,
         err,
@@ -903,10 +912,11 @@ async function closeStaleWorkSessions(
 
   if (notices.length > 0) {
     if ((await notify(db, notices)) === false) {
+      noticesFailed += 1;
       console.error("Could not save the notices for auto-closed sessions.");
     }
   }
-  return { closed, failed, total: open.length };
+  return { closed, failed, total: open.length, noticesFailed };
 }
 
 export async function sweepWorkSessions(
@@ -922,6 +932,7 @@ export async function sweepWorkSessions(
   };
   let sessionsFailed = 0;
   let sessionsTotal = 0;
+  let noticesUnsent = 0;
   let remindersUnsaved = false;
 
   // Every exit goes through here, so a run that skipped reminders still reports a failure.
@@ -929,6 +940,11 @@ export async function sweepWorkSessions(
     if (sessionsFailed > 0) {
       throw new Error(
         `Work-session sweep: ${sessionsFailed} of ${sessionsTotal} open sessions could not be closed (${result.autoCheckouts} closed).`,
+      );
+    }
+    if (noticesUnsent > 0) {
+      throw new Error(
+        `Work-session sweep: notices for ${noticesUnsent} auto-closed sessions could not be looked up or saved.`,
       );
     }
     if (remindersUnsaved) {
@@ -964,6 +980,7 @@ export async function sweepWorkSessions(
   result.autoCheckouts = closing.closed;
   sessionsFailed = closing.failed;
   sessionsTotal = closing.total;
+  noticesUnsent = closing.noticesFailed;
 
   // WP 6.8: a holiday for every location ends the run here; a location's own holiday
   // skips only the people at that location (below).

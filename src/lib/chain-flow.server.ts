@@ -17,6 +17,9 @@ import { fetchAll } from "@/lib/fetch-all";
 import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
+type NotifyRows = Parameters<
+  (typeof import("@/lib/notify.server"))["notify"]
+>[1];
 
 /** What transition_request returns (see 0077). */
 export type TransitionResult = {
@@ -190,9 +193,10 @@ export async function recordSkips(
 }
 
 /**
- * Send the notifications that follow a transition. Runs after the RPC has
- * committed, so a notification never announces a change that did not happen.
- * `action` is the name passed to transition_request.
+ * Send the notifications that follow a transition. Runs after the RPC has committed, so a
+ * notification never announces a change that did not happen. `action` is the name passed to
+ * transition_request. Returns false when a notice could not be read or saved. It never throws:
+ * the change is already saved, so callers log or count the failure rather than report the change as failed.
  */
 export async function notifyAfterTransition(
   db: Db,
@@ -206,119 +210,160 @@ export async function notifyAfterTransition(
   action: string,
   result: TransitionResult,
   options: { forced: boolean; comment: string | null },
-): Promise<void> {
-  const { notify, notifyRunsReady, employeeUserId, hrEscalationUserIds } =
-    await import("@/lib/notify.server");
-  const ownerUserId = await employeeUserId(db, request.employee_id);
-  const entity = { entityType: "leave_request", entityId: request.id };
-  const toOwner = (type: string, message: string) => ({
-    userId: ownerUserId,
-    type,
-    ...entity,
-    message,
-  });
-  // Attendance corrections share this flow. Only the wording differs.
-  const noun =
-    request.request_kind === "regularization"
-      ? "attendance correction"
-      : "leave request";
+): Promise<boolean> {
+  let saved = true;
+  try {
+    const { notify, notifyRunsReady, employeeUserId, hrEscalationUserIds } =
+      await import("@/lib/notify.server");
+    const send = async (rows: NotifyRows) => {
+      if (!(await notify(db, rows))) saved = false;
+    };
+    const ownerUserId = await employeeUserId(db, request.employee_id);
+    const entity = { entityType: "leave_request", entityId: request.id };
+    const toOwner = (type: string, message: string) => ({
+      userId: ownerUserId,
+      type,
+      ...entity,
+      message,
+    });
+    // Attendance corrections share this flow. Only the wording differs.
+    const noun =
+      request.request_kind === "regularization"
+        ? "attendance correction"
+        : "leave request";
 
-  if (result.status === "rejected") {
-    await notify(db, [
+    if (result.status === "rejected") {
+      await send([
+        toOwner(
+          "request_rejected",
+          options.forced
+            ? `Your ${noun} for ${request.date} was rejected by HR Admin: ${options.comment}`
+            : `Your ${noun} for ${request.date} was rejected: ${options.comment}`,
+        ),
+      ]);
+      await notifyRunsReady(db, request);
+      return saved;
+    }
+
+    if (result.status === "approved") {
+      const message = options.forced
+        ? `Your ${noun} for ${request.date} was approved by HR Admin.`
+        : action === "timeout"
+          ? `Your ${noun} for ${request.date} was auto-approved.`
+          : `Your ${noun} for ${request.date} was approved.`;
+      await send([toOwner("request_approved", message)]);
+      await notifyRunsReady(db, request);
+      return saved;
+    }
+
+    if (result.status === "withdrawn") {
+      await notifyRunsReady(db, request);
+      return saved;
+    }
+
+    // Still pending. Only a stage decision or a timeout moves it on.
+    if (result.stage_order_completed === null) return saved;
+
+    const completed = stages.find(
+      (s) => s.stage_order === result.stage_order_completed,
+    );
+    if (action === "timeout" && completed) {
+      // A timed-out HR stage goes to every HR and Admin user except the requester
+      // (spec §5.1, ISS-15). Other stages tell the people who could have acted.
+      const skippedApprovers =
+        completed.approver_role === "hr_admin"
+          ? await hrEscalationUserIds(db, request.employee_id)
+          : await activeApproverUserIds(db, completed, request.employee_id);
+      await send(
+        skippedApprovers.map((uid) => ({
+          userId: uid,
+          type: "approval_escalated",
+          ...entity,
+          message: `A ${noun} for ${request.date} was auto-approved past your stage after ${completed.timeout_days} day(s).`,
+        })),
+      );
+    }
+
+    await send([
       toOwner(
-        "request_rejected",
-        options.forced
-          ? `Your ${noun} for ${request.date} was rejected by HR Admin: ${options.comment}`
-          : `Your ${noun} for ${request.date} was rejected: ${options.comment}`,
+        "request_stage",
+        action === "timeout"
+          ? `Your ${noun} for ${request.date} moved on to the next approver.`
+          : `Your ${noun} for ${request.date} passed step ${result.stage_order_completed} and is now with the next approver.`,
       ),
     ]);
-    await notifyRunsReady(db, request);
-    return;
+
+    if (result.needs_review) {
+      // The HR stage has nobody to act on it. HR / Admin must look at it (L5),
+      // never the requester; Admin users receive it even when the requester is
+      // the only HR user (spec §5.1, ISS-15).
+      const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
+      await send(
+        reviewerIds.map((uid) => ({
+          userId: uid,
+          type: "approval_waiting",
+          ...entity,
+          message: `A ${noun} for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
+        })),
+      );
+      return saved;
+    }
+
+    const next = stages.find((s) => s.stage_order === result.next_stage_order);
+    if (next) {
+      const nextApprovers = await activeApproverUserIds(
+        db,
+        next,
+        request.employee_id,
+      );
+      await send(
+        nextApprovers.map((uid) => ({
+          userId: uid,
+          type: "approval_waiting",
+          ...entity,
+          message: `A ${noun} for ${request.date} is waiting for your decision.`,
+        })),
+      );
+    }
+    return saved;
+  } catch (err) {
+    console.error("Could not send the notices for a request transition:", err);
+    return false;
   }
+}
 
-  if (result.status === "approved") {
-    const message = options.forced
-      ? `Your ${noun} for ${request.date} was approved by HR Admin.`
-      : action === "timeout"
-        ? `Your ${noun} for ${request.date} was auto-approved.`
-        : `Your ${noun} for ${request.date} was approved.`;
-    await notify(db, [toOwner("request_approved", message)]);
-    await notifyRunsReady(db, request);
-    return;
+/**
+ * Send the notice that goes with a claim event (an escalation or review). When the notice is not
+ * saved, the claim is removed and the error thrown, so the next sweep claims the step again and
+ * sends the notice once.
+ */
+async function notifyClaimed(
+  db: Db,
+  claim: {
+    requestId: string;
+    stageOrder: number | null;
+    action: string;
+  },
+  rows: NotifyRows,
+): Promise<void> {
+  const { notify } = await import("@/lib/notify.server");
+  if (await notify(db, rows)) return;
+  let release = db
+    .from("leave_request_events")
+    .delete()
+    .eq("request_id", claim.requestId)
+    .eq("action", claim.action);
+  release =
+    claim.stageOrder === null
+      ? release.is("stage_order", null)
+      : release.eq("stage_order", claim.stageOrder);
+  const { error } = await release;
+  if (error) {
+    console.error("Could not release the claim for an unsaved notice:", error);
   }
-
-  if (result.status === "withdrawn") {
-    await notifyRunsReady(db, request);
-    return;
-  }
-
-  // Still pending. Only a stage decision or a timeout moves it on.
-  if (result.stage_order_completed === null) return;
-
-  const completed = stages.find(
-    (s) => s.stage_order === result.stage_order_completed,
+  throw new Error(
+    "Could not save the notice for this request. The next sweep will retry it.",
   );
-  if (action === "timeout" && completed) {
-    // A timed-out HR stage goes to every HR and Admin user except the requester
-    // (spec §5.1, ISS-15). Other stages tell the people who could have acted.
-    const skippedApprovers =
-      completed.approver_role === "hr_admin"
-        ? await hrEscalationUserIds(db, request.employee_id)
-        : await activeApproverUserIds(db, completed, request.employee_id);
-    await notify(
-      db,
-      skippedApprovers.map((uid) => ({
-        userId: uid,
-        type: "approval_escalated",
-        ...entity,
-        message: `A ${noun} for ${request.date} was auto-approved past your stage after ${completed.timeout_days} day(s).`,
-      })),
-    );
-  }
-
-  await notify(db, [
-    toOwner(
-      "request_stage",
-      action === "timeout"
-        ? `Your ${noun} for ${request.date} moved on to the next approver.`
-        : `Your ${noun} for ${request.date} passed step ${result.stage_order_completed} and is now with the next approver.`,
-    ),
-  ]);
-
-  if (result.needs_review) {
-    // The HR stage has nobody to act on it. HR / Admin must look at it (L5),
-    // never the requester; Admin users receive it even when the requester is
-    // the only HR user (spec §5.1, ISS-15).
-    const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
-    await notify(
-      db,
-      reviewerIds.map((uid) => ({
-        userId: uid,
-        type: "approval_waiting",
-        ...entity,
-        message: `A ${noun} for ${request.date} needs HR / Admin review: no eligible approver is available for its HR step.`,
-      })),
-    );
-    return;
-  }
-
-  const next = stages.find((s) => s.stage_order === result.next_stage_order);
-  if (next) {
-    const nextApprovers = await activeApproverUserIds(
-      db,
-      next,
-      request.employee_id,
-    );
-    await notify(
-      db,
-      nextApprovers.map((uid) => ({
-        userId: uid,
-        type: "approval_waiting",
-        ...entity,
-        message: `A ${noun} for ${request.date} is waiting for your decision.`,
-      })),
-    );
-  }
 }
 
 /**
@@ -355,6 +400,14 @@ async function escalateStuckHrStage(
     throw dbError(existingError, "Could not load the request history.");
   if (existing && existing.length > 0) return false;
 
+  // Recipients are read before the claim is written, so a failed read leaves nothing to block the retry.
+  const { hrEscalationUserIds } = await import("@/lib/notify.server");
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
+  const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
+
   const { error: insertError } = await db.from("leave_request_events").insert({
     request_id: request.id,
     stage_order: stage.stage_order,
@@ -364,14 +417,13 @@ async function escalateStuckHrStage(
   });
   if (insertError) throw dbError(insertError, "Could not record the review.");
 
-  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
-  const noun =
-    request.request_kind === "regularization"
-      ? "attendance correction"
-      : "leave request";
-  const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
-  await notify(
+  await notifyClaimed(
     db,
+    {
+      requestId: request.id,
+      stageOrder: stage.stage_order,
+      action: "needs_review",
+    },
     reviewerIds.map((uid) => ({
       userId: uid,
       type: "approval_waiting",
@@ -479,16 +531,8 @@ async function escalateStalledStage(
     throw dbError(existingError, "Could not load the request history.");
   if (existing && existing.length > 0) return false;
 
-  const { error } = await db.from("leave_request_events").insert({
-    request_id: request.id,
-    stage_order: stage.stage_order,
-    action: "escalated_to_admin",
-    actor_role: "hr_admin",
-    comment: STALL_COMMENT[reason],
-  });
-  if (error) throw dbError(error, "Could not record the escalation.");
-
-  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
+  // Recipients are read before the claim is written (see notifyClaimed).
+  const { hrEscalationUserIds } = await import("@/lib/notify.server");
   const noun =
     request.request_kind === "regularization"
       ? "attendance correction"
@@ -500,8 +544,23 @@ async function escalateStalledStage(
         ? "is waiting on an approver who has left"
         : "timed out with no active approver after it";
   const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
-  await notify(
+
+  const { error } = await db.from("leave_request_events").insert({
+    request_id: request.id,
+    stage_order: stage.stage_order,
+    action: "escalated_to_admin",
+    actor_role: "hr_admin",
+    comment: STALL_COMMENT[reason],
+  });
+  if (error) throw dbError(error, "Could not record the escalation.");
+
+  await notifyClaimed(
     db,
+    {
+      requestId: request.id,
+      stageOrder: stage.stage_order,
+      action: "escalated_to_admin",
+    },
     reviewerIds.map((uid) => ({
       userId: uid,
       type: "approval_escalated",
@@ -532,6 +591,19 @@ async function skipDepartedStage(
   );
   if (!found.stage) return false;
 
+  // Recipients are read before the move is saved, so a failed read cannot lose the notices.
+  const { notify, employeeUserId } = await import("@/lib/notify.server");
+  const noun =
+    request.request_kind === "regularization"
+      ? "attendance correction"
+      : "leave request";
+  const nextApprovers = await activeApproverUserIds(
+    db,
+    found.stage,
+    request.employee_id,
+  );
+  const ownerUserId = await employeeUserId(db, request.employee_id);
+
   const { data: moved, error } = await db
     .from("leave_requests")
     .update({
@@ -548,17 +620,6 @@ async function skipDepartedStage(
 
   await recordSkips(db, request.id, [current, ...found.skipped]);
 
-  const { notify, employeeUserId } = await import("@/lib/notify.server");
-  const noun =
-    request.request_kind === "regularization"
-      ? "attendance correction"
-      : "leave request";
-  const nextApprovers = await activeApproverUserIds(
-    db,
-    found.stage,
-    request.employee_id,
-  );
-  const ownerUserId = await employeeUserId(db, request.employee_id);
   await notify(db, [
     ...nextApprovers.map((uid) => ({
       userId: uid,
@@ -653,7 +714,7 @@ async function handleStalledStage(
  * steps and escalations were taken.
  */
 export async function sweepApprovalTimeouts(db: Db): Promise<number> {
-  const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
+  const { hrEscalationUserIds } = await import("@/lib/notify.server");
 
   const pending = await fetchAll<any>((from, to) =>
     db
@@ -683,6 +744,11 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
         }
 
         if (!existingEvents || existingEvents.length === 0) {
+          // HR and Admin users, never the requester (spec §5.1, ISS-15). Read before the claim is written.
+          const hrUserIds = await hrEscalationUserIds(
+            db,
+            request.employee_id as string,
+          );
           const { error: insertError } = await db
             .from("leave_request_events")
             .insert({
@@ -697,14 +763,14 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
             throw dbError(insertError, "Could not record the escalation.");
           }
 
-          // HR and Admin users, never the requester (spec §5.1, ISS-15).
-          const hrUserIds = await hrEscalationUserIds(
-            db,
-            request.employee_id as string,
-          );
           if (hrUserIds.length > 0) {
-            await notify(
+            await notifyClaimed(
               db,
+              {
+                requestId: request.id as string,
+                stageOrder: null,
+                action: "escalated_to_admin",
+              },
               hrUserIds.map((uid: string) => ({
                 userId: uid,
                 type: "approval_waiting",
@@ -759,7 +825,8 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
           break;
         }
         advanced += 1;
-        await notifyAfterTransition(
+        // The timeout is saved; a notice that could not be sent is counted so the run reports it.
+        const noticesSaved = await notifyAfterTransition(
           db,
           request as { id: string; employee_id: string; date: string },
           stages,
@@ -767,6 +834,12 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
           result,
           { forced: false, comment: null },
         );
+        if (!noticesSaved) {
+          failed += 1;
+          firstError ??= new Error(
+            "A notice for a timed-out request was not saved.",
+          );
+        }
         if (result.status !== "pending") break;
       }
     } catch (err) {
