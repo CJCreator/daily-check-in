@@ -50,7 +50,7 @@ export function CompOffCreditsSection({
               return (
                 <div
                   key={credit.id}
-                  className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+                  className="surface p-3.5 text-card-foreground"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-foreground">

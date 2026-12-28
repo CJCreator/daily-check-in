@@ -97,7 +97,7 @@ export function EmployeeProfileDetails({
 }) {
   return (
     <div className="space-y-4">
-      <section className="rounded-md border bg-card text-card-foreground">
+      <section className="surface text-card-foreground">
         <header className="flex items-center justify-between gap-2 border-b px-4 py-3">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold">
             <User className="size-3.5 text-muted-foreground" aria-hidden />
@@ -124,7 +124,7 @@ export function EmployeeProfileDetails({
         </div>
       </section>
 
-      <section className="rounded-md border bg-card text-card-foreground">
+      <section className="surface text-card-foreground">
         <header className="border-b px-4 py-3">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold">
             <Building2 className="size-3.5 text-muted-foreground" aria-hidden />

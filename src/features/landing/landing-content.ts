@@ -100,26 +100,6 @@ export const AUDIENCE_PATHS: AudiencePath[] = [
   },
 ];
 
-export interface Testimonial {
-  quote: string;
-  name: string;
-  role: string;
-}
-
-// PLACEHOLDER: these are not real customer quotes. Replace with approved testimonials or remove the section.
-export const TESTIMONIALS: Testimonial[] = [
-  {
-    quote: "PLACEHOLDER quote about faster monthly payroll.",
-    name: "PLACEHOLDER Name",
-    role: "PLACEHOLDER Role, Company",
-  },
-  {
-    quote: "PLACEHOLDER quote about leave approvals.",
-    name: "PLACEHOLDER Name",
-    role: "PLACEHOLDER Role, Company",
-  },
-];
-
 export const CTA = {
   headline: "See CheckInDaily running for your company.",
   body: "Sign in if you already have an account. HR creates accounts for your team, so ask your HR team if you need access.",

@@ -192,7 +192,7 @@ function SalaryRulesPage() {
       <QueryState query={rulesQuery}>
         {() => (
           <div className="max-w-4xl space-y-6">
-            <div className="rounded-md border bg-card p-4 space-y-4">
+            <div className="surface p-4 space-y-4">
               <div className="flex items-center justify-between border-b pb-3">
                 <div>
                   <h2 className="font-semibold text-foreground">
@@ -288,10 +288,7 @@ function SalaryRulesPage() {
                   ) : (
                     <div className="space-y-4">
                       {teamRules.map((rule) => (
-                        <div
-                          key={rule.id}
-                          className="rounded-md border bg-card p-4 space-y-4"
-                        >
+                        <div key={rule.id} className="surface p-4 space-y-4">
                           <div className="flex items-center justify-between border-b pb-3">
                             <div>
                               <h3 className="font-semibold text-foreground">

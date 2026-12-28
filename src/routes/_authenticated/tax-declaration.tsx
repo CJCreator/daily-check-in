@@ -110,7 +110,7 @@ function TaxDeclarationPage() {
 
         <QueryState query={query}>
           {(view) => (
-            <section className="space-y-4 rounded-md border bg-card p-4">
+            <section className="space-y-4 surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold">

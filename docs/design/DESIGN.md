@@ -1,138 +1,141 @@
 # CheckInDaily design system
 
-Status: **draft, step 1 of the UI/UX plan** (`.scratch/ui-ux-plan-2026-12-15/PLAN.md`).
-This file describes the system the app already uses, plus the additions in `src/styles.css`.
-It is the reference for every screen change. When this file and a screen disagree, fix the screen.
+The reference for every screen. When this file and a screen disagree, fix the screen.
+Tokens live in `src/styles.css`; components in `src/components/ui`.
 
 ## 1. Principles
 
-1. **Evolve, don't replace.** Keep the navy, calm, institutional look from `src/styles.css`. No rebrand (ADR 0030).
-2. **Every state is visible.** Loading, empty, error and success come from shared components, not ad-hoc text.
-3. **One pattern per job.** Same status words, same confirmation tiers, same table frame everywhere.
-4. **Owner terms.** Loss of Pay (LOP), Check in and Check out, Former employee, People. Role names come from display aliases; never hard-code "Manager" or "HR".
+1. **The day is the product.** Most visits are one question: what is my day, and what do I do next? Home answers it with one number, one line and one button.
+2. **Calm by default.** Neutral surfaces, one navy accent. Status colours appear only when they mean something.
+3. **Every state is designed.** Loading, empty, error and success use shared components of the same height, so nothing jumps.
+4. **One pattern per job.** One menu, one surface, one status vocabulary, three confirmation tiers.
+5. **Our users' words.** Loss of Pay (LOP), Check in and Check out, Former employee, People. Role names come from display aliases; never hard-code them.
 
 ## 2. Colour
 
-Semantic tokens only. Never use raw Tailwind palette colours (`text-red-600`, `bg-slate-100`, hex in JSX).
+Semantic OKLCH tokens only. No raw palette classes and no hex in JSX. Roughly 60% canvas, 30% surface, 10% accent.
 
-| Token | Use |
-|---|---|
-| `background`, `card`, `popover` | Canvas, panels, menus |
-| `foreground`, `muted-foreground` | Primary and secondary text |
-| `border`, `input` | Hairlines; form control borders (3:1 non-text contrast) |
-| `primary`, `ring` | Navy accent, focus ring |
-| `success`, `warning`, `info`, `destructive` | Solid colour for dots, icons, bars |
-| `success-text`, `warning-text`, `info-text`, `destructive-text` | Text on a tint (`/10`) or on the background |
+| Token                                       | Use                                               |
+| ------------------------------------------- | ------------------------------------------------- |
+| `background`, `sidebar`, `card`, `popover`  | Canvas, menu, panels, floating layers             |
+| `foreground`, `muted-foreground`            | Primary and secondary text                        |
+| `border` / `input`                          | Decorative hairline / control border (3:1)        |
+| `primary`, `ring`                           | Navy accent, focus ring                           |
+| `success`, `warning`, `info`, `destructive` | Solid colour for dots, icons, bars                |
+| `*-text`                                    | The same meaning as text, on a tint or the canvas |
+| `scrim`                                     | Behind dialogs and drawers                        |
 
-Rule: text on a tint uses the `-text` token. Tints are the solid token at `/10` with a `/30` border.
+- A tint is the solid token at `/10` with a `/30` border; its text uses the `-text` token.
+- Status is never colour alone: `StatusChip` always has an icon and a word; breaks on the day line are striped.
+- **Dark mode raises surfaces by lightness**: sidebar, canvas, card, popover, each one step lighter.
+- `tests/unit/token-contrast.test.ts` computes WCAG contrast from the tokens in both themes.
 
-## 3. Type scale
+## 3. Type
 
-Body text is 14px. Nothing below 12px. Tabular numbers for money, dates and codes.
+| Class             | Size / line | Weight  | Use                                |
+| ----------------- | ----------- | ------- | ---------------------------------- |
+| `text-page-title` | 24 / 32     | 650     | The page `h1`                      |
+| `text-section`    | 16 / 24     | 600     | Section headings                   |
+| `text-sm`         | 14 / 20     | 400–500 | Body, fields, table cells, buttons |
+| `text-xs`         | 13 / 18     | 400–500 | Supporting text                    |
+| `text-meta`       | 12 / 16     | 500     | Badges, timestamps                 |
 
-| Class | Size / line height | Weight | Use |
-|---|---|---|---|
-| `text-page-title` | 20px / 28px | 600 | Page `h1` (today the shell uses `text-base`; migrating in step 2) |
-| `text-section` | 16px / 24px | 600 | Section headings inside a page |
-| `text-sm` | 14px / 20px | 400–500 | Default body, form fields, table cells, buttons |
-| `text-meta` | 12px / 16px | 500 | Labels, table headers, badges, timestamps only |
+Nothing below 12px. `tabular-nums` for money, time, dates and codes. Headings balance; paragraphs avoid a last lonely word.
 
-Retire `text-[10px]` and `text-[11px]`. Plain `text-xs` (12px) is allowed only for `text-meta` uses.
+## 4. Space, shape, depth
 
-Known debt: `text-xs` and 10–11px utilities appear about 1,072 times across 165 files. They are replaced slice by slice, not in one pass.
+- 8px grid with 4px half steps. Page padding 16px on phones, 32px from 768px. Section gap 24px. Panel padding 20–24px.
+- Radii are concentric: `sm` 4 inside `md` 8 inside `lg` 12. `xl` 16 is for dialogs.
+- `surface` (border, `lg` radius, card, `shadow-xs`) is the only panel look. Outside `components/ui`, do not write `rounded-lg`, `shadow-md` or gradients by hand; `wp9-remediation.test.ts` fails if you do.
+- Four elevations: `xs` resting, `sm` raised, `md` popover, `lg` dialog.
+- Layers are named: `layer-header` 30, `layer-tabbar` 40, `layer-overlay` 50, `layer-skip-link` 60.
 
-## 4. Spacing, shape, elevation
+## 5. Layout and navigation
 
-- Spacing: 4px base. Page padding 16px on phones, 24px on desktop. Section gap 24px. Panel padding 16px.
-- Table rows: 40px default; 32px dense only in payroll and reports.
-- Radius: `md` (4px) for controls, `lg` (6px) for panels. The scale in `styles.css` is kept.
-- Elevation: a 1px border for panels. Shadows only on popovers, sheets and dialogs.
-- Touch targets: 44px minimum on small screens (`Button` already does this).
-
-## 5. Layout
-
-- **Shell:** header (brand, main links, one search control, one account area), mobile bottom bar (four tabs plus a launcher), menu drawer. Source: `src/components/AppShell.tsx`, `src/lib/nav.ts`.
-- **Page:** title row (title and at most one primary action), optional stat strip, then content in one panel or one table frame.
-- **Width:** `wide` for tables and dashboards, `narrow` for forms. Set per screen in `src/lib/nav.ts` only.
+- **From 1280px:** fixed sidebar and a slim top bar (search, shift status, notifications, account).
+- **Below 1280px:** the same menu (`AppNav`) in a drawer.
+- **Phones:** a bottom tab bar in the thumb zone, clear of the safe area.
+- Daily pages sit at the top of the menu; admin hubs collapse below. Items come from `src/lib/nav.ts` and follow the person's access.
+- A page is a title row with at most one primary action, then content. The hub name sits above the title.
+- `wide` for tables and dashboards, `narrow` for forms, set in `src/lib/nav.ts`.
+- `Ctrl K` or `⌘K` opens the command palette; approvals add `J` `K` `A` `R`.
 
 ## 6. Components
 
-Use these; do not build a new container or table.
+| Need                 | Use                                                      |
+| -------------------- | -------------------------------------------------------- |
+| Section or container | `surface` utility, `Panel`                               |
+| Wide table           | `DataTableFrame` + `ui/table` (scrolls inside the frame) |
+| Records on a phone   | `ResponsiveList`                                         |
+| Any query            | `QueryState` (loading, error with retry, empty)          |
+| Empty                | `EmptyState`: what is missing, then what to do           |
+| Status words         | `StatusChip`                                             |
+| Summary numbers      | `StatRow`                                                |
+| Choice of 2–4        | `ToggleGroup`, `Tabs`                                    |
+| Confirmation         | `ConfirmDialog`, see 7.1                                 |
+| Leave request        | `LeaveRequestSheet` via `useLeaveSheet()`                |
+| The working day      | `DayLine` (pure maths in `lib/day-line.ts`)              |
+| Menu                 | `AppNav`                                                 |
 
-| Need | Use | Notes |
-|---|---|---|
-| Any container or section | `ui/panel.tsx` (`Panel`) | The only container. Today used in one file; target every screen |
-| Any wide table | `ui/data-table-frame.tsx` (`DataTableFrame`) | Scrolls inside the frame, never the page |
-| Table | `ui/table.tsx` | Not raw `<table>` |
-| Checkbox | `ui/checkbox.tsx` | Must have an accessible name |
-| Loading | `ui/loading-state.tsx` (`LoadingState`) | Not literal "Loading..." text |
-| Empty list | `ui/empty-state.tsx` (`EmptyState`) | Say what is missing and what to do next |
-| Query wrapper | `QueryState`, `QueryErrorState`, `QueryEmptyState` | Wrap every screen's data |
-| Status words | `StatusChip` | One vocabulary per state |
-| Summary numbers | `ui/stat-row.tsx` (`StatRow`) | |
-| Mobile list of records | `ui/responsive-list.tsx` (`ResponsiveList`) | Cards on phones |
-| Confirmation | `ConfirmDialog` plus the tiers in section 7 | Not ad-hoc alert dialogs |
-| Leave request | `leave/LeaveRequestSheet.tsx` via `useLeaveSheet()` | The only leave sheet |
+**States every control has:** rest, hover, focus-visible, pressed (scale 0.98), disabled, busy, invalid. Targets are 44px on phones.
 
-## 7. Interaction rules
+## 7. Interaction
 
 ### 7.1 Three confirmation tiers
 
-| Tier | When | Pattern |
-|---|---|---|
-| Reversible | Approve, mark, edit a draft | Act at once. Undo toast for 5 seconds. |
-| Consequential | Finalise a payroll run, withdraw approved leave | Inline confirmation in the same place |
-| Irreversible | Publish payroll, offboarding, F&F settlement, retention purge | Typed or hard confirmation. Never undoable. |
+| Tier          | When                                               | Pattern                               |
+| ------------- | -------------------------------------------------- | ------------------------------------- |
+| Reversible    | Approve, mark, edit a draft                        | Act at once; undo toast for 5 seconds |
+| Consequential | Finalise a payroll run, withdraw approved leave    | Inline confirmation in place          |
+| Irreversible  | Publish payroll, offboarding, F&F, retention purge | Typed or hard confirmation            |
 
-### 7.2 Feedback
+### 7.2 Loading and layout shift
 
-- Every async action shows pending, success and failure the same way: a toast plus, where it helps, an inline message.
-- Errors name the fix in plain words. Never show raw database text (CONVENTIONS.md).
-- Results announce through `LiveAnnouncer`.
+- Reserve the final height. `QueryState`, `LoadingState`, `EmptyState` and `QueryErrorState` share a minimum height; if you set one, set it for all of them through `className`.
+- Never insert something above content that is already there. An optional section stays hidden until it has rows.
 
-### 7.3 Keyboard and focus
+### 7.3 Focus
 
-- Every action reachable by keyboard. Visible focus everywhere (global `:focus-visible` in `styles.css`).
-- Sheets and dialogs trap focus and return it on close.
+- Every stop shows a 2px ring. In forced-colours mode it becomes a real outline.
+- Scroll padding keeps a focused item clear of the top bar and tab bar. Dialogs trap focus and give it back.
 
 ### 7.4 Motion
 
-- State changes: 150ms ease-out. No motion on data refresh.
-- Reduced motion is respected globally (`styles.css`).
+- 150ms for state changes, 200–300ms for layers, `--ease-out`. Only `transform` and `opacity` move. No motion on data refresh. Reduced motion is respected globally.
 
-## 8. Responsive rules
+## 8. Responsive, zoom and language
 
-- Test widths: 360px (phone), 768px (tablet), 1280px (laptop).
-- Wide tables scroll inside their frame. Under 768px, use `ResponsiveList` where a clear primary column exists.
-- No horizontal page scroll at any tested width.
-- Header links from 1280px today. The ADR says 1024px; decision pending (plan question Q4).
+- Mobile first. Check 360, 768 and 1280px.
+- No sideways page scroll at 400% zoom, 200% text size, or with words 40% longer. Rows of controls wrap (`flex-wrap`); text containers use `min-h`, not `h`.
+- Use logical classes (`ms-`, `text-start`) in new code. The app is English and left-to-right only; RTL has not been built.
 
 ## 9. Accessibility (WCAG 2.2 AA)
 
-- Text contrast 4.5:1; large text and UI 3:1.
-- Attendance-code colours are HR-chosen data. They must pass 4.5:1 against both themes at save time (planned).
-- Every field has a visible label. Errors link to the field and are announced.
-- Focus is never hidden. Tables have headers. Checkboxes and selects have names.
-- Checked by axe in the Playwright suite (`tests/a11y`). Zero serious or critical issues per screen is the bar.
+- Text 4.5:1; large text and controls 3:1.
+- Every field has a visible label; errors link to the field and are announced.
+- Attendance-code colours are chosen by HR; `contrastText` picks the letter colour.
 
 ## 10. Copy
 
-- Plain words. Short sentences. Name the thing and the next step.
-- Owner terms only: **Loss of Pay (LOP)**, **Check in / Check out**, **Former employee**, **People**.
-- Compliance text is factual: "Supports PF, ESI and PT calculations". No legal claims.
-- Dates `formatDateIst`; money `formatRupees` (`src/lib/format.ts`).
+- Sentence case. Buttons say what happens: "Create draft run", not "Submit".
+- Lead with the thing or the outcome: "3 days left", "11 past days not marked".
+- Errors say what failed and what to do. Never show database text.
+- Dates `formatDateIst`; money `formatRupees`.
 
-## 11. How to check a change
+## 11. Quality gates
 
-1. `bun run typecheck` and `bun run typecheck:tests`.
-2. `bunx eslint src tests scripts` (scoped; full `eslint .` hangs).
-3. `bun run test:unit`.
-4. `bun run build`.
-5. Accessibility: `bun run test:a11y` needs a working backend or mock. Until that baseline exists, accessibility is unverified.
-6. Screens: check at 360, 768 and 1280px in light and dark.
+| Command                | Checks                                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `bun run test:unit`    | Token contrast, day-line maths, banned classes                                                                                |
+| `bun run test:quality` | Layout shift (slow data, slow CPU, two widths, first and repeat visit), focus in four settings, zoom and reflow, state matrix |
+| `bun run test:visual`  | Screenshots with a fixed clock and data                                                                                       |
+| `bun run test:a11y`    | axe                                                                                                                           |
+| `bun run test:budgets` | Bundle size, after a build                                                                                                    |
+
+Visual baselines are Linux only (`tests/visual/baselines`). To accept an intended change run `bun run test:visual:update` and review the images in the commit like code. Never update them to make a run pass.
 
 ## 12. Known gaps
 
-- No valid accessibility baseline yet (the local Supabase stack needs Docker, which is not installed).
-- `CONTEXT.md`, `docs/AUDIT-LEDGER.md` and `.scratch/ux-performance-overhaul/spec.md` are referenced by ADR 0030 but do not exist. This file replaces `CONTEXT.md` as the visual reference.
-- Panel, EmptyState, LoadingState and DataTableFrame are under-used; migration is plan steps 3 and 5.
+- Shell, Home, sign-in and the landing page were redesigned by hand. Most admin screens took on the new look through tokens and shared components; their layouts are unchanged.
+- Older code still writes `rounded-md border` by hand in places. Move it to `surface` when you touch it.
+- Not covered: RTL, and baselines for macOS, Windows or a real GPU.

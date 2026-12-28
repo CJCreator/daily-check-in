@@ -12,7 +12,7 @@ export function PayslipTemplateTab({
 }) {
   return (
     <>
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Payslip Document Parameters
@@ -190,7 +190,7 @@ export function PayslipTemplateTab({
       </div>
 
       {/* Live Letterhead Preview */}
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-3">
+      <div className="surface p-5 text-card-foreground space-y-3">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Live Letterhead Preview

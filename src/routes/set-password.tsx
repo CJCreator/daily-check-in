@@ -291,7 +291,7 @@ function SetPasswordPage() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
-      <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+      <main className="w-full max-w-sm surface p-6 text-card-foreground">
         <div className="flex items-center gap-2">
           {profile?.logo_url && !logoFailed ? (
             <img

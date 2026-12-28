@@ -412,7 +412,7 @@ function MarkPage() {
     <AppShell
       title="Attendance"
       actions={
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button
             variant="outline"
             size="icon"
@@ -423,7 +423,7 @@ function MarkPage() {
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <span className="min-w-36 text-center text-sm font-medium">
+          <span className="min-w-[9rem] max-w-full text-center text-sm font-medium">
             {monthLabel(month)}
           </span>
           <Button

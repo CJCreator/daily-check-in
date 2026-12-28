@@ -207,7 +207,7 @@ export function BulkUploadFlow({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2 surface p-4">
         <Button variant="outline" onClick={() => downloadTemplate(spec, notes)}>
           <Download className="mr-1.5 size-4" /> Download template
         </Button>
@@ -298,7 +298,7 @@ export function BulkUploadFlow({
             </div>
           )}
 
-          <div className="overflow-auto rounded-md border bg-card">
+          <div className="overflow-auto surface">
             <table className="w-full border-separate border-spacing-0 text-xs">
               <thead className="bg-muted/60">
                 <tr>

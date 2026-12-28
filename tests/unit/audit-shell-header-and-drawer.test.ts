@@ -18,14 +18,14 @@ describe("shell audit", () => {
   test("AUTH-13: one entry per width, label matches what is shown, padding follows the bar", () => {
     expect(shell).toContain("max-md:hidden min-[1280px]:hidden");
     expect(shell).not.toContain('aria-label="Toggle navigation drawer"');
-    expect(shell).toContain("pb-20 md:pb-6");
+    expect(shell).toMatch(/pb-20 [^"]*md:pb-6/);
     expect(shell).not.toContain("lg:pb-6");
   });
 
-  test("AUTH-14: secondary links fold into a menu before the whole bar goes to the drawer", () => {
-    expect(shell).toContain("getPrimaryNavSplit");
+  test("AUTH-14: the sidebar and the drawer are the same menu", () => {
+    // Redesign: one menu component, shown as a sidebar from 1280px and as a drawer below it.
     expect(shell).toContain("min-[1280px]:flex");
-    expect(shell).toContain("min-[1400px]:inline-flex");
+    expect(shell.match(/<AppNav\b/g)?.length).toBe(2);
   });
 
   test("AUTH-15: header icon buttons use the shared Button", () => {
@@ -64,7 +64,8 @@ describe("shell audit", () => {
   test("AUTH-32: loading skeleton matches the shell's header and width", () => {
     expect(route).toContain("max-w-[1600px]");
     expect(route).toContain("max-w-3xl");
-    expect(route).toContain("pb-20 md:pb-6");
+    expect(route).toMatch(/pb-20 [^"]*md:pb-6/);
+    expect(route).toContain("--sidebar-width");
     expect(route).not.toContain("max-w-5xl");
     expect(route).not.toContain("h-12");
     expect(route).toContain('role="status"');

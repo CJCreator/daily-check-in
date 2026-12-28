@@ -1,5 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/friendly-error";
 
 interface QueryErrorStateProps {
@@ -20,7 +21,10 @@ export function QueryErrorState({
   return (
     <div
       role="alert"
-      className={`flex flex-col items-center justify-center gap-3 py-16 text-center ${className ?? ""}`}
+      className={cn(
+        "flex min-h-48 flex-col items-center justify-center gap-3 px-4 py-8 text-center",
+        className,
+      )}
     >
       <AlertTriangle
         className="size-8 text-destructive-text"

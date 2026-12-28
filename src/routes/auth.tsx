@@ -20,6 +20,9 @@ import { toUserMessage } from "@/lib/user-message";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
+  // The page renders in the browser only; without this it is blank until the script arrives.
+  pendingMs: 0,
+  pendingComponent: SignInPlaceholder,
   validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
     const back = safeReturnPath(search["redirect"]);
     return back ? { redirect: back } : {};
@@ -51,6 +54,25 @@ const FORM_ERROR_ID = "auth-form-error";
 // auth.users trigger refuses anyone without an employee record (migration 0115).
 // After the password, HR and Admin are sent to /mfa for two-step sign-in by the
 // _authenticated gate before any signed-in page opens.
+/** Same card, same place, same height as the form that replaces it. */
+function SignInPlaceholder() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10"
+    >
+      <span className="sr-only">Loading…</span>
+      <div className="surface h-[30rem] w-full max-w-md p-6 sm:p-10">
+        <div className="flex items-center gap-3">
+          <div className="size-9 rounded-sm bg-muted" />
+          <div className="h-7 w-40 rounded-sm bg-muted" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AuthPage() {
   const [mode, setMode] = useState<"signin" | "forgot" | "sent">("signin");
   const [email, setEmail] = useState("");
@@ -121,32 +143,32 @@ function AuthPage() {
   const describedBy = formError ? FORM_ERROR_ID : undefined;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
-      <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
-        <div className="flex items-center gap-2">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10">
+      <main className="surface w-full max-w-md p-6 sm:p-10">
+        <div className="flex items-center gap-3">
           {hasCustomBrand && profile?.logo_url ? (
             <img
               src={profile.logo_url}
               alt=""
-              className="size-6 rounded object-contain select-none"
+              className="size-9 rounded-sm object-contain select-none"
               onError={() => setLogoFailed(true)}
             />
           ) : (
             <img
               src={logoMark}
               alt=""
-              width={28}
-              height={28}
-              className="size-7 object-contain select-none dark:brightness-0 dark:invert"
+              width={36}
+              height={36}
+              className="size-9 object-contain select-none dark:brightness-0 dark:invert"
             />
           )}
-          <h1 className="text-base font-semibold tracking-tight text-foreground">
+          <h1 className="text-page-title text-foreground">
             {hasCustomBrand
               ? profile?.brand_name || profile?.legal_name || "CheckInDaily"
               : "CheckInDaily"}
           </h1>
         </div>
-        <p className="mt-1.5 text-xs text-muted-foreground">
+        <p className="mt-3 text-sm text-muted-foreground">
           {mode === "signin"
             ? "Sign in to record attendance or review payroll."
             : mode === "forgot"
@@ -171,7 +193,7 @@ function AuthPage() {
             </p>
           </div>
         ) : mode === "forgot" ? (
-          <form onSubmit={onForgotPassword} className="mt-5 space-y-3">
+          <form onSubmit={onForgotPassword} className="mt-8 space-y-5">
             <div className="space-y-1.5">
               <Label htmlFor="forgot-email">Email</Label>
               <Input
@@ -189,12 +211,12 @@ function AuthPage() {
               />
             </div>
             <FieldError id={FORM_ERROR_ID}>{formError}</FieldError>
-            <Button type="submit" className="w-full" loading={busy}>
+            <Button type="submit" size="lg" className="w-full" loading={busy}>
               Send reset link
             </Button>
           </form>
         ) : (
-          <form onSubmit={onSubmit} className="mt-5 space-y-3">
+          <form onSubmit={onSubmit} className="mt-8 space-y-5">
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -258,7 +280,7 @@ function AuthPage() {
               </div>
             </div>
             <FieldError id={FORM_ERROR_ID}>{formError}</FieldError>
-            <Button type="submit" className="w-full" loading={busy}>
+            <Button type="submit" size="lg" className="w-full" loading={busy}>
               Sign in
             </Button>
           </form>
@@ -273,7 +295,7 @@ function AuthPage() {
             Back to sign in
           </button>
         ) : (
-          <p className="mt-4 text-center text-xs text-muted-foreground">
+          <p className="mt-6 text-center text-xs text-muted-foreground">
             Accounts are created by your administrator. Check your email for an
             invitation.
           </p>

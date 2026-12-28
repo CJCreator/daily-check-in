@@ -1,10 +1,10 @@
 import logoMark from "@/assets/logo-mark-cropped.png";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, Mail } from "lucide-react";
-import { LazyMotion, MotionConfig, domAnimation, m } from "motion/react";
 import { useEffect, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 
 import {
@@ -14,36 +14,25 @@ import {
   DEMO_MAILTO,
   FEATURES,
   HERO,
-  TESTIMONIALS,
 } from "./landing-content";
 
-// Scroll reveal: content fades up once when it enters the viewport.
-// MotionConfig(reducedMotion="user") below turns off the movement for people who ask for less motion.
+/**
+ * Content is visible in the HTML itself. Where the browser supports scroll-linked animation, the
+ * `reveal` class (styles.css) fades it up as it enters; nothing waits for JavaScript.
+ */
 function Reveal({
   children,
-  delay = 0,
   className,
 }: {
   children: ReactNode;
-  delay?: number;
   className?: string;
 }) {
-  return (
-    <m.div
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.5, ease: "easeOut", delay }}
-      className={className}
-    >
-      {children}
-    </m.div>
-  );
+  return <div className={cn("reveal", className)}>{children}</div>;
 }
 
 function Header() {
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
+    <header className="sticky top-0 layer-header border-b border-border bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link to="/" className="flex items-center gap-2 rounded-md">
           <img
@@ -73,21 +62,17 @@ function Hero() {
       aria-labelledby="hero-heading"
       className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 md:py-24 lg:grid-cols-2"
     >
-      <m.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-      >
+      <div>
         <p className="text-meta uppercase tracking-wider text-muted-foreground">
           {HERO.eyebrow}
         </p>
         <h1
           id="hero-heading"
-          className="mt-3 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl lg:text-5xl"
+          className="mt-3 text-[clamp(2.25rem,1.4rem+3vw,3.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-foreground"
         >
           {HERO.headline}
         </h1>
-        <p className="mt-5 max-w-xl text-base text-muted-foreground">
+        <p className="mt-6 max-w-xl text-lg text-muted-foreground">
           {HERO.body}
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
@@ -108,27 +93,27 @@ function Hero() {
           Demo requests go to a placeholder address until it is set.
           {/* PLACEHOLDER: remove this note once DEMO_EMAIL is real. */}
         </p>
-      </m.div>
+      </div>
 
-      <m.figure
-        aria-hidden="true"
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: [0, -6, 0] }}
-        transition={{
-          opacity: { duration: 0.7, ease: "easeOut" },
-          y: { duration: 6, repeat: Infinity, ease: "easeInOut" },
-        }}
-        className="rounded-lg border border-border bg-card p-5 shadow-sm"
-      >
+      <figure aria-hidden="true" className="surface p-6 shadow-lg">
         <div className="flex items-center justify-between">
           <span className="text-meta text-muted-foreground">Today</span>
           <span className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-meta text-success-text">
             Checked in
           </span>
         </div>
-        <p className="mt-4 text-3xl font-semibold tabular-nums text-foreground">
-          09:14
+        <p className="mt-4 text-4xl font-semibold tracking-tight tabular-nums text-foreground">
+          7h 14m
         </p>
+        <div className="mt-4 flex h-8 overflow-hidden rounded-md border bg-primary/10">
+          <span className="w-[42%] bg-primary" />
+          <span className="day-line-break w-[8%]" />
+          <span className="w-[30%] bg-primary" />
+        </div>
+        <div className="mt-1.5 flex justify-between text-meta tabular-nums text-muted-foreground">
+          <span>09:30</span>
+          <span>18:30</span>
+        </div>
         <ul className="mt-6 space-y-3 text-sm">
           <li className="flex items-center justify-between border-t border-border pt-3">
             <span className="text-foreground">Leave request</span>
@@ -144,7 +129,7 @@ function Hero() {
         <p className="mt-6 text-meta text-muted-foreground">
           Illustration with sample data.
         </p>
-      </m.figure>
+      </figure>
     </section>
   );
 }
@@ -155,18 +140,18 @@ function Audiences() {
       aria-labelledby="audiences-heading"
       className="border-y border-border bg-card"
     >
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <Reveal>
           <h2
             id="audiences-heading"
-            className="text-2xl font-semibold tracking-tight text-foreground"
+            className="text-3xl font-semibold tracking-tight text-foreground"
           >
             One system, two views
           </h2>
         </Reveal>
         <div className="mt-10 grid gap-6 md:grid-cols-2">
-          {AUDIENCE_PATHS.map((path, i) => (
-            <Reveal key={path.id} delay={i * 0.08}>
+          {AUDIENCE_PATHS.map((path) => (
+            <Reveal key={path.id}>
               <article className="h-full rounded-lg border border-border bg-background p-6">
                 <h3 className="text-section text-foreground">{path.heading}</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -199,12 +184,12 @@ function Features() {
   return (
     <section
       aria-labelledby="features-heading"
-      className="mx-auto max-w-6xl px-4 py-16 sm:px-6"
+      className="mx-auto max-w-6xl px-4 py-20 sm:px-6"
     >
       <Reveal>
         <h2
           id="features-heading"
-          className="text-2xl font-semibold tracking-tight text-foreground"
+          className="text-3xl font-semibold tracking-tight text-foreground"
         >
           Everything HR runs, in one system
         </h2>
@@ -214,12 +199,12 @@ function Features() {
         </p>
       </Reveal>
       <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {FEATURES.map((feature, i) => {
+        {FEATURES.map((feature) => {
           const Icon = feature.icon;
           return (
             <li key={feature.title}>
-              <Reveal delay={(i % 3) * 0.06} className="h-full">
-                <div className="group h-full rounded-lg border border-border bg-card p-5 transition-colors duration-150 hover:border-primary/40 focus-within:border-primary/40">
+              <Reveal className="h-full">
+                <div className="group h-full surface p-5 transition-colors duration-150 hover:border-primary/40 focus-within:border-primary/40">
                   <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 text-primary">
                     <Icon aria-hidden="true" className="h-5 w-5" />
                   </span>
@@ -239,54 +224,18 @@ function Features() {
   );
 }
 
-function Proof() {
-  return (
-    <section
-      aria-labelledby="proof-heading"
-      className="border-t border-border bg-card"
-    >
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <Reveal>
-          <h2
-            id="proof-heading"
-            className="text-2xl font-semibold tracking-tight text-foreground"
-          >
-            What teams say
-          </h2>
-        </Reveal>
-        <ul className="mt-10 grid gap-4 md:grid-cols-2">
-          {TESTIMONIALS.map((t, i) => (
-            <li key={i}>
-              <Reveal delay={i * 0.08} className="h-full">
-                <figure className="h-full rounded-lg border border-dashed border-input bg-background p-6">
-                  <blockquote className="text-sm text-foreground">
-                    <p>{t.quote}</p>
-                  </blockquote>
-                  <figcaption className="mt-4 text-meta text-muted-foreground">
-                    {t.name}, {t.role}
-                  </figcaption>
-                </figure>
-              </Reveal>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
 function FinalCta() {
   return (
     <section
       aria-labelledby="cta-heading"
-      className="mx-auto max-w-6xl px-4 py-16 sm:px-6"
+      className="mx-auto max-w-6xl px-4 py-20 sm:px-6"
     >
       <Reveal>
-        <div className="flex flex-col items-start justify-between gap-6 rounded-lg border border-border bg-card p-8 md:flex-row md:items-center">
+        <div className="flex flex-col items-start justify-between gap-6 surface p-8 md:flex-row md:items-center">
           <div>
             <h2
               id="cta-heading"
-              className="text-2xl font-semibold tracking-tight text-foreground"
+              className="text-3xl font-semibold tracking-tight text-foreground"
             >
               {CTA.headline}
             </h2>
@@ -355,26 +304,21 @@ function useSignedInRedirect() {
 export function LandingPage() {
   useSignedInRedirect();
   return (
-    <LazyMotion features={domAnimation} strict>
-      <MotionConfig reducedMotion="user">
-        <div className="min-h-screen bg-background text-foreground">
-          <a
-            href="#main"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow"
-          >
-            Skip to content
-          </a>
-          <Header />
-          <main id="main">
-            <Hero />
-            <Audiences />
-            <Features />
-            <Proof />
-            <FinalCta />
-          </main>
-          <Footer />
-        </div>
-      </MotionConfig>
-    </LazyMotion>
+    <div className="min-h-dvh bg-background text-foreground">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:layer-skip-link focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow"
+      >
+        Skip to content
+      </a>
+      <Header />
+      <main id="main">
+        <Hero />
+        <Audiences />
+        <Features />
+        <FinalCta />
+      </main>
+      <Footer />
+    </div>
   );
 }

@@ -206,7 +206,7 @@ export function EmployeeProfileDialog({
 
           {/* Statutory details (if set) */}
           {(statutory?.pan || statutory?.uan || statutory?.esi_number) && (
-            <div className="rounded-md border bg-card p-3 space-y-2">
+            <div className="surface p-3 space-y-2">
               <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
                 <IdCard className="size-3.5 text-muted-foreground" /> Statutory
                 details
@@ -253,7 +253,7 @@ export function EmployeeProfileDialog({
           )}
           {/* Compensation (HR only) */}
           {isHr && (
-            <div className="rounded-md border bg-card p-3 space-y-2">
+            <div className="surface p-3 space-y-2">
               <h4 className="font-semibold text-foreground flex items-center gap-1.5 text-xs">
                 <Shield className="size-3.5 text-muted-foreground" />{" "}
                 Compensation (HR only)

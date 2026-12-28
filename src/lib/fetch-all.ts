@@ -32,7 +32,7 @@ export async function fetchAll<T>(
   for (let page = 0; page < 100_000; page++) {
     const to = from + pageSize - 1;
     const { data, error } = await queryFactory(from, to);
-    if (error) throw dbError(error, "Could not load attendance entry.");
+    if (error) throw dbError(error, "Could not load this list.");
     const rows = data ?? [];
     if (page === 0 && rows.length < pageSize) return rows;
     for (const row of rows) {

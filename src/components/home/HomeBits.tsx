@@ -12,16 +12,9 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section
-      className={cn(
-        "rounded-md border border-border bg-card text-card-foreground shadow-none",
-        className,
-      )}
-    >
+    <section className={cn("surface text-card-foreground", className)}>
       <header className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
-        <h2 className="text-sm font-semibold tracking-tight text-foreground">
-          {title}
-        </h2>
+        <h2 className="text-section text-foreground">{title}</h2>
         {action}
       </header>
       <div className="p-3.5">{children}</div>
@@ -53,7 +46,7 @@ export function Stat({
 
 export function StatRow({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap divide-y-0 rounded-md border border-border bg-card text-card-foreground shadow-none">
+    <div className="flex flex-wrap divide-y-0 surface text-card-foreground">
       {children}
     </div>
   );

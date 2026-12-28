@@ -79,7 +79,7 @@ export function UploadDocumentForm({
   return (
     <form
       onSubmit={submit}
-      className="grid gap-3 rounded-md border bg-card p-4 shadow-xs sm:grid-cols-2 lg:grid-cols-3"
+      className="grid gap-3 surface p-4 sm:grid-cols-2 lg:grid-cols-3"
     >
       <div className="space-y-1.5">
         <Label htmlFor="doc-type">Document type</Label>

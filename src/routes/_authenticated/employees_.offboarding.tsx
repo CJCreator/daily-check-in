@@ -194,7 +194,7 @@ function WithdrawExitSection({ rows }: { rows: WithdrawRow[] }) {
         If someone decides to stay, you can take their exit back until the full
         and final settlement is confirmed.
       </p>
-      <ul className="divide-y divide-border/70 rounded-md border border-border/80 bg-card">
+      <ul className="divide-y divide-border/70 surface">
         {pending.map((r) => (
           <li
             key={r.id}
@@ -337,7 +337,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
       title="Employee offboarding and final settlement"
       actions={<BackLink to="/employees" label="Employees" />}
     >
-      <p className="mb-4 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground">
+      <p className="mb-4 surface px-4 py-2.5 text-xs text-muted-foreground">
         Confirm-only view. HR prepares each full and final settlement; you check
         it and confirm. Confirming locks the settlement for good.
       </p>
@@ -351,7 +351,7 @@ function ConfirmOnlyOffboardingPage({ userId }: { userId: string }) {
               No settlements are waiting for you.
             </p>
           ) : (
-            <ul className="divide-y divide-border/70 rounded-md border border-border/80 bg-card">
+            <ul className="divide-y divide-border/70 surface">
               {rows.map((r) => (
                 <li
                   key={r.id}

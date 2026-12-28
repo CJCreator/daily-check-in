@@ -29,13 +29,10 @@
 }
 
 /*
- * Attendance & Payroll Design System
- * Grounded in institutional timekeeping and statutory payroll:
- * - Neutral surfaces, no card sprawl, zero decorative gradients.
- * - Restrained Navy accent for primary commitments.
- * - Strict 1px hairline rules and compact 4px radius.
- * - Tabular numbers enabled across financial and date fields.
- * - WCAG AA accessible contrast for all status signals.
+ * CheckInDaily design tokens. Reference: docs/design/DESIGN.md.
+ * - Colour is OKLCH: one navy accent (from the logo) on cool-tinted neutrals.
+ * - In dark mode a higher surface is a lighter surface; shadows alone do not read there.
+ * - Components use the names below, never a raw colour, z-index or duration.
  */
 
 @theme inline {
@@ -43,15 +40,30 @@
     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --radius-sm: 0.125rem;
-  --radius-md: 0.25rem;
-  --radius-lg: 0.375rem;
-  --radius-xl: 0.5rem;
+  /* Concentric: a control (md) sits inside a panel (lg) with 4px less corner. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  /* Elevation: a tight contact shadow plus a soft ambient one. */
+  --shadow-xs: var(--elevation-1);
+  --shadow-sm: var(--elevation-2);
+  --shadow-md: var(--elevation-3);
+  --shadow-lg: var(--elevation-4);
+
+  /* Motion: leave quickly, settle gently. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  /* Small text is 13px. Only text-meta (labels, badges, table heads) goes down to 12px. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
 
   /* Type scale from docs/design/DESIGN.md section 3 */
-  --text-page-title: 1.25rem;
-  --text-page-title--line-height: 1.75rem;
-  --text-page-title--font-weight: 600;
+  --text-page-title: 1.5rem;
+  --text-page-title--line-height: 2rem;
+  --text-page-title--font-weight: 650;
   --text-section: 1rem;
   --text-section--line-height: 1.5rem;
   --text-section--font-weight: 600;
@@ -97,25 +109,45 @@
 }
 
 :root {
-  --radius: 0.25rem;
+  --radius: 0.5rem;
 
-  /* Core 6-Tone Palette (Light) */
-  /* Canvas: #F8FAFC, Surface: #FFFFFF, Hairline: #E2E8F0, Ink Primary: #0F172A, Ink Muted: #64748B, Anchor Navy: #1E3A8A */
-  --background: oklch(0.984 0.005 247);
+  --elevation-1: 0 1px 2px oklch(0.25 0.04 262 / 0.05);
+  --elevation-2:
+    0 1px 2px oklch(0.25 0.04 262 / 0.05),
+    0 2px 6px -1px oklch(0.25 0.04 262 / 0.06);
+  --elevation-3:
+    0 2px 4px oklch(0.25 0.04 262 / 0.05),
+    0 10px 24px -6px oklch(0.25 0.04 262 / 0.14);
+  --elevation-4:
+    0 4px 8px oklch(0.25 0.04 262 / 0.06),
+    0 24px 48px -12px oklch(0.25 0.04 262 / 0.24);
+  --scrim: oklch(0.2 0.03 262 / 0.45);
+
+  /* Layers, lowest first. In-page sticky cells use z-10 to z-20. */
+  --layer-header: 30;
+  --layer-tabbar: 40;
+  --layer-overlay: 50;
+  --layer-skip-link: 60;
+
+  --header-height: 4rem;
+  --sidebar-width: 15.5rem;
+
+  /* Light: canvas, white panels, a slightly deeper sidebar. */
+  --background: oklch(0.978 0.004 262);
   --foreground: oklch(0.18 0.03 260);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.03 260);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.03 260);
-  --primary: oklch(0.33 0.12 255);
+  --primary: oklch(0.4 0.135 262);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.95 0.006 250);
+  --secondary: oklch(0.953 0.007 262);
   --secondary-foreground: oklch(0.22 0.03 260);
-  --muted: oklch(0.95 0.006 250);
+  --muted: oklch(0.953 0.007 262);
   /* F80: 0.52 measured ~3.5:1 against the near-white background/card, below
      AA's 4.5:1 for normal text; darkened to restore contrast. */
-  --muted-foreground: oklch(0.46 0.03 255);
-  --accent: oklch(0.95 0.006 250);
+  --muted-foreground: oklch(0.46 0.025 262);
+  --accent: oklch(0.945 0.01 262);
   --accent-foreground: oklch(0.22 0.03 260);
   --destructive: oklch(0.57 0.22 27);
   --destructive-foreground: oklch(1 0 0);
@@ -125,8 +157,8 @@
   --destructive-text: oklch(0.46 0.21 27);
   --border: oklch(0.91 0.01 250);
   /* v2 (C-02): 3:1 non-text contrast for input/select/checkbox borders. */
-  --input: oklch(0.655 0.01 250);
-  --ring: oklch(0.33 0.12 255);
+  --input: oklch(0.63 0.015 262);
+  --ring: oklch(0.5 0.17 262);
 
   /* v2 status tokens: base for tints (/10), borders (/30), dots; -text for text and icons. */
   --success: oklch(0.696 0.17 162.48);
@@ -136,32 +168,40 @@
   --info: oklch(0.685 0.169 237.323);
   --info-text: oklch(0.443 0.11 240.79);
 
-  --sidebar: oklch(1 0 0);
+  --sidebar: oklch(0.96 0.007 262);
   --sidebar-foreground: oklch(0.18 0.03 260);
-  --sidebar-primary: oklch(0.33 0.12 255);
+  --sidebar-primary: oklch(0.4 0.135 262);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.95 0.006 250);
+  --sidebar-accent: oklch(0.925 0.012 262);
   --sidebar-accent-foreground: oklch(0.22 0.03 260);
   --sidebar-border: oklch(0.91 0.01 250);
-  --sidebar-ring: oklch(0.33 0.12 255);
+  --sidebar-ring: oklch(0.5 0.17 262);
 }
 
 .dark {
-  /* Core 6-Tone Palette (Dark) */
-  /* Canvas: #0B0F17, Surface: #111827, Hairline: #1F2937, Ink Primary: #F1F5F9, Ink Muted: #94A3B8, Anchor Steel: #3B82F6 */
-  --background: oklch(0.14 0.02 260);
-  --foreground: oklch(0.96 0.005 250);
-  --card: oklch(0.19 0.025 260);
+  /* Dark: sidebar < canvas < panel < popover, each step lighter. */
+  --elevation-1: 0 1px 2px oklch(0 0 0 / 0.3);
+  --elevation-2:
+    inset 0 1px 0 oklch(1 0 0 / 0.04), 0 2px 6px -1px oklch(0 0 0 / 0.35);
+  --elevation-3:
+    inset 0 1px 0 oklch(1 0 0 / 0.05), 0 10px 24px -6px oklch(0 0 0 / 0.5);
+  --elevation-4:
+    inset 0 1px 0 oklch(1 0 0 / 0.06), 0 24px 48px -12px oklch(0 0 0 / 0.6);
+  --scrim: oklch(0.1 0.01 262 / 0.65);
+
+  --background: oklch(0.175 0.012 262);
+  --foreground: oklch(0.95 0.005 262);
+  --card: oklch(0.215 0.014 262);
   --card-foreground: oklch(0.96 0.005 250);
-  --popover: oklch(0.19 0.025 260);
+  --popover: oklch(0.255 0.016 262);
   --popover-foreground: oklch(0.96 0.005 250);
-  --primary: oklch(0.62 0.19 250);
-  --primary-foreground: oklch(0.14 0.02 260);
-  --secondary: oklch(0.25 0.025 260);
+  --primary: oklch(0.76 0.11 258);
+  --primary-foreground: oklch(0.19 0.04 262);
+  --secondary: oklch(0.29 0.018 262);
   --secondary-foreground: oklch(0.96 0.005 250);
-  --muted: oklch(0.25 0.025 260);
-  --muted-foreground: oklch(0.72 0.02 255);
-  --accent: oklch(0.25 0.025 260);
+  --muted: oklch(0.265 0.016 262);
+  --muted-foreground: oklch(0.735 0.018 262);
+  --accent: oklch(0.31 0.02 262);
   --accent-foreground: oklch(0.96 0.005 250);
   --destructive: oklch(0.52 0.22 25);
   --destructive-foreground: oklch(1 0 0);
@@ -169,9 +209,9 @@
      measured ~3.0:1 on dark cards; this raises it above 4.5:1 without
      touching the solid destructive button's background. */
   --destructive-text: oklch(0.74 0.17 25);
-  --border: oklch(0.26 0.02 260);
-  --input: oklch(0.5 0.02 260);
-  --ring: oklch(0.62 0.19 250);
+  --border: oklch(0.315 0.016 262);
+  --input: oklch(0.56 0.02 262);
+  --ring: oklch(0.76 0.11 258);
 
   --success: oklch(0.696 0.17 162.48);
   --success-text: oklch(0.905 0.093 164.15);
@@ -180,19 +220,51 @@
   --info: oklch(0.685 0.169 237.323);
   --info-text: oklch(0.901 0.058 230.902);
 
-  --sidebar: oklch(0.19 0.025 260);
+  --sidebar: oklch(0.155 0.012 262);
   --sidebar-foreground: oklch(0.96 0.005 250);
-  --sidebar-primary: oklch(0.62 0.19 250);
-  --sidebar-primary-foreground: oklch(0.14 0.02 260);
-  --sidebar-accent: oklch(0.25 0.025 260);
+  --sidebar-primary: oklch(0.76 0.11 258);
+  --sidebar-primary-foreground: oklch(0.19 0.04 262);
+  --sidebar-accent: oklch(0.25 0.016 262);
   --sidebar-accent-foreground: oklch(0.96 0.005 250);
-  --sidebar-border: oklch(0.26 0.02 260);
-  --sidebar-ring: oklch(0.62 0.19 250);
+  --sidebar-border: oklch(0.27 0.014 262);
+  --sidebar-ring: oklch(0.76 0.11 258);
 }
 
 @layer base {
   * {
     border-color: var(--color-border);
+  }
+
+  /* Keeps a focused or linked element clear of the sticky header and the phone tab bar. */
+  html {
+    scroll-padding-top: calc(var(--header-height) + 1rem);
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  @media (min-width: 48rem) {
+    html {
+      scroll-padding-bottom: 1rem;
+    }
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* A control never gets wider than its row, whatever the text size. */
+  button,
+  input,
+  select,
+  textarea {
+    max-width: 100%;
   }
 
   body {
@@ -215,7 +287,7 @@
   /* Clear, high-contrast keyboard focus indicators */
   :focus-visible {
     outline: 2px solid var(--color-ring);
-    outline-offset: 1px;
+    outline-offset: 2px;
   }
 
   /* Inset focus in dense table cells, buttons, and inputs to prevent border/overflow clipping */
@@ -240,14 +312,13 @@
 }
 
 /*
- * Type scale (docs/design/DESIGN.md §3). Added in step 1; screens adopt them in later steps.
- * Body stays on text-sm (14px). Nothing is set below 12px.
+ * Type scale (docs/design/DESIGN.md §3). Body is text-sm (14px). Nothing is set below 12px.
  */
 @utility text-page-title {
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 @utility text-section {
@@ -260,4 +331,71 @@
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
+}
+
+/* The one panel look: use this instead of repeating radius, border, fill and shadow. */
+@utility surface {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-card);
+  box-shadow: var(--shadow-xs);
+}
+
+/* Break time on the Home day line: striped, so it reads without colour. */
+@utility day-line-break {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--color-warning) 0 4px,
+    var(--color-card) 4px 8px
+  );
+}
+
+@utility layer-header {
+  z-index: var(--layer-header);
+}
+
+@utility layer-tabbar {
+  z-index: var(--layer-tabbar);
+}
+
+@utility layer-overlay {
+  z-index: var(--layer-overlay);
+}
+
+@utility layer-skip-link {
+  z-index: var(--layer-skip-link);
+}
+
+/*
+ * Windows High Contrast removes box-shadow, which is how most controls draw their focus ring, so
+ * draw a real outline there. Unlayered so it beats the outline-none utilities.
+ */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+  }
+
+  [aria-current="page"],
+  [aria-checked="true"],
+  [data-state="active"][role="tab"] {
+    outline: 1px solid CanvasText;
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0.2;
+    transform: translateY(16px);
+  }
 }

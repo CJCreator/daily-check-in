@@ -48,10 +48,7 @@ export function ScheduledJobsHealth() {
   );
 
   return (
-    <section
-      aria-labelledby="scheduled-jobs-heading"
-      className="rounded-md border bg-card"
-    >
+    <section aria-labelledby="scheduled-jobs-heading" className="surface">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
         <div>
           <h2 id="scheduled-jobs-heading" className="text-xs font-semibold">

@@ -85,7 +85,7 @@ function NotificationsPage() {
             Mark all as read
           </Button>
         </div>
-        <ul className="divide-y rounded-md border bg-card">
+        <ul className="divide-y surface">
           {shown.map((item) => {
             const dest = getNotificationDestination(item);
             return (

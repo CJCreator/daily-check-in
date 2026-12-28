@@ -135,7 +135,7 @@ export function LeaveBalancesPanel({
           className="py-8"
         >
           {() => (
-            <div className="overflow-hidden rounded-md border bg-card">
+            <div className="overflow-hidden surface">
               <div
                 tabIndex={0}
                 role="region"

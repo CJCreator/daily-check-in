@@ -87,7 +87,10 @@ export function UnconfirmedDaysSection() {
     },
   });
 
-  if (query.isSuccess && query.data.length === 0) return null;
+  // Hidden while loading too: showing the heading first and then removing it moved the page.
+  if (query.isPending || (query.isSuccess && query.data.length === 0)) {
+    return null;
+  }
 
   const start = (day: UnconfirmedDay, mode: Mode) => {
     setOpen({ day, mode });
@@ -117,7 +120,7 @@ export function UnconfirmedDaysSection() {
             items.map((day) => (
               <div
                 key={day.sessionId}
-                className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+                className="surface p-3.5 text-card-foreground"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">

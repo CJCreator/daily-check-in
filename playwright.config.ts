@@ -22,6 +22,9 @@ const PHONE_SPECS = [
   "**/tests/a11y/mobile-core.spec.ts",
 ];
 
+/** Screenshot comparisons. They have their own project so no other run can fail on a pixel. */
+const VISUAL_SPECS = ["**/tests/visual/**/*.spec.ts"];
+
 /**
  * Playwright Test Configuration for Daily Check-In
  * Covers E2E User Journeys (Tier 3, ~5%) and Accessibility Testing (NFR-7)
@@ -37,7 +40,18 @@ export default defineConfig({
   timeout: 90_000,
   expect: {
     timeout: 15_000,
+    // threshold: how different one pixel's colour may be (absorbs anti-aliasing).
+    // maxDiffPixels: how many pixels may differ. A count, not a share of the page, so a small
+    // broken control on a large screen still fails.
+    toHaveScreenshot: {
+      threshold: 0.05,
+      maxDiffPixels: 60,
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+    },
   },
+  snapshotPathTemplate: "{testDir}/visual/baselines/{arg}-{platform}{ext}",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -63,13 +77,13 @@ export default defineConfig({
     {
       name: "e2e-chromium",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: PHONE_SPECS,
+      testIgnore: [...PHONE_SPECS, ...VISUAL_SPECS],
       grepInvert: /@flaky|@quarantine/,
     },
     {
       name: "quarantine",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: PHONE_SPECS,
+      testIgnore: [...PHONE_SPECS, ...VISUAL_SPECS],
       grep: /@flaky|@quarantine/,
     },
     {
@@ -82,6 +96,13 @@ export default defineConfig({
       },
       testMatch: PHONE_SPECS,
       grepInvert: /@flaky|@quarantine/,
+    },
+    {
+      // Run with `bun run test:visual`. Accept intended changes with `bun run test:visual:update`
+      // and review the changed images like code.
+      name: "visual",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: VISUAL_SPECS,
     },
   ],
 

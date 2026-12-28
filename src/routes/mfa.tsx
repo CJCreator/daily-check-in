@@ -396,7 +396,7 @@ function MfaPage() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10">
-      <main className="w-full max-w-sm rounded-md border bg-card p-6 text-card-foreground">
+      <main className="w-full max-w-sm surface p-6 text-card-foreground">
         <h1 className="text-base font-semibold tracking-tight">
           Two-step sign-in
         </h1>

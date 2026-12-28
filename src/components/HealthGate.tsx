@@ -81,7 +81,7 @@ export function HealthGate({ children }: { children: ReactNode }) {
       {status === "down" && (
         <aside
           role="alert"
-          className="sticky top-0 z-50 flex items-center justify-between gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground shadow-xs backdrop-blur"
+          className="sticky top-0 layer-overlay flex items-center justify-between gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-foreground shadow-xs backdrop-blur"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="size-4 shrink-0 text-warning-text" />

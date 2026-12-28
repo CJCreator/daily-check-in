@@ -24,7 +24,7 @@ export function SettingsPanel({
 
   return (
     <form
-      className="flex flex-wrap items-end gap-4 rounded-md border bg-card p-4 text-card-foreground"
+      className="flex flex-wrap items-end gap-4 surface p-4 text-card-foreground"
       onSubmit={(e) => {
         e.preventDefault();
         saveSettings.mutate({

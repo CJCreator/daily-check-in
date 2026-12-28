@@ -84,7 +84,7 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
               className={cn("mt-0", activeTab !== tabKey && "hidden")}
             >
               {activeTab === tabKey && (
-                <DataTableFrame className="rounded-md border bg-card text-card-foreground">
+                <DataTableFrame className="surface text-card-foreground">
                   <table className="w-full text-sm">
                     <thead className="bg-muted/60 text-xs">
                       <tr>

@@ -121,7 +121,7 @@ export function ExitPolicyPanel({
 
   return (
     <>
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
@@ -238,7 +238,7 @@ export function ExitPolicyPanel({
         )}
       </div>
 
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Notice period and gratuity
@@ -368,7 +368,7 @@ export function ExitPolicyPanel({
         )}
       </div>
 
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">

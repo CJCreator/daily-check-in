@@ -315,7 +315,7 @@ export function PayslipTable({
       {/* Desktop 14-column spreadsheet (lg:block) */}
       <div
         ref={containerRef}
-        className="hidden lg:block max-h-[70vh] overflow-auto rounded-md border border-border bg-card text-card-foreground shadow-none"
+        className="hidden lg:block max-h-[70vh] overflow-auto surface text-card-foreground"
       >
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">
@@ -624,17 +624,14 @@ export function PayslipTable({
       {/* Mobile & Tablet Compact Card List (< lg) */}
       <div className="lg:hidden space-y-2.5">
         {payslips.length === 0 ? (
-          <div className="rounded-md border border-border bg-card p-6 text-center text-xs text-muted-foreground shadow-none">
+          <div className="surface p-6 text-center text-xs text-muted-foreground">
             No payslips calculated yet — select "Recalculate wages" to compute
             payable days and deductions.
           </div>
         ) : (
           <>
             {pagedPayslips.map((payslip) => (
-              <div
-                key={payslip.id}
-                className="rounded-md border border-border bg-card p-3 text-xs shadow-none space-y-2"
-              >
+              <div key={payslip.id} className="surface p-3 text-xs space-y-2">
                 {/* Header: Employee Name & Net Pay / Form 16 */}
                 <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2">
                   <div>

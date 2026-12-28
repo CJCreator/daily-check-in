@@ -8,7 +8,7 @@ import { useMyAssets } from "./useAssets";
 export function MyAssetsSection() {
   const query = useMyAssets();
   return (
-    <section className="rounded-md border bg-card text-card-foreground md:col-span-2">
+    <section className="surface text-card-foreground md:col-span-2">
       <header className="border-b px-4 py-3">
         <h2 className="text-sm font-semibold">My assets</h2>
       </header>

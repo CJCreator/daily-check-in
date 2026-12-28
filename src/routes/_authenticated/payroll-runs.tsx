@@ -254,10 +254,10 @@ function HrPayrollRunsPage() {
 
   return (
     <AppShell wide title="Payroll Runs">
-      <section className="mb-6 flex flex-wrap items-end gap-2 rounded-md border border-border/80 bg-card p-4 shadow-xs">
-        <div className="space-y-1.5">
+      <section className="mb-6 surface flex flex-wrap items-end gap-4 p-5">
+        <div className="min-w-0 max-w-full space-y-1.5">
           <label
-            className="text-xs font-medium text-muted-foreground"
+            className="block text-xs font-medium text-muted-foreground"
             htmlFor="run-month"
           >
             Period
@@ -268,12 +268,12 @@ function HrPayrollRunsPage() {
             value={month}
             max={previousMonthKey()}
             onChange={(e) => setMonth(e.target.value)}
-            className="h-8 w-44 text-xs"
+            className="w-44"
           />
         </div>
-        <div className="space-y-1.5">
+        <div className="min-w-0 max-w-full space-y-1.5">
           <label
-            className="text-xs font-medium text-muted-foreground"
+            className="block text-xs font-medium text-muted-foreground"
             htmlFor="run-team"
           >
             Scope
@@ -282,7 +282,7 @@ function HrPayrollRunsPage() {
             id="run-team"
             value={teamId}
             onChange={(e) => setTeamId(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs tabular-nums max-md:h-11"
+            className="h-10 w-44 rounded-md border border-input bg-card px-3 text-sm shadow-xs max-md:h-11"
           >
             <option value="">All employees</option>
             {teams.map((t) => (
@@ -293,7 +293,6 @@ function HrPayrollRunsPage() {
           </select>
         </div>
         <Button
-          size="sm"
           onClick={() => createRun.mutate()}
           disabled={createRun.isPending}
         >
@@ -309,7 +308,10 @@ function HrPayrollRunsPage() {
           <QueryState
             query={runsQuery}
             className="py-4"
-            empty={{ heading: "No payroll runs recorded yet." }}
+            empty={{
+              heading: "No payroll runs yet",
+              subtext: "Choose a month above and create a draft run.",
+            }}
           >
             {() => (
               <RunHistory
@@ -323,109 +325,95 @@ function HrPayrollRunsPage() {
         </aside>
 
         <div className="min-w-0">
-          <QueryState
-            query={runsQuery}
-            className="py-4"
-            empty={{
-              heading:
-                "Pick a run from the list, or create a draft run for a month.",
-            }}
-          >
-            {() =>
-              selected && (
-                <>
-                  {hasConflicts && (
-                    <ConflictsBanner
-                      conflicts={conflicts}
-                      teamName={teamName}
-                      setSelectedId={setSelectedId}
-                    />
-                  )}
-                  {/* needs_recalc arrives with 0134; before it the column is absent and this hides. */}
-                  <RecalcBanner
-                    needsRecalc={selected.needs_recalc}
-                    status={selected.status}
-                  />
-                  <RunToolbar
-                    selected={selected}
-                    payslips={payslips}
-                    teamName={teamName}
-                    hasConflicts={hasConflicts}
-                    actionPending={action.isPending}
-                    deletePending={deleteRunMutation.isPending}
-                    isExportingBank={isExportingBank}
-                    isExportingReport={isExportingReport}
-                    onRecalculate={() => action.mutate("calculate")}
-                    onOpenFinalize={() => setFinalizeModalOpen(true)}
-                    onOpenPublish={() => setPublishModalOpen(true)}
-                    onOpenReopen={() => setReopenModalOpen(true)}
-                    onOpenDelete={() => setDeleteModalOpen(true)}
-                    handleExportRegister={handleExportRegister}
-                    handleExportBank={handleExportBank}
-                    handleExportReport={handleExportReport}
-                  />
+          {runsQuery.isSuccess && selected && (
+            <>
+              {hasConflicts && (
+                <ConflictsBanner
+                  conflicts={conflicts}
+                  teamName={teamName}
+                  setSelectedId={setSelectedId}
+                />
+              )}
+              {/* needs_recalc arrives with 0134; before it the column is absent and this hides. */}
+              <RecalcBanner
+                needsRecalc={selected.needs_recalc}
+                status={selected.status}
+              />
+              <RunToolbar
+                selected={selected}
+                payslips={payslips}
+                teamName={teamName}
+                hasConflicts={hasConflicts}
+                actionPending={action.isPending}
+                deletePending={deleteRunMutation.isPending}
+                isExportingBank={isExportingBank}
+                isExportingReport={isExportingReport}
+                onRecalculate={() => action.mutate("calculate")}
+                onOpenFinalize={() => setFinalizeModalOpen(true)}
+                onOpenPublish={() => setPublishModalOpen(true)}
+                onOpenReopen={() => setReopenModalOpen(true)}
+                onOpenDelete={() => setDeleteModalOpen(true)}
+                handleExportRegister={handleExportRegister}
+                handleExportBank={handleExportBank}
+                handleExportReport={handleExportReport}
+              />
 
-                  {selected.status === "finalized" &&
-                    !!me?.userId &&
-                    (selected as { prepared_by_user_id?: string | null })
-                      .prepared_by_user_id === me.userId && (
-                      <OwnerPublishBar runId={selected.id} />
-                    )}
+              {selected.status === "finalized" &&
+                !!me?.userId &&
+                (selected as { prepared_by_user_id?: string | null })
+                  .prepared_by_user_id === me.userId && (
+                  <OwnerPublishBar runId={selected.id} />
+                )}
 
-                  {selected.status === "draft" && blockers.length > 0 && (
-                    <BlockersPanel
-                      blockers={blockers}
-                      overrideSalary={overrideSalary}
-                      forceLop={forceLop}
-                    />
-                  )}
+              {selected.status === "draft" && blockers.length > 0 && (
+                <BlockersPanel
+                  blockers={blockers}
+                  overrideSalary={overrideSalary}
+                  forceLop={forceLop}
+                />
+              )}
 
-                  {selected.items_requiring_attention &&
-                    selected.items_requiring_attention.length > 0 && (
-                      <AttentionPanel selected={selected} />
-                    )}
+              {selected.items_requiring_attention &&
+                selected.items_requiring_attention.length > 0 && (
+                  <AttentionPanel selected={selected} />
+                )}
 
-                  <QueryState query={payslipsQuery} className="py-4">
-                    {() => (
-                      <>
-                        {payslips.length > 0 && (
-                          <StatRow className="mb-4">
-                            <Stat label="Employees" value={payslips.length} />
-                            <Stat
-                              label="Gross pay"
-                              value={formatInr(totals.gross)}
-                            />
-                            <Stat
-                              label="Total deductions"
-                              value={formatInr(totals.gross - totals.net)}
-                            />
-                            <Stat
-                              label="Net pay"
-                              value={formatInr(totals.net)}
-                            />
-                          </StatRow>
-                        )}
-                        <PayslipTable
-                          selected={selected}
-                          payslips={payslips}
-                          pagedPayslips={pagedPayslips}
-                          totals={totals}
-                          viewMode={viewMode}
-                          setViewMode={setViewMode}
-                          currentPage={currentPage}
-                          totalPages={totalPages}
-                          setPage={setPage}
-                          pageSize={PAGE_SIZE}
-                          openItemizedModal={openItemizedModal}
-                          saveDeduction={saveDeduction}
+              <QueryState query={payslipsQuery} className="py-4">
+                {() => (
+                  <>
+                    {payslips.length > 0 && (
+                      <StatRow className="mb-4">
+                        <Stat label="Employees" value={payslips.length} />
+                        <Stat
+                          label="Gross pay"
+                          value={formatInr(totals.gross)}
                         />
-                      </>
+                        <Stat
+                          label="Total deductions"
+                          value={formatInr(totals.gross - totals.net)}
+                        />
+                        <Stat label="Net pay" value={formatInr(totals.net)} />
+                      </StatRow>
                     )}
-                  </QueryState>
-                </>
-              )
-            }
-          </QueryState>
+                    <PayslipTable
+                      selected={selected}
+                      payslips={payslips}
+                      pagedPayslips={pagedPayslips}
+                      totals={totals}
+                      viewMode={viewMode}
+                      setViewMode={setViewMode}
+                      currentPage={currentPage}
+                      totalPages={totalPages}
+                      setPage={setPage}
+                      pageSize={PAGE_SIZE}
+                      openItemizedModal={openItemizedModal}
+                      saveDeduction={saveDeduction}
+                    />
+                  </>
+                )}
+              </QueryState>
+            </>
+          )}
         </div>
       </div>
 
@@ -658,7 +646,7 @@ function ConfirmOnlyPayrollPage() {
 
   return (
     <AppShell wide title="Payroll Runs">
-      <p className="mb-4 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground">
+      <p className="mb-4 surface px-4 py-2.5 text-xs text-muted-foreground">
         Confirm-only view. HR prepares and finalizes payroll; you check the
         totals and publish. Times are in IST.
       </p>
@@ -797,7 +785,7 @@ function PayrollOwnerCard() {
 
   if (!settings.data) return null;
   return (
-    <section className="space-y-3 rounded-md border border-border/80 bg-card p-4 text-xs">
+    <section className="space-y-3 surface p-4 text-xs">
       <div>
         <h3 className="text-sm font-semibold text-foreground">Payroll owner</h3>
         <p className="text-muted-foreground">

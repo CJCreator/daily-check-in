@@ -26,7 +26,7 @@ export function SweepsTab({
       <QueryState query={latestCronResult}>
         {(latestCron) => (
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Check schedule
               </div>
@@ -39,7 +39,7 @@ export function SweepsTab({
               </div>
             </div>
 
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Last check result
               </div>
@@ -68,7 +68,7 @@ export function SweepsTab({
               </div>
             </div>
 
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Requests handled last time
               </div>
@@ -86,7 +86,7 @@ export function SweepsTab({
       </QueryState>
 
       {/* Run history table */}
-      <div className="overflow-hidden rounded-md border bg-card">
+      <div className="overflow-hidden surface">
         <div className="border-b px-4 py-2.5 text-xs font-semibold">
           Recent runs (latest 50)
         </div>

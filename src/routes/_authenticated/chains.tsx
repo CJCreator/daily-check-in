@@ -237,7 +237,7 @@ function ChainsPage() {
                         return (
                           <div
                             key={code.id}
-                            className="overflow-hidden rounded-md border bg-card text-card-foreground"
+                            className="overflow-hidden surface text-card-foreground"
                           >
                             <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
                               <StatusChip

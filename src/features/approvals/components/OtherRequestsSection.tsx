@@ -29,10 +29,7 @@ export function OtherRequestsSection({
       </h2>
       <div className="space-y-2">
         {others.map((request) => (
-          <div
-            key={request.id}
-            className="rounded-md border border-border bg-card p-3 text-card-foreground shadow-none"
-          >
+          <div key={request.id} className="surface p-3 text-card-foreground">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">
                 {nameById.get(request.employee_id) ?? "Employee"}

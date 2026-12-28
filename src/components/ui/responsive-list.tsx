@@ -35,7 +35,7 @@ export function ListCard({
   return (
     <div
       className={cn(
-        "rounded-md border bg-card p-3.5 text-card-foreground shadow-xs",
+        "rounded-lg border bg-card p-4 text-card-foreground shadow-xs",
         className,
       )}
     >

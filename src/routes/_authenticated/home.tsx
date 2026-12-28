@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useEffect, useState } from "react";
 
+import { holdsAtLeast } from "@/lib/permissions";
 import { AppShell } from "@/components/AppShell";
 import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
@@ -37,6 +38,10 @@ function HomePage() {
   const { data: me, isError: meError } = useQuery(meQuery);
   const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
   const showTeam = canSeeTeamBlock(me?.roles ?? []);
+  // The same rule the server applies in getAttentionStrip, so nobody else sees a loading tile.
+  const showAttention =
+    holdsAtLeast(me?.roles ?? [], "people.edit", "org") ||
+    holdsAtLeast(me?.roles ?? [], "payroll.publish", "org");
   const [secondaryReady, setSecondaryReady] = useState(false);
 
   useEffect(() => {
@@ -67,21 +72,19 @@ function HomePage() {
 
   return (
     <AppShell wide={true} title="Home">
-      <div className="space-y-6 pb-12">
-        <AttentionStrip />
+      <div className="space-y-8 pb-12">
+        {showAttention && <AttentionStrip />}
         <section aria-label="Me" className="space-y-4">
-          {showTeam && (
-            <h2 className="text-sm font-bold text-foreground">Me</h2>
-          )}
+          {showTeam && <h2 className="text-section">Me</h2>}
           <CockpitHome />
         </section>
 
         {showTeam && (
           <section
             aria-label="Team"
-            className="space-y-4 border-t border-border pt-6"
+            className="space-y-4 border-t border-border pt-8"
           >
-            <h2 className="text-sm font-bold text-foreground">Team</h2>
+            <h2 className="text-section">Team</h2>
             {secondaryReady ? (
               <TeamBlock />
             ) : (

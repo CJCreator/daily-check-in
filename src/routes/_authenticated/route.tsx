@@ -128,51 +128,45 @@ function AuthenticatedLayout() {
   );
 }
 
-// Same sizes as AppShell: a 44px-button header row (py-2), then <main> at the page's own width.
+// Same sizes as AppShell: the sidebar, a 64px header, then <main> at the page's own width.
 function AuthenticatedPendingSkeleton() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const wide = findNavRoute(pathname) && getContentLayout(pathname) === "wide";
+  const block = "motion-safe:animate-pulse rounded-md bg-muted";
   return (
     <div
-      className="min-h-screen bg-background text-foreground"
+      className="min-h-dvh bg-background text-foreground min-[1280px]:pl-(--sidebar-width)"
       data-testid="authenticated-pending-skeleton"
       role="status"
       aria-busy="true"
     >
       <span className="sr-only">Loading…</span>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
-          <div className="flex items-center gap-3">
-            <div className="h-6 w-28 motion-safe:animate-pulse rounded bg-muted" />
-            <div className="hidden min-[1280px]:flex items-center gap-2">
-              <div className="h-4 w-12 motion-safe:animate-pulse rounded bg-muted" />
-              <div className="h-4 w-20 motion-safe:animate-pulse rounded bg-muted" />
-              <div className="h-4 w-16 motion-safe:animate-pulse rounded bg-muted" />
-            </div>
-          </div>
-          <div className="flex h-11 items-center gap-2">
+      <div className="fixed inset-y-0 left-0 hidden w-(--sidebar-width) flex-col gap-3 border-r border-sidebar-border bg-sidebar p-6 min-[1280px]:flex">
+        <div className={`mb-4 h-7 w-32 ${block}`} />
+        {[24, 28, 24, 20, 28].map((width, i) => (
+          <div
+            key={i}
+            className={`h-5 ${block}`}
+            style={{ width: `${width * 0.25}rem` }}
+          />
+        ))}
+      </div>
+      <header className="sticky top-0 layer-header border-b border-border bg-background">
+        <div className="mx-auto flex h-(--header-height) max-w-[1600px] items-center justify-between gap-2 px-4 md:px-8">
+          <div className={`h-8 w-28 md:h-11 md:w-64 ${block}`} />
+          <div className="flex items-center gap-2">
+            <div className={`h-7 w-20 ${block}`} />
             {/* allowed exception: avatar skeleton */}
-            <div className="h-7 w-7 motion-safe:animate-pulse rounded-full bg-muted" />
-            <div className="h-7 w-16 motion-safe:animate-pulse rounded bg-muted" />
+            <div className="size-8 motion-safe:animate-pulse rounded-full bg-muted" />
           </div>
         </div>
       </header>
-      <main
-        className={`mx-auto px-4 pt-6 pb-20 md:pb-6 space-y-4 ${
-          wide ? "max-w-[1600px]" : "max-w-3xl"
-        }`}
-      >
-        <div className="mb-5 flex items-center justify-between">
-          <div className="h-6 w-48 motion-safe:animate-pulse rounded bg-muted" />
-          <div className="h-8 w-24 motion-safe:animate-pulse rounded bg-muted" />
+      <main className="mx-auto max-w-[1600px] px-4 pt-6 pb-20 md:px-8 md:pt-8 md:pb-6">
+        <div className={wide ? "space-y-6" : "max-w-3xl space-y-6"}>
+          <div className={`h-8 w-48 ${block}`} />
+          <div className="surface h-40 motion-safe:animate-pulse" />
+          <div className="surface h-64 motion-safe:animate-pulse" />
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
-          <div className="h-20 motion-safe:animate-pulse rounded-md border bg-card/40" />
-        </div>
-        <div className="h-64 motion-safe:animate-pulse rounded-md border bg-card/40" />
       </main>
     </div>
   );

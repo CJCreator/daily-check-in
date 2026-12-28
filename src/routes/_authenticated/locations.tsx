@@ -118,7 +118,7 @@ function LocationsPage() {
           </p>
           <QueryState query={locations}>
             {(rows) => (
-              <DataTableFrame className="rounded-md border bg-card text-card-foreground">
+              <DataTableFrame className="surface text-card-foreground">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/60 text-xs">
                     <tr>

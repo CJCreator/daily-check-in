@@ -94,7 +94,7 @@ function BalancesImportPage() {
           defaults to &quot;{DEFAULT_REASON}&quot;.
         </p>
 
-        <section className="space-y-2 rounded-md border bg-card p-4">
+        <section className="space-y-2 surface p-4">
           <h2 className="text-sm font-semibold">1. Template</h2>
           <p className="text-sm text-muted-foreground">
             One row per active employee and leave type that keeps a balance.
@@ -128,7 +128,7 @@ function BalancesImportPage() {
           </QueryState>
         </section>
 
-        <section className="space-y-3 rounded-md border bg-card p-4">
+        <section className="space-y-3 surface p-4">
           <h2 className="text-sm font-semibold">2. Upload and check</h2>
           <input
             ref={fileInput}
@@ -224,7 +224,7 @@ function BalancesImportPage() {
         </section>
 
         {flow.phase === "done" && (
-          <section className="space-y-3 rounded-md border bg-card p-4">
+          <section className="space-y-3 surface p-4">
             <h2 className="text-sm font-semibold">3. Result</h2>
             <ResultPanel results={flow.results} onAgain={flow.reset} />
             {flow.error && (

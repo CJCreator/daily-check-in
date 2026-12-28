@@ -10,7 +10,7 @@ export function ShiftStatusBadge({ active, className }: ShiftStatusBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-meta whitespace-nowrap",
         active
           ? "bg-success/10 border-success/30 text-success-text"
           : "bg-warning/10 border-warning/30 text-warning-text",

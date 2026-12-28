@@ -14,7 +14,7 @@ import { formatMinutes } from "@/lib/worktime";
 export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Headcount</span>
           <Users className="size-4 text-primary" />
@@ -25,7 +25,7 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         <p className="text-xs text-muted-foreground">Active employees</p>
       </div>
 
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Checked in</span>
           <CheckCircle2 className="size-4 text-success-text" />
@@ -47,7 +47,7 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         </p>
       </div>
 
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Productive hours</span>
           <Clock className="size-4 text-info-text" />
@@ -58,7 +58,7 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         <p className="text-xs text-muted-foreground">Net worked time</p>
       </div>
 
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Total breaks</span>
           <Coffee className="size-4 text-warning-text" />
@@ -71,7 +71,7 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         </p>
       </div>
 
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Total lunch</span>
           <Utensils className="size-4 text-info-text" />
@@ -84,7 +84,7 @@ export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
         </p>
       </div>
 
-      <div className="rounded-md border bg-card p-3 shadow-none">
+      <div className="surface p-3">
         <div className="flex items-center justify-between text-muted-foreground">
           <span className="text-xs font-medium">Not checked in</span>
           <Building2 className="size-4 text-muted-foreground" />

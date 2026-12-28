@@ -28,7 +28,7 @@ export function EmployeeFilterBar({
   return (
     <>
       {/* Directory Search & Filter Controls */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border/70 bg-card p-3 shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 surface p-3">
         <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-[280px]">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
@@ -50,7 +50,7 @@ export function EmployeeFilterBar({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">Team:</span>
             <select
               aria-label="Filter by team"
@@ -67,7 +67,7 @@ export function EmployeeFilterBar({
               ))}
             </select>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <span className="text-xs text-muted-foreground">Sort:</span>
             <select
               aria-label="Sort by"

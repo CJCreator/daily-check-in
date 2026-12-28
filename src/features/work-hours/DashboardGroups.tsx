@@ -76,10 +76,7 @@ export function DashboardGroups({
               };
 
             return (
-              <div
-                key={dept.department}
-                className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
-              >
+              <div key={dept.department} className="overflow-hidden surface">
                 {/* Department Header */}
                 <div className="relative flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-4 py-3 transition-colors hover:bg-muted/60">
                   <GroupToggle
@@ -238,7 +235,7 @@ export function DashboardGroups({
               return (
                 <div
                   key={team.teamId ?? "unassigned"}
-                  className="overflow-hidden rounded-md border border-border bg-card shadow-xs"
+                  className="overflow-hidden surface"
                 >
                   <div className="relative flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3 transition-colors hover:bg-muted/50">
                     <GroupToggle
@@ -305,7 +302,7 @@ export function DashboardGroups({
 
       {/* Flat List Mode */}
       {viewMode === "flat" && (
-        <div className="overflow-hidden rounded-md border border-border bg-card shadow-xs">
+        <div className="overflow-hidden surface">
           <EmployeeTable
             employees={filteredFlatEmployees}
             isHr={isHr}

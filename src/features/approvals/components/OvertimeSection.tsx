@@ -115,7 +115,10 @@ export function OvertimeSection() {
     },
   });
 
-  if (query.isSuccess && query.data.length === 0) return null;
+  // Hidden while loading too: showing the heading first and then removing it moved the page.
+  if (query.isPending || (query.isSuccess && query.data.length === 0)) {
+    return null;
+  }
 
   return (
     <>
@@ -134,10 +137,7 @@ export function OvertimeSection() {
         >
           {(items) =>
             items.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
-              >
+              <div key={item.id} className="surface p-3.5 text-card-foreground">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">
                     {item.employee_name}

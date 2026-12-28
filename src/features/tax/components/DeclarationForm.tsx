@@ -520,7 +520,7 @@ export function DeclarationForm({
       </div>
 
       {/* Real-time Side-by-Side Tax regime comparison (F-04 / E-01) */}
-      <div className="rounded-md border border-border bg-card p-4 space-y-4 shadow-none">
+      <div className="surface p-4 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/70">
           <div>
             <h3 className="text-sm font-semibold text-foreground">
@@ -857,7 +857,7 @@ export function DeclarationForm({
       )}
 
       {/* Proof Documents Section */}
-      <div className="rounded-md border border-border bg-card p-4 space-y-4">
+      <div className="surface p-4 space-y-4">
         <div className="border-b pb-2">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
             <FileText className="h-4 w-4 text-primary" />

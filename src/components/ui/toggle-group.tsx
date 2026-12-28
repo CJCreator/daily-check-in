@@ -76,7 +76,7 @@ export function ToggleGroup<V extends string>({
       role="radiogroup"
       aria-label={label}
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border border-input bg-muted p-1",
+        "inline-flex items-center gap-1 rounded-md border border-border bg-muted p-1",
         className,
       )}
     >
@@ -97,11 +97,11 @@ export function ToggleGroup<V extends string>({
             onClick={() => onValueChange(option.value)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
-              "inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded px-3 text-sm font-medium transition-colors max-md:min-h-[44px] max-md:min-w-[44px]",
+              "inline-flex min-h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-colors max-md:min-h-[44px] max-md:min-w-[44px]",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               "disabled:pointer-events-none disabled:opacity-50",
               checked
-                ? "bg-background text-foreground shadow-sm"
+                ? "bg-card text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

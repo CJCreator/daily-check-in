@@ -42,7 +42,7 @@ export function DbHealthTab({
         <div className="space-y-4">
           {/* Status Summary Banner */}
           <div className="grid gap-3 sm:grid-cols-4">
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Data setup status
               </div>
@@ -68,7 +68,7 @@ export function DbHealthTab({
               </div>
             </div>
 
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Checks run
               </div>
@@ -80,7 +80,7 @@ export function DbHealthTab({
               </div>
             </div>
 
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Passed
               </div>
@@ -93,7 +93,7 @@ export function DbHealthTab({
               </div>
             </div>
 
-            <div className="rounded-md border bg-card p-3">
+            <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">
                 Problems found
               </div>
@@ -261,7 +261,7 @@ export function DbHealthTab({
           </div>
 
           {/* Checks Table / Cards */}
-          <div className="overflow-hidden rounded-md border bg-card">
+          <div className="overflow-hidden surface">
             <div className="border-b px-4 py-2.5 text-xs font-semibold">
               All checks
             </div>

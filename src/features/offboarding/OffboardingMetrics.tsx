@@ -13,7 +13,7 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
     <>
       {/* Metric Cards Banner */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-md border bg-card p-4 text-card-foreground">
+        <div className="surface p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
               Serving notice
@@ -28,7 +28,7 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
           </p>
         </div>
 
-        <div className="rounded-md border bg-card p-4 text-card-foreground">
+        <div className="surface p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
               Clearance pending
@@ -43,7 +43,7 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
           </p>
         </div>
 
-        <div className="rounded-md border bg-card p-4 text-card-foreground">
+        <div className="surface p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
               Settlement drafted
@@ -58,7 +58,7 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
           </p>
         </div>
 
-        <div className="rounded-md border bg-card p-4 text-card-foreground">
+        <div className="surface p-4 text-card-foreground">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted-foreground">
               Settled and archived

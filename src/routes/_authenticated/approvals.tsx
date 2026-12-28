@@ -207,7 +207,7 @@ function ApprovalsPage() {
           approver. A request stuck on its last step goes to HR and is never
           approved automatically.
         </p>
-        <div className="flex items-center gap-1 rounded bg-muted/60 px-2 py-0.5 text-xs font-mono">
+        <div className="hidden items-center gap-1 rounded bg-muted/60 md:flex px-2 py-0.5 text-xs font-mono">
           <kbd className="font-semibold text-foreground">J</kbd>/
           <kbd className="font-semibold text-foreground">K</kbd> navigate •{" "}
           <kbd className="font-semibold text-foreground">A</kbd> approve •{" "}

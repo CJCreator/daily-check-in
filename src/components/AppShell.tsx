@@ -3,24 +3,11 @@ import logoMark from "@/assets/logo-mark-cropped.png";
 import { isArchivedStatus } from "@/lib/fnf";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CalendarCheck,
-  CheckSquare,
-  ChevronDown,
-  FileText,
-  Home,
-  LayoutGrid,
-  LogOut,
-  Menu,
-  Search,
-  ShieldAlert,
-  User,
-  Wallet,
-  X,
-} from "lucide-react";
+import { LayoutGrid, LogOut, Menu, Search, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { AppNav, navIcon } from "@/components/AppNav";
 import { CommandPalette } from "@/components/CommandPalette";
 import { announce } from "@/components/LiveAnnouncer";
 import { LeaveSheetHost } from "@/components/leave/LeaveSheetHost";
@@ -43,12 +30,6 @@ import {
   SheetDescription,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { supabase } from "@/integrations/supabase/client";
 import {
   codesQuery,
@@ -84,8 +65,7 @@ import {
   getManageHubs,
   getMobileBarNav,
   getPageTitle,
-  getPrimaryNavSplit,
-  type NavPath,
+  getPrimaryNav,
 } from "@/lib/nav";
 import {
   HR_ADMIN_IDLE_TIMEOUT_MS,
@@ -102,44 +82,18 @@ import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 /** Employees are signed out after 8 idle hours (HR and managers have shorter timeouts in security.ts). */
 const EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 
-const BAR_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "/home": Home,
-  "/mark": CalendarCheck,
-  "/requests": FileText,
-  "/approvals": CheckSquare,
-  "/my-payslips": Wallet,
-  "/my-documents": FileText,
-  "/profile": User,
-};
+const TAB =
+  "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-meta text-muted-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+// A bar on top as well as the colour, so the current tab does not rely on colour alone.
+const TAB_ACTIVE =
+  "font-semibold text-primary before:absolute before:inset-x-4 before:top-0 before:h-0.5 before:bg-primary";
 
-function NavLink({
-  to,
-  label,
-  onClick,
-  onPrefetch,
-  className,
-}: {
-  to: NavPath;
-  label: string;
-  onClick?: () => void;
-  onPrefetch?: () => void;
-  className?: string;
-}) {
-  return (
-    <Link
-      to={to}
-      onClick={onClick}
-      onMouseEnter={onPrefetch}
-      onFocus={onPrefetch}
-      className={cn(
-        "rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-      activeProps={{ className: "bg-accent text-foreground font-semibold" }}
-    >
-      {label}
-    </Link>
-  );
+/** First letters of the first and last name, for the avatar. */
+function initialsOf(name: string): string {
+  const words = name.split(/[\s@.]+/).filter(Boolean);
+  const first = words[0]?.[0] ?? "?";
+  const last = words.length > 1 ? (words[words.length - 1]?.[0] ?? "") : "";
+  return (first + last).toUpperCase();
 }
 
 export function AppShell({
@@ -169,9 +123,7 @@ export function AppShell({
 
   // One menu list drives the header, the mobile bar, the headings and the page width.
   const navOpts = { skipLevelOverride, isSettledAlumni };
-  // `main` always shows in the header. `more` (Payslips, Documents) folds into a menu on laptop widths.
-  const { main: mainNav, more: moreNav } = getPrimaryNavSplit(roles, navOpts);
-  const primaryNav = [...mainNav, ...moreNav];
+  const primaryNav = getPrimaryNav(roles, navOpts);
   const mobileBarNav = getMobileBarNav(roles, navOpts);
   const manageHubs = getManageHubs(roles, navOpts);
   const launcherLabel = getLauncherLabel(manageHubs);
@@ -180,6 +132,13 @@ export function AppShell({
   const isWide = findNavRoute(pathname)
     ? getContentLayout(pathname) === "wide"
     : Boolean(wide);
+
+  const parentHub = manageHubs.find((hub) =>
+    hub.links.some((link) => link.to === pathname),
+  );
+  const personName = me?.employee?.name ?? me?.email ?? "";
+  const roleNames =
+    roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") || "—";
 
   const isHr = holdsAtLeast(roles, "people.edit", "org");
   const isManagerOrLead =
@@ -402,179 +361,117 @@ export function AppShell({
     };
   }, [timeoutMs]);
 
+  const brand = (
+    <Link
+      to="/home"
+      aria-label="CheckInDaily home"
+      onMouseEnter={() => handlePrefetch("/home")}
+      className="flex min-h-11 items-center gap-2.5 rounded-md text-base font-semibold tracking-tight text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {profile?.logo_url && !logoFailed ? (
+        <img
+          src={profile.logo_url}
+          alt=""
+          width={28}
+          height={28}
+          className="size-7 rounded-sm object-contain select-none"
+          onError={() => setLogoFailed(true)}
+        />
+      ) : (
+        <img
+          src={logoMark}
+          alt=""
+          width={28}
+          height={28}
+          className="size-7 object-contain select-none dark:brightness-0 dark:invert"
+        />
+      )}
+      <span className="whitespace-nowrap max-sm:sr-only">CheckInDaily</span>
+    </Link>
+  );
+
+  // Theme and sign-out are rare, so they sit at the foot of the menu instead of the top bar.
+  const menuFooter = (
+    <div className="flex items-center justify-between gap-1 border-t border-sidebar-border p-3">
+      <ThemeToggle />
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={requestSignOut}
+        aria-label="Sign out"
+        title="Sign out"
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <LogOut className="size-4" />
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-background text-foreground antialiased">
+    <div className="min-h-dvh bg-background text-foreground antialiased min-[1280px]:pl-(--sidebar-width)">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2.5 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-xs focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:layer-skip-link focus:rounded-md focus:bg-primary focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-primary-foreground focus:shadow-sm focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-2">
-          <div className="flex items-center gap-3">
+
+      {/* Sidebar from 1280px. Below that the same menu opens as a drawer. */}
+      <aside className="fixed inset-y-0 left-0 hidden w-(--sidebar-width) flex-col border-r border-sidebar-border bg-sidebar min-[1280px]:flex">
+        <div className="flex h-(--header-height) shrink-0 items-center px-6">
+          {brand}
+        </div>
+        <AppNav
+          label="Main"
+          primary={primaryNav}
+          hubs={manageHubs}
+          onPrefetch={handlePrefetch}
+          className="flex-1"
+        />
+        {menuFooter}
+      </aside>
+
+      <header className="sticky top-0 layer-header border-b border-border bg-background/90 backdrop-blur">
+        <div className="mx-auto flex min-h-(--header-height) max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 md:px-8">
+          <div className="flex items-center gap-3 min-[1280px]:hidden">
             {/* Menu button for tablets and small laptops. Phones use the bottom bar instead, so
                 there is only one way to open the menu at each width. */}
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
               onClick={() => setMobileOpen(true)}
-              className="text-muted-foreground hover:text-foreground max-md:hidden min-[1280px]:hidden"
+              className="-ml-3 text-muted-foreground hover:text-foreground max-md:hidden min-[1280px]:hidden"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-drawer"
               aria-haspopup="dialog"
             >
-              <Menu className="size-4" />
+              <Menu className="size-5" />
             </Button>
-            <Link
-              to="/home"
-              aria-label="CheckInDaily home"
-              onMouseEnter={() => handlePrefetch("/home")}
-              className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
-            >
-              {profile?.logo_url && !logoFailed ? (
-                <img
-                  src={profile.logo_url}
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="size-5 rounded object-contain select-none"
-                  onError={() => setLogoFailed(true)}
-                />
-              ) : (
-                <img
-                  src={logoMark}
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="size-6 object-contain select-none dark:brightness-0 dark:invert"
-                />
-              )}
-              <span className="hidden whitespace-nowrap sm:inline">
-                CheckInDaily
-              </span>
-            </Link>
-
-            {/* Header links from 1280px. Payslips and Documents sit in the More menu until 1400px. */}
-            <nav
-              aria-label="Main"
-              className="hidden min-[1280px]:flex items-center gap-1"
-            >
-              {mainNav.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  label={item.label}
-                  onPrefetch={() => handlePrefetch(item.to)}
-                />
-              ))}
-              {moreNav.map((item) => (
-                <span key={item.to} className="hidden min-[1400px]:inline-flex">
-                  <NavLink
-                    to={item.to}
-                    label={item.label}
-                    onPrefetch={() => handlePrefetch(item.to)}
-                  />
-                </span>
-              ))}
-
-              {/* One menu: the Manage hubs, plus the More links while they are hidden from the bar. */}
-              {(manageHubs.length > 0 || moreNav.length > 0) && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        manageHubs.length === 0 && "min-[1400px]:hidden",
-                      )}
-                      aria-label={`Open ${launcherLabel.toLowerCase()} menu`}
-                    >
-                      <LayoutGrid className="size-3.5 text-primary" />
-                      <span>{launcherLabel}</span>
-                      <ChevronDown className="size-3 opacity-60" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="start"
-                    className="w-80 p-3 shadow-sm border bg-popover"
-                  >
-                    {moreNav.length > 0 && (
-                      <div className="min-[1400px]:hidden pb-2 mb-2 border-b">
-                        <div className="px-2 pb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                          {launcherLabel === "Manage" ? "More pages" : "Pages"}
-                        </div>
-                        {moreNav.map((item) => (
-                          <DropdownMenuItem key={item.to} asChild>
-                            <Link
-                              to={item.to}
-                              className="w-full text-xs cursor-pointer rounded px-2 py-1 hover:bg-accent"
-                            >
-                              {item.label}
-                            </Link>
-                          </DropdownMenuItem>
-                        ))}
-                      </div>
-                    )}
-                    {manageHubs.length > 0 && (
-                      <>
-                        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 pb-2 border-b">
-                          {launcherLabel === "Manage"
-                            ? "Management hubs"
-                            : "More"}
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 pt-2">
-                          {manageHubs.map((hub) => (
-                            <div key={hub.id} className="space-y-1">
-                              <div className="px-2 text-xs font-semibold text-foreground">
-                                {hub.label}
-                              </div>
-                              <div className="space-y-0.5">
-                                {hub.links.map((link) => (
-                                  <DropdownMenuItem key={link.to} asChild>
-                                    <Link
-                                      to={link.to}
-                                      className="w-full text-xs cursor-pointer rounded px-2 py-1 hover:bg-accent"
-                                    >
-                                      {link.label}
-                                    </Link>
-                                  </DropdownMenuItem>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </nav>
+            {brand}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            {/* Command Palette Trigger (Cmd+K / Ctrl+K) */}
-            {/* The shortcut hint sits outside the button so the button's name matches its text. */}
-            <div className="flex items-center gap-1.5 rounded-md border border-input bg-background/50 px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground min-h-[44px]">
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="flex min-h-[44px] items-center gap-1.5 cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="Search…"
-                title={`Search and commands (${shortcutLabel})`}
-              >
-                <Search className="size-3.5" />
-                <span className="hidden md:inline">Search…</span>
-              </button>
-              <kbd
-                aria-hidden="true"
-                className="hidden md:inline-flex pointer-events-none h-4 select-none items-center gap-0.5 rounded border bg-muted px-1 font-mono text-xs font-medium text-muted-foreground"
-              >
-                {shortcutLabel}
-              </kbd>
-            </div>
+          {/* The shortcut hint sits outside the button so the button's name matches its text. */}
+          <div className="relative ml-auto text-muted-foreground min-[1280px]:ml-0 min-[1280px]:mr-auto">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-2.5 rounded-md text-sm transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-64 md:justify-start md:border md:border-input md:bg-card md:px-3 md:shadow-xs"
+              aria-label="Search…"
+              title={`Search and commands (${shortcutLabel})`}
+            >
+              <Search className="size-4 shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline">Search…</span>
+            </button>
+            <kbd
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-sm border bg-muted px-1.5 py-0.5 font-sans text-meta select-none md:block"
+            >
+              {shortcutLabel}
+            </kbd>
+          </div>
 
+          <div className="flex items-center gap-1 sm:gap-2">
             {me?.employee && (
               <Link
                 to="/home"
@@ -583,38 +480,33 @@ export function AppShell({
                     ? "Your shift is running. Open Home to check out."
                     : "You have not checked in today. Open Home to check in."
                 }
-                className="hidden min-[360px]:inline-flex hover:opacity-90 transition-opacity"
+                className="hidden min-h-11 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[360px]:inline-flex"
               >
                 <ShiftStatusBadge active={isClockedIn} />
               </Link>
             )}
-
+            <NotificationBell />
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
               title="View your profile"
-              className="hidden max-w-[9rem] sm:block hover:opacity-80 transition-opacity cursor-pointer text-left"
+              className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2.5 rounded-md text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2"
             >
-              <div className="truncate text-xs font-medium leading-tight underline decoration-dotted underline-offset-2">
-                {me?.employee?.name ?? me?.email}
-              </div>
-              <div className="truncate text-xs leading-tight text-muted-foreground">
-                {roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") ||
-                  "—"}
-              </div>
+              <span
+                aria-hidden="true"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-meta text-primary"
+              >
+                {initialsOf(personName)}
+              </span>
+              <span className="max-w-36 max-sm:sr-only">
+                <span className="block truncate text-xs font-semibold leading-tight">
+                  {personName}
+                </span>{" "}
+                <span className="block truncate text-meta text-muted-foreground">
+                  {roleNames}
+                </span>
+              </span>
             </button>
-            <ThemeToggle />
-            <NotificationBell />
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={requestSignOut}
-              aria-label="Sign out"
-              title="Sign out"
-              className="shrink-0 text-muted-foreground hover:text-foreground"
-            >
-              <LogOut className="size-4" />
-            </Button>
           </div>
         </div>
       </header>
@@ -623,71 +515,77 @@ export function AppShell({
       <main
         id="main-content"
         tabIndex={-1}
-        className={cn(
-          "mx-auto px-4 pt-6 pb-20 md:pb-6 outline-none",
-          isWide ? "max-w-[1600px]" : "max-w-3xl",
-        )}
+        className="mx-auto max-w-[1600px] px-4 pt-6 pb-20 outline-none md:px-8 md:pt-8 md:pb-6"
       >
-        {accessNotice && (
-          <div
-            role="status"
-            className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
-          >
-            <ShieldAlert
-              className="mt-0.5 size-4 shrink-0 text-warning-text"
-              aria-hidden="true"
-            />
-            <p className="flex-1">
-              <span className="font-medium">{ACCESS_DENIED_NOTICE}.</span> Your
-              role doesn&apos;t include that page. Ask your HR admin if you
-              think you should have access.
-            </p>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Dismiss notice"
-              onClick={() => setAccessNotice(false)}
+        {/* Narrow pages stay on the same left edge as wide ones, so the title never jumps. */}
+        <div className={cn(!isWide && "max-w-3xl")}>
+          {accessNotice && (
+            <div
+              role="status"
+              className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
             >
-              <X />
-            </Button>
-          </div>
-        )}
-        {(pageTitle || actions) && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            {pageTitle && (
-              <h1 className="text-base font-semibold tracking-tight">
-                {pageTitle}
-              </h1>
-            )}
-            {actions}
-          </div>
-        )}
-        <ErrorBoundary
-          boundaryName="AppShellContentBoundary"
-          onReset={() => {
-            queryClient.invalidateQueries();
-          }}
-        >
-          {children}
-        </ErrorBoundary>
+              <ShieldAlert
+                className="mt-0.5 size-4 shrink-0 text-warning-text"
+                aria-hidden="true"
+              />
+              <p className="flex-1">
+                <span className="font-medium">{ACCESS_DENIED_NOTICE}.</span>{" "}
+                Your role doesn&apos;t include that page. Ask your HR admin if
+                you think you should have access.
+              </p>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Dismiss notice"
+                onClick={() => setAccessNotice(false)}
+              >
+                <X />
+              </Button>
+            </div>
+          )}
+          {(pageTitle || actions) && (
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+              {pageTitle && (
+                <div className="min-w-0">
+                  {/* Where this page lives in the menu; left out when it would only repeat the title. */}
+                  {parentHub && parentHub.label !== pageTitle && (
+                    <p className="mb-1 text-xs text-muted-foreground">
+                      {parentHub.label}
+                    </p>
+                  )}
+                  <h1 className="text-page-title">{pageTitle}</h1>
+                </div>
+              )}
+              {actions}
+            </div>
+          )}
+          <ErrorBoundary
+            boundaryName="AppShellContentBoundary"
+            onReset={() => {
+              queryClient.invalidateQueries();
+            }}
+          >
+            {children}
+          </ErrorBoundary>
+        </div>
       </main>
 
       {/* Mobile bottom bar: the role-aware tabs from getMobileBarNav, then Manage or More */}
       <nav
         aria-label="Mobile primary navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 flex h-14 items-center justify-around border-t border-border bg-background/95 backdrop-blur px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 layer-tabbar flex items-stretch justify-around border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         {mobileBarNav.map((item) => {
-          const Icon = BAR_ICONS[item.to] ?? LayoutGrid;
+          const Icon = navIcon(item.to);
           return (
             <Link
               key={item.to}
               to={item.to}
               onMouseEnter={() => handlePrefetch(item.to)}
-              className="flex flex-1 flex-col items-center justify-center py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              activeProps={{ className: "text-primary font-semibold" }}
+              className={TAB}
+              activeProps={{ className: TAB_ACTIVE }}
             >
-              <Icon className="size-4" />
+              <Icon className="size-5" aria-hidden="true" />
               <span>{item.label}</span>
             </Link>
           );
@@ -697,83 +595,34 @@ export function AppShell({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-controls="mobile-nav-drawer"
-          className={cn(
-            "flex flex-1 flex-col items-center justify-center py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-            mobileOpen
-              ? "text-primary font-semibold"
-              : "text-muted-foreground hover:text-foreground",
-          )}
+          className={cn(TAB, "cursor-pointer", mobileOpen && TAB_ACTIVE)}
           aria-expanded={mobileOpen}
         >
-          <LayoutGrid className="size-4" />
+          <LayoutGrid className="size-5" aria-hidden="true" />
           <span>{launcherLabel}</span>
         </button>
       </nav>
 
-      {/* Navigation menu for widths where the header links do not fit */}
+      {/* The same menu as a drawer, for widths without the sidebar */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           id="mobile-nav-drawer"
           side="left"
-          className="overflow-y-auto p-4 pt-12 min-[1280px]:hidden"
+          className="flex flex-col gap-0 bg-sidebar p-0 pt-12 pb-[env(safe-area-inset-bottom)] min-[1280px]:hidden"
         >
           <SheetTitle className="sr-only">Navigation menu</SheetTitle>
           <SheetDescription className="sr-only">
             Main navigation links
           </SheetDescription>
-          <nav aria-label="Menu" className="flex flex-col gap-1">
-            <div className="px-2.5 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Main pages
-            </div>
-            {primaryNav.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                label={item.label}
-                onClick={() => setMobileOpen(false)}
-                onPrefetch={() => handlePrefetch(item.to)}
-                className="py-2.5"
-              />
-            ))}
-
-            {manageHubs.length > 0 && (
-              <div className="pt-2">
-                <div className="px-2.5 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  {launcherLabel === "Manage" ? "Management hubs" : "More"}
-                </div>
-                {manageHubs.map((hub) => (
-                  <div key={hub.id} className="py-1">
-                    <div className="px-2.5 text-xs font-semibold text-foreground">
-                      {hub.label}
-                    </div>
-                    <div className="flex flex-col gap-0.5 pt-0.5">
-                      {hub.links.map((link) => (
-                        <NavLink
-                          key={link.to}
-                          to={link.to}
-                          label={link.label}
-                          onClick={() => setMobileOpen(false)}
-                          className="py-2.5"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                setProfileOpen(true);
-              }}
-              className="mt-2 flex min-h-[44px] items-center gap-2 rounded-md border p-2 text-xs font-medium text-foreground hover:bg-accent"
-            >
-              <User className="size-4" />
-              <span>View my profile</span>
-            </button>
-          </nav>
+          <AppNav
+            label="Menu"
+            primary={primaryNav}
+            hubs={manageHubs}
+            onNavigate={() => setMobileOpen(false)}
+            onPrefetch={handlePrefetch}
+            className="flex-1"
+          />
+          {menuFooter}
         </SheetContent>
       </Sheet>
 

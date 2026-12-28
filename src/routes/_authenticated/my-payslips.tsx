@@ -94,7 +94,7 @@ function MyPayslipsPage() {
     <AppShell title="My Payslips">
       <div className="space-y-4">
         {/* Cockpit Operational Banner */}
-        <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+        <div className="surface flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <Landmark className="size-3.5 text-primary" />
             <span className="font-semibold text-foreground">
@@ -106,7 +106,9 @@ function MyPayslipsPage() {
             <span className="text-xs font-medium text-muted-foreground">
               {latest
                 ? `Latest payslip: ${monthLabel(latest.period_start.slice(0, 7))}`
-                : "No payslips yet"}
+                : payslipsQuery.isSuccess
+                  ? "No payslips yet"
+                  : null}
             </span>
           </div>
         </div>
@@ -164,7 +166,7 @@ function MyPayslipsPage() {
                   </div>
 
                   {/* Financial Totals */}
-                  <div className="rounded-md border bg-card p-4 shadow-xs flex flex-col justify-between space-y-2">
+                  <div className="surface p-4 flex flex-col justify-between space-y-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Total net pay
                     </span>
@@ -269,7 +271,7 @@ function MyPayslipsPage() {
                     </ListCard>
                   ))}
                   table={
-                    <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
+                    <DataTableFrame className="surface text-card-foreground">
                       <div className="px-4 py-3 border-b border-border/80 flex items-center justify-between">
                         <span className="text-xs font-bold uppercase tracking-wider text-foreground">
                           Published payslips
@@ -392,7 +394,7 @@ function MyPayslipsPage() {
         </QueryState>
 
         {form16Years.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 surface p-3 text-xs">
             <span className="font-semibold text-foreground">Form 16</span>
             {form16Years.map((fy) => (
               <Form16Button key={fy} financialYear={fy} />

@@ -150,7 +150,7 @@ function BulkUploadPage() {
       />
 
       {justAdded.length > 0 && (
-        <div className="mt-6 rounded-md border bg-card p-4">
+        <div className="mt-6 surface p-4">
           <h2 className="text-sm font-semibold">
             {plural(justAdded.length, "account")} added
           </h2>

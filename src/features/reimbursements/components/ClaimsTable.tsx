@@ -130,7 +130,7 @@ export function ClaimsTable({
           </ListCard>
         ))}
         table={
-          <DataTableFrame className="rounded-md border bg-card text-card-foreground shadow-xs">
+          <DataTableFrame className="surface text-card-foreground">
             <table className="w-full text-xs">
               <thead className="bg-muted/50">
                 <tr>

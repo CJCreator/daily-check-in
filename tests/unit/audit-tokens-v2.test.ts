@@ -17,8 +17,8 @@ describe("v2 design tokens", () => {
     expect(css).toContain("--success-text: oklch(0.905 0.093 164.15)");
   });
   it("uses the v2 input border values and keeps border", () => {
-    expect(css).toContain("--input: oklch(0.655 0.01 250)");
-    expect(css).toContain("--input: oklch(0.5 0.02 260)");
+    expect(css).toContain("--input: oklch(0.63 0.015 262)");
+    expect(css).toContain("--input: oklch(0.56 0.02 262)");
     expect(css).toContain("--border: oklch(0.91 0.01 250)");
   });
   it("inputs use a 2px focus ring and an invalid style", () => {

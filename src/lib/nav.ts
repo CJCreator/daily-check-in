@@ -63,8 +63,6 @@ type NavItem = {
   to: NavPath;
   label: string;
   children?: NavSubItem[];
-  /** True for primary-bar items the shell may collapse into "More" on narrow screens. */
-  secondary?: boolean;
 };
 
 export type SettingsGroupId =
@@ -98,11 +96,6 @@ type NavRoute = {
   /** Label in the alumni nav. Without one, settled alumni cannot open the route. */
   alumniLabel?: string;
   layout: ContentLayout;
-  /**
-   * Primary-bar item that can move into a "More" menu when the header is too narrow
-   * (about 1366px laptops). Ignored for settled alumni, whose four items always show.
-   */
-  secondary?: boolean;
   /** Listed on the /settings page, under `group`, with a one-line plain description. */
   settings?: { group: SettingsGroupId; description: string };
 };
@@ -160,7 +153,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
   {
     path: "/my-payslips",
     label: "Payslips",
-    secondary: true,
     paletteLabel: "My payslips",
     keywords: ["salary slip", "pay"],
     requires: SELF("payslip.view"),
@@ -171,7 +163,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
   {
     path: "/my-documents",
     label: "Documents",
-    secondary: true,
     paletteLabel: "My documents",
     keywords: ["exit letter", "files"],
     requires: SELF("documents.view"),
@@ -647,24 +638,7 @@ export function getPrimaryNav(roles: Role[], opts?: NavOptions): NavItem[] {
     .map((route) => ({
       to: route.path,
       label: labelFor(route, opts),
-      ...(route.secondary && !opts?.isSettledAlumni ? { secondary: true } : {}),
     }));
-}
-
-/**
- * The primary bar split for narrow headers: `main` always shows, `more` goes into a "More" menu
- * when the full bar does not fit (about 1366px). Alumni and people with no secondary item get an
- * empty `more`.
- */
-export function getPrimaryNavSplit(
-  roles: Role[],
-  opts?: NavOptions,
-): { main: NavItem[]; more: NavItem[] } {
-  const items = getPrimaryNav(roles, opts);
-  return {
-    main: items.filter((item) => !item.secondary),
-    more: items.filter((item) => item.secondary),
-  };
 }
 
 /** The mobile bottom bar: the first four primary items (alumni: their four items). */

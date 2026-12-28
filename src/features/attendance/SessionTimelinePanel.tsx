@@ -22,7 +22,7 @@ export function SessionTimelinePanel({
   timelineBreaks: WorkBreak[];
 }) {
   return (
-    <div className="mb-4 rounded-md border bg-card p-3.5 shadow-xs space-y-2">
+    <div className="mb-4 surface p-3.5 space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Clock className="size-3.5 text-primary" />
@@ -42,7 +42,7 @@ export function SessionTimelinePanel({
         empty={{
           heading: `No work sessions recorded for ${formatDayShortIst(timelineDate)}.`,
         }}
-        className="py-2"
+        className="min-h-16 py-2"
       >
         {(timelineSessions) => (
           <div className="divide-y divide-border/60">

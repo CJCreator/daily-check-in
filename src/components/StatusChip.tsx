@@ -170,7 +170,7 @@ export function StatusChip({
         title ?? (typeof displayLabel === "string" ? displayLabel : undefined)
       }
       className={cn(
-        "inline-flex items-center gap-1 rounded-[3px] border px-1.5 py-0.5 text-xs font-medium leading-none tabular-nums select-none",
+        "inline-flex items-center gap-1 rounded-sm border px-1.5 py-1 text-meta leading-none tabular-nums select-none",
         INTENT_STYLES[resolvedIntent],
         className,
       )}

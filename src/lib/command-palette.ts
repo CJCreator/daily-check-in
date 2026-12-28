@@ -145,7 +145,7 @@ export function getAllowedActionsForRoles(
       label: options?.isClockedIn ? "View today" : "Check in",
       description: options?.isClockedIn
         ? "View shift progress on Home"
-        : "1-action check-in and start work clock",
+        : "Record your start time for today",
       category: "Daily Actions",
       requiredPermission: "attendance.mark",
     });
@@ -154,8 +154,8 @@ export function getAllowedActionsForRoles(
   if (holdsAtLeast(roles, "leave.apply", "self")) {
     actions.push({
       id: "apply-leave",
-      label: "Apply for Leave",
-      description: "Submit a planned leave or attendance exception",
+      label: "Apply for leave",
+      description: "Request planned time off",
       category: "Daily Actions",
       requiredPermission: "leave.apply",
     });
@@ -164,10 +164,10 @@ export function getAllowedActionsForRoles(
   if (reaches("/approvals")) {
     actions.push({
       id: "approve-next",
-      label: "Approve Next Request",
+      label: "Approve next request",
       description: options?.waitingApprovals
         ? `${options.waitingApprovals} request(s) awaiting your decision`
-        : "Jump to pending approval queue",
+        : "Open the requests waiting for you",
       category: "Approvals",
       requiredPermission: "request.approve",
     });
@@ -176,7 +176,7 @@ export function getAllowedActionsForRoles(
   if (reaches("/employees")) {
     actions.push({
       id: "find-employee",
-      label: "Find Employee",
+      label: "Find employee",
       description: "Search employee directory and open profile",
       category: "Management",
       requiredPermission: "people.view",
@@ -186,8 +186,8 @@ export function getAllowedActionsForRoles(
   if (reaches("/payroll-runs")) {
     actions.push({
       id: "create-payroll-draft",
-      label: "Create Payroll Draft",
-      description: "Initialize and compute a new monthly payroll run",
+      label: "Create payroll draft",
+      description: "Start a payroll run for a month",
       category: "Payroll",
       requiredPermission: "payroll.run",
     });
@@ -196,7 +196,7 @@ export function getAllowedActionsForRoles(
   if (reaches("/onboard")) {
     actions.push({
       id: "onboard-employee",
-      label: "Onboard Employee",
+      label: "Onboard employee",
       description: "Set up a new employee's profile and invite them",
       category: "Management",
       requiredPermission: "people.onboard",

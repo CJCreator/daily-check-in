@@ -228,10 +228,7 @@ export function StuckRequestsSection({
             .reverse()
             .find((e) => ESCALATION_ACTIONS.has(e.action));
           return (
-            <div
-              key={request.id}
-              className="rounded-md border border-border bg-card p-3 text-card-foreground shadow-none"
-            >
+            <div key={request.id} className="surface p-3 text-card-foreground">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">
                   {nameById.get(request.employee_id) ?? "Employee"}

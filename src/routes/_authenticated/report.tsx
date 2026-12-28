@@ -283,7 +283,7 @@ function ReportPage() {
               </option>
             ))}
           </select>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
               aria-label="Previous month"
               variant="outline"
@@ -370,7 +370,7 @@ function ReportPage() {
       }
     >
       {/* Scope banner: who this report covers */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 surface px-4 py-2.5 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />
           <span className="font-semibold text-foreground">
@@ -384,14 +384,15 @@ function ReportPage() {
         </div>
         <div className="flex items-center gap-3">
           <span className="text-foreground font-medium">
-            {filtered.length} {filtered.length === 1 ? "employee" : "employees"}
+            {employeesQ.isSuccess &&
+              `${filtered.length} ${filtered.length === 1 ? "employee" : "employees"}`}
           </span>
         </div>
       </div>
 
       <a
         href="#report-totals"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:shadow-xs"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:layer-skip-link focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:ring-2 focus:ring-ring focus:shadow-xs"
       >
         Skip to monthly summary totals
       </a>

@@ -36,7 +36,9 @@ export function ReimbursementSection() {
   const [rejecting, setRejecting] = useState<ClaimRow | null>(null);
   const [reason, setReason] = useState("");
 
-  if (query.isSuccess && query.data.length === 0) return null;
+  if (query.isPending || (query.isSuccess && query.data.length === 0)) {
+    return null;
+  }
 
   return (
     <>
@@ -61,7 +63,7 @@ export function ReimbursementSection() {
             claims.map((claim) => (
               <div
                 key={claim.id}
-                className="rounded-md border border-border bg-card p-3.5 text-card-foreground shadow-none"
+                className="surface p-3.5 text-card-foreground"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">

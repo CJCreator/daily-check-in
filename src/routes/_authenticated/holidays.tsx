@@ -359,7 +359,7 @@ function HolidaysPage() {
         </div>
       }
     >
-      <div className="rounded-md border bg-card p-3.5 mb-4 text-card-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+      <div className="surface p-3.5 mb-4 text-card-foreground flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           Company holidays are counted as paid days in payroll, so they do not
           reduce anyone's payable days. Optional holidays are only paid when an
@@ -399,7 +399,7 @@ function HolidaysPage() {
         }}
       >
         {(allHolidays) => (
-          <DataTableFrame className="rounded-md border bg-card text-card-foreground">
+          <DataTableFrame className="surface text-card-foreground">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-xs">
                 <tr>

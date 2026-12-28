@@ -49,6 +49,6 @@ test("F35: fetchAll surfaces a query error", async () => {
   // REM-035: the raw database text is logged server-side and replaced with a fixed message.
   await assert.rejects(
     () => fetchAll(failing, 1000),
-    /Could not load attendance entry\./,
+    /Could not load this list\./,
   );
 });

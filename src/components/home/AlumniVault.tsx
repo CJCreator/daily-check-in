@@ -145,7 +145,7 @@ export function AlumniVault() {
 
   return (
     <div className="space-y-6 pb-12">
-      <div className="rounded-md border bg-card p-5">
+      <div className="surface p-5">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <ShieldCheck className="size-4 text-success-text" />
           Former employee documents
@@ -297,7 +297,7 @@ export function AlumniVault() {
         )}
       </div>
 
-      <div className="rounded-md border bg-card p-5">
+      <div className="surface p-5">
         <h3 className="text-sm font-semibold text-foreground">Payslips</h3>
         {payslips.length === 0 ? (
           <p className="mt-2 text-xs text-muted-foreground">

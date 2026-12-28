@@ -5,7 +5,7 @@ const Panel = ({ className, ref, ...props }: React.ComponentProps<"div">) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-md border border-border bg-card text-card-foreground shadow-none",
+      "rounded-lg border border-border bg-card text-card-foreground shadow-xs",
       className,
     )}
     {...props}
@@ -20,7 +20,7 @@ const PanelHeader = ({
 }: React.ComponentProps<"div">) => (
   <div
     ref={ref}
-    className={cn("flex items-center justify-between gap-2 p-3.5", className)}
+    className={cn("flex items-center justify-between gap-2 p-4", className)}
     {...props}
   />
 );
@@ -33,10 +33,7 @@ const PanelTitle = ({
 }: React.ComponentProps<"h3">) => (
   <h3
     ref={ref}
-    className={cn(
-      "text-sm font-medium leading-none tracking-tight text-foreground",
-      className,
-    )}
+    className={cn("text-section leading-tight text-foreground", className)}
     {...props}
   />
 );
@@ -60,7 +57,7 @@ const PanelContent = ({
   ref,
   ...props
 }: React.ComponentProps<"div">) => (
-  <div ref={ref} className={cn("p-3.5 pt-0", className)} {...props} />
+  <div ref={ref} className={cn("p-4 pt-0", className)} {...props} />
 );
 PanelContent.displayName = "PanelContent";
 
@@ -72,7 +69,7 @@ const PanelFooter = ({
   <div
     ref={ref}
     className={cn(
-      "flex items-center justify-between gap-2 border-t border-border/50 p-3.5",
+      "flex items-center justify-between gap-2 border-t border-border/50 p-4",
       className,
     )}
     {...props}

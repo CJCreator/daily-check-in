@@ -22,7 +22,7 @@ export function SlotSelector({
         value={selected}
         onValueChange={onSelect}
         options={SLOT_OPTIONS}
-        className="flex w-full [&>button]:min-h-11 [&>button]:flex-1"
+        className="flex w-full [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:flex-1 [&>button]:whitespace-normal max-sm:[&>button]:px-1"
       />
     </div>
   );

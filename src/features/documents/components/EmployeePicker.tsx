@@ -63,7 +63,7 @@ export function EmployeePicker({
       </p>
       <ul
         aria-label="Employees"
-        className="max-h-56 divide-y overflow-y-auto rounded-md border bg-card"
+        className="max-h-56 divide-y overflow-y-auto surface"
       >
         {shown.map((e) => {
           const selected = e.id === value;

@@ -278,7 +278,7 @@ export function HrWorkHoursDashboard() {
   return (
     <AppShell title={roleTitle} wide>
       {/* Time zone and standard shift */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 surface px-4 py-2.5 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" aria-hidden="true" />
           <span>All times are India time</span>
@@ -296,7 +296,7 @@ export function HrWorkHoursDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Date Picker & Prev/Today/Next Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-md border bg-card p-1 shadow-xs">
+            <div className="flex items-center surface p-1">
               <Button
                 variant="ghost"
                 size="icon-sm"

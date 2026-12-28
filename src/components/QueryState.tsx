@@ -2,6 +2,8 @@ import * as React from "react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+import { cn } from "@/lib/utils";
+
 const QueryErrorState = React.lazy(() => import("./QueryErrorState"));
 const QueryEmptyState = React.lazy(() => import("./QueryEmptyState"));
 
@@ -41,7 +43,10 @@ function DefaultLoadingFallback(props: {
   return (
     <div
       role="status"
-      className={`flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground ${props.className ?? ""}`}
+      className={cn(
+        "flex min-h-48 items-center justify-center gap-2 py-8 text-sm text-muted-foreground",
+        props.className,
+      )}
     >
       <span
         className="size-4 animate-spin rounded-full border-2 border-border border-t-foreground"

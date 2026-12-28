@@ -31,7 +31,7 @@ test.describe("HR: payroll runs", () => {
     await expect(
       page.getByRole("heading", { level: 2, name: "History" }),
     ).toBeVisible();
-    await expect(page.getByText("No payroll runs recorded yet.")).toBeVisible();
+    await expect(page.getByText("No payroll runs yet")).toBeVisible();
 
     screen.assertNoPageErrors();
   });

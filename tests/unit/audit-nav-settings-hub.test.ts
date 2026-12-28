@@ -3,8 +3,6 @@ import { describe, expect, it } from "bun:test";
 import {
   canReachPath,
   getNavForRole,
-  getPrimaryNav,
-  getPrimaryNavSplit,
   getSettingsHub,
   resolveGuardRedirect,
 } from "@/lib/nav";
@@ -56,19 +54,5 @@ describe("nav labels and shell metadata", () => {
     expect(labels).toContain("Approval steps");
     expect(labels).not.toContain("Approval Chains");
     expect(labels).toContain("People");
-  });
-
-  it("marks payslips and documents as secondary and splits the bar", () => {
-    const { main, more } = getPrimaryNavSplit(["employee"]);
-    expect(more.map((i) => i.to)).toEqual(["/my-payslips", "/my-documents"]);
-    expect(main.map((i) => i.to)).toContain("/home");
-    expect(main.length + more.length).toBe(getPrimaryNav(["employee"]).length);
-  });
-
-  it("never collapses alumni items", () => {
-    const { more } = getPrimaryNavSplit(["employee"], {
-      isSettledAlumni: true,
-    });
-    expect(more).toEqual([]);
   });
 });

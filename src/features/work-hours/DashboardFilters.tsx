@@ -41,7 +41,7 @@ export function DashboardFilters({
   allFilteredCount,
 }: DashboardFiltersProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border bg-card p-2.5">
+    <div className="flex flex-wrap items-center gap-2 surface p-2.5">
       <div className="relative min-w-[220px] flex-1">
         <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
         <Input

@@ -9,7 +9,7 @@ const StatRow = ({ className, children, ref, ...props }: StatRowProps) => (
   <div
     ref={ref}
     className={cn(
-      "grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3 rounded-md border border-border bg-card p-3 shadow-none",
+      "grid grid-cols-2 gap-4 sm:grid-cols-4 rounded-lg border border-border bg-card p-4 shadow-xs",
       className,
     )}
     {...props}
@@ -40,17 +40,15 @@ const Stat = ({
     className={cn("flex flex-col gap-0.5 min-w-0", className)}
     {...props}
   >
-    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground truncate">
-      {icon && (
-        <span className="shrink-0 text-muted-foreground/80">{icon}</span>
-      )}
+    <div className="flex items-center gap-1.5 text-meta text-muted-foreground">
+      {icon && <span className="shrink-0 text-muted-foreground">{icon}</span>}
       <span className="truncate">{label}</span>
     </div>
-    <div className="text-base font-semibold tracking-tight text-foreground tabular-nums truncate">
+    <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums truncate">
       {value}
     </div>
     {hint && (
-      <div className="text-xs text-muted-foreground/80 truncate">{hint}</div>
+      <div className="text-xs text-muted-foreground truncate">{hint}</div>
     )}
   </div>
 );

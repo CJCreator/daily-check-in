@@ -2,7 +2,6 @@ import { formatWeekdayDayIst } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  Activity,
   AlertTriangle,
   Briefcase,
   Building2,
@@ -24,7 +23,6 @@ import {
   isOffline,
   NO_INTERNET_MESSAGE,
 } from "@/components/ui/responsive-list";
-import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
 import {
   countUnmarkedPastWorkingDays,
   formatRollingDayCode,
@@ -63,6 +61,7 @@ import {
   endWorkBreak,
   startWorkBreak,
 } from "@/lib/worktime.functions";
+import { buildDayLine } from "@/lib/day-line";
 import { deriveDailyWorkSessions } from "@/lib/home-bootstrap";
 import { holdsAtLeast } from "@/lib/permissions";
 import { weekOffTest } from "@/lib/week-off";
@@ -71,6 +70,7 @@ import { requestRegularization } from "@/lib/regularization.functions";
 import { CorrectionDialog } from "@/features/attendance/CorrectionDialog";
 import { SlotSelector } from "@/features/attendance/SlotSelector";
 import { LeaveCollisionDialog } from "@/features/home/LeaveCollisionDialog";
+import { DayLine } from "@/features/home/DayLine";
 import { ScheduleRail } from "@/features/home/ScheduleRail";
 
 /** Toast for sighted users, plus a screen-reader announcement (failures are spoken at once). */
@@ -120,7 +120,9 @@ export function CockpitHome() {
       (monthEntriesResult.isPending &&
         monthEntriesResult.fetchStatus !== "idle"),
   };
-  const { data: requests = [] } = useQuery(myRequestsQuery(employeeId));
+  const { data: requests = [], isSuccess: requestsKnown } = useQuery(
+    myRequestsQuery(employeeId),
+  );
   // Viewer's own balances only: the org-wide query would expose every employee's chips to HR.
   const { data: balances = [] } = useQuery({
     ...ownLeaveBalancesQuery(employeeId),
@@ -131,7 +133,7 @@ export function CockpitHome() {
     enabled: !!employeeId,
   });
   // Split shifts: query all sessions for today
-  const { data: todaySessions = [] } = useQuery(
+  const { data: todaySessions = [], isSuccess: sessionsKnown } = useQuery(
     myWorkSessionsQuery(today, employeeId),
   );
   // Yesterday's sessions for auto-checkout anomaly detection (F-05 / E-03)
@@ -477,15 +479,19 @@ export function CockpitHome() {
   const targetMinsRem = targetMins % 60;
   const targetLabel = `${targetHours}h${targetMinsRem > 0 ? ` ${targetMinsRem}m` : ""}`;
 
-  const progressPercent = Math.min(
-    100,
-    Math.round((workedMins / targetMins) * 100),
-  );
+  const shiftStart = istInstant(today, shift.start);
+  const dayLine = buildDayLine({
+    shiftStart,
+    shiftEnd: new Date(shiftStart.getTime() + targetMins * 60_000),
+    sessions: todaySessions,
+    breaks,
+    now: new Date(),
+  });
 
   // An admin account with no employee record has nothing to check in, so show no punch controls.
   if (!meIsPending && !meError && me && !employee) {
     return (
-      <div className="rounded-md border bg-card p-5 text-sm text-muted-foreground">
+      <div className="surface p-6 text-sm text-muted-foreground">
         This account has no employee record, so there is nothing to check in.
         Use the menu to open your admin screens.
       </div>
@@ -505,26 +511,12 @@ export function CockpitHome() {
   }
 
   return (
-    <div className="space-y-4">
-      {/* Top Banner Notice */}
-      <div className="flex items-center justify-between rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
-        <div className="flex items-center gap-2">
-          <Activity className="size-3.5 text-primary" aria-hidden="true" />
-          <span>India time (IST)</span>
-          <span className="text-foreground font-medium">
-            • Shift length: {targetLabel}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <ShiftStatusBadge active={isSessionOpen} />
-        </div>
-      </div>
-
+    <div className="space-y-6">
       {/* Yesterday Auto-checkout Urgent Anomaly Banner (F-05 / E-03) */}
       {showYesterdayAnomalyBanner && (
         <div
           data-testid="yesterday-anomaly-banner"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-foreground shadow-xs"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-3.5 text-sm text-foreground"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
@@ -546,7 +538,7 @@ export function CockpitHome() {
             size="sm"
             data-testid="btn-regularize-yesterday"
             onClick={handleOpenRegularization}
-            className="shrink-0 font-medium text-xs min-h-11"
+            className="min-h-11 shrink-0"
           >
             Ask for a correction
           </Button>
@@ -555,7 +547,7 @@ export function CockpitHome() {
 
       {/* Auto-checkout Explanation Banner */}
       {hasAutoCheckedOut && (
-        <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 p-3.5 text-xs text-foreground shadow-xs">
+        <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 p-3.5 text-sm text-foreground">
           <AlertTriangle
             className="size-4 shrink-0 text-warning-text mt-0.5"
             aria-hidden="true"
@@ -575,9 +567,9 @@ export function CockpitHome() {
 
       {/* WFH Awaiting approval Notice */}
       {isWfhPending && (
-        <div className="flex items-center gap-2 rounded-md border border-info/30 bg-info/10 px-4 py-2 text-xs text-foreground shadow-xs">
+        <div className="flex items-center gap-2 rounded-md border border-info/30 bg-info/10 px-4 py-2 text-sm text-foreground">
           <Hourglass
-            className="size-3.5 text-info-text shrink-0"
+            className="size-4 text-info-text shrink-0"
             aria-hidden="true"
           />
           <span>
@@ -587,90 +579,73 @@ export function CockpitHome() {
         </div>
       )}
 
-      {/* Dual-Column Cockpit Layout */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        {/* LEFT COLUMN: Live Workstream & Shift Arc (5 cols) */}
-        <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-5 space-y-4">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-muted-foreground">
-                Today's work
-              </span>
-              {todayEntries.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {todayEntries.map((entry) => {
-                    const code = codeById.get(entry.code_id);
-                    return (
-                      <div
-                        key={entry.id || `${entry.date}-${entry.slot}`}
-                        className="flex items-center gap-1.5"
-                      >
-                        <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                          {code?.label || "Present"}
-                        </span>
-                        {entry.slot && entry.slot !== "full_day" && (
-                          <span
-                            data-testid="workstream-slot-badge"
-                            className="rounded-md bg-secondary px-1.5 py-0.5 text-xs font-semibold text-secondary-foreground"
-                          >
-                            {entry.slot === "first_half"
-                              ? "First half"
-                              : "Second half"}
-                          </span>
-                        )}
-                        {entry.approval_state === "applied" && (
-                          <span className="rounded-md bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-text">
-                            Awaiting approval
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Circular / Progress Arc Visual */}
-            <div className="my-5 flex flex-col items-center justify-center">
-              <div className="relative flex size-44 items-center justify-center rounded-full border-4 border-muted">
-                <svg
-                  aria-hidden="true"
-                  className="absolute inset-0 size-full -rotate-90"
-                  viewBox="0 0 100 100"
-                >
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="44"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="8"
-                    className="text-primary transition-all duration-700"
-                    strokeDasharray={276.46}
-                    strokeDashoffset={276.46 - (276.46 * progressPercent) / 100}
-                    strokeLinecap="round"
-                  />
-                </svg>
-
-                <div className="flex flex-col items-center text-center">
-                  <span className="text-2xl font-black tracking-tight font-mono">
-                    {formatMinutes(workedMins)}
-                  </span>
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {progressPercent}% of shift target
-                  </span>
-                  <span className="mt-1 text-xs text-muted-foreground font-mono">
-                    Breaks: {totalBreaks} min
-                  </span>
-                  {todaySessions.length > 1 && (
-                    <span className="mt-0.5 text-xs text-muted-foreground font-medium">
-                      Session {todaySessions.length}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <section
+          aria-labelledby="today-heading"
+          className="surface space-y-6 p-5 sm:p-6 lg:col-span-7"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="today-heading" className="text-section">
+              Today's work
+            </h2>
+            {/* Always one row tall, so the panel does not grow when the entry loads. */}
+            <div className="flex min-h-7 flex-wrap items-center gap-1.5">
+              {todayEntries.map((entry) => {
+                const code = codeById.get(entry.code_id);
+                return (
+                  <div
+                    key={entry.id || `${entry.date}-${entry.slot}`}
+                    className="flex items-center gap-1.5"
+                  >
+                    <span className="rounded-sm bg-primary/10 px-2 py-1 text-meta text-primary">
+                      {code?.label || "Present"}
                     </span>
-                  )}
-                </div>
-              </div>
+                    {entry.slot && entry.slot !== "full_day" && (
+                      <span
+                        data-testid="workstream-slot-badge"
+                        className="rounded-sm bg-secondary px-2 py-1 text-meta text-secondary-foreground"
+                      >
+                        {entry.slot === "first_half"
+                          ? "First half"
+                          : "Second half"}
+                      </span>
+                    )}
+                    {entry.approval_state === "applied" && (
+                      <span className="rounded-sm bg-warning/15 px-2 py-1 text-meta text-warning-text">
+                        Awaiting approval
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
+          </div>
 
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="flex items-baseline gap-2">
+                <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                  {/* A dash, not zero, until the sessions are read. */}
+                  {sessionsKnown ? formatMinutes(workedMins) : "—"}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  of {targetLabel}
+                </span>
+              </p>
+              <p className="text-xs tabular-nums text-muted-foreground">
+                Breaks: {totalBreaks} min
+                {todaySessions.length > 1 &&
+                  `, session ${todaySessions.length}`}
+              </p>
+            </div>
+            <DayLine
+              line={dayLine}
+              summary={`${sessionsKnown ? formatMinutes(workedMins) : "Unknown time"} worked of ${targetLabel}, ${totalBreaks} minutes of breaks. Shift ${shortTime(shift.start)} to ${shortTime(shift.end)}, India time.`}
+            />
+          </div>
+
+          {/* Tall enough for the check-in controls, so loading does not move the page. */}
+          <div className="min-h-44 min-[400px]:min-h-30">
             {/* One-action check-in controls and split shifts */}
             {monthEntriesResult.isError ? (
               // FE-12: after a failed load the day state is unknown, so do not offer check in.
@@ -690,7 +665,10 @@ export function CockpitHome() {
                 </Button>
               </div>
             ) : entriesQuery.isPending ? (
-              <LoadingState message="Loading today's attendance…" />
+              <LoadingState
+                message="Loading today's attendance…"
+                className="min-h-44 py-0 min-[400px]:min-h-30"
+              />
             ) : !myTodayEntry ||
               (!isSessionOpen && todaySessions.length === 0) ? (
               <div className="space-y-2">
@@ -698,22 +676,22 @@ export function CockpitHome() {
                   selected={selectedSlot}
                   onSelect={setSelectedSlot}
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid gap-2 min-[400px]:grid-cols-2">
                   <Button
                     onClick={() => handleStartDay("office")}
                     disabled={punchPending}
-                    className="gap-1.5 font-semibold text-xs min-h-11"
+                    className="h-auto min-h-12 whitespace-normal"
                   >
-                    <Building2 className="size-3.5" aria-hidden="true" /> Check
-                    in (Office)
+                    <Building2 className="size-4" aria-hidden="true" /> Check in
+                    (Office)
                   </Button>
                   <Button
                     variant="outline"
                     onClick={() => handleStartDay("wfh")}
                     disabled={punchPending}
-                    className="gap-1.5 font-medium text-xs min-h-11"
+                    className="h-auto min-h-12 whitespace-normal"
                   >
-                    <Briefcase className="size-3.5" /> Check in (WFH)
+                    <Briefcase className="size-4" /> Check in (WFH)
                   </Button>
                 </div>
                 {wfhCode?.requires_approval && (
@@ -730,15 +708,15 @@ export function CockpitHome() {
                     size="sm"
                     disabled={punchPending}
                     onClick={() => toggleBreak(openBreak?.kind || "break")}
-                    className="gap-1.5 text-xs flex-1 min-h-11"
+                    className="min-h-12 flex-1"
                   >
                     {openBreak ? (
                       <>
-                        <Play className="size-3.5 fill-current" /> Resume shift
+                        <Play className="size-4 fill-current" /> Resume shift
                       </>
                     ) : (
                       <>
-                        <Coffee className="size-3.5" /> Break
+                        <Coffee className="size-4" /> Break
                       </>
                     )}
                   </Button>
@@ -747,18 +725,18 @@ export function CockpitHome() {
                     size="sm"
                     disabled={!!openBreak || punchPending}
                     onClick={() => toggleBreak("lunch")}
-                    className="gap-1.5 text-xs flex-1 min-h-11"
+                    className="min-h-12 flex-1"
                   >
-                    <Utensils className="size-3.5" /> Lunch
+                    <Utensils className="size-4" /> Lunch
                   </Button>
                   <Button
                     variant="destructive"
                     size="sm"
                     disabled={punchPending}
                     onClick={handleCheckOut}
-                    className="gap-1.5 text-xs min-h-11"
+                    className="min-h-12 flex-1"
                   >
-                    <LogOut className="size-3.5" /> Check out
+                    <LogOut className="size-4" /> Check out
                   </Button>
                 </div>
               </div>
@@ -769,42 +747,37 @@ export function CockpitHome() {
                   role="status"
                   className="flex items-center justify-center gap-1.5 rounded-md border border-success/30 bg-success/10 p-2.5 text-center text-xs font-semibold text-success-text"
                 >
-                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
                   Checked out. {formatMinutes(workedMins)} logged today.
                 </div>
                 <SlotSelector
                   selected={selectedSlot}
                   onSelect={setSelectedSlot}
                 />
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid gap-2 min-[400px]:grid-cols-2 pt-1">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={punchPending}
                     onClick={() => handleStartDay("office")}
-                    className="min-h-11 gap-1.5 text-xs font-medium"
+                    className="h-auto min-h-12 whitespace-normal"
                   >
-                    <Play className="size-3.5" /> Check in again (Office)
+                    <Play className="size-4" /> Check in again (Office)
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={punchPending}
                     onClick={() => handleStartDay("wfh")}
-                    className="min-h-11 gap-1.5 text-xs font-medium"
+                    className="h-auto min-h-12 whitespace-normal"
                   >
-                    <Briefcase className="size-3.5" /> Check in again (WFH)
+                    <Briefcase className="size-4" /> Check in again (WFH)
                   </Button>
                 </div>
               </div>
             )}
           </div>
-
-          {/* Shift window (from employee override or org default) */}
-          <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
-            Shift {shortTime(shift.start)}–{shortTime(shift.end)}
-          </div>
-        </div>
+        </section>
 
         {/* RIGHT COLUMN: Interactive Schedule Rail & Inline Hub (7 cols) */}
         <ScheduleRail
@@ -813,6 +786,7 @@ export function CockpitHome() {
           codes={codes}
           today={today}
           requests={requests}
+          requestsKnown={requestsKnown}
           waitingCount={waitingCount}
           unmarkedPastWorkingDays={unmarkedPastWorkingDays}
           entriesQuery={entriesQuery}

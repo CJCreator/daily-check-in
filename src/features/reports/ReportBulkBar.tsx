@@ -26,7 +26,7 @@ export function ReportBulkBar({
   applyBulk,
 }: ReportBulkBarProps) {
   return (
-    <div className="sticky bottom-3 z-40 mt-3 rounded-md border border-border bg-card p-3 shadow-xs">
+    <div className="sticky bottom-20 z-20 md:bottom-3 mt-3 surface p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">
           {selected.size} {selected.size === 1 ? "day" : "days"} selected

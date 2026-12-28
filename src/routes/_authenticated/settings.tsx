@@ -50,7 +50,7 @@ function SettingsPage() {
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="block h-full rounded-md border border-border bg-card p-4 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="block h-full surface p-4 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="block text-sm font-medium text-foreground">
                         {item.label}

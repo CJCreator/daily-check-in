@@ -64,9 +64,9 @@ export function LeaveBalanceSummary({
   return (
     <section
       aria-labelledby="leave-balance-heading"
-      className="mb-4 rounded-md border bg-card p-3"
+      className="mb-4 surface p-5"
     >
-      <h2 id="leave-balance-heading" className="text-xs font-semibold">
+      <h2 id="leave-balance-heading" className="text-section">
         Your leave balance, {year}
       </h2>
       {lines.length > 0 && (

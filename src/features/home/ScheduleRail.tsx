@@ -32,6 +32,7 @@ export function ScheduleRail({
   codes,
   today,
   requests,
+  requestsKnown,
   waitingCount,
   unmarkedPastWorkingDays,
   entriesQuery,
@@ -42,6 +43,8 @@ export function ScheduleRail({
   codes: Parameters<typeof LeaveBalanceSummary>[0]["codes"];
   today: string;
   requests: { status: string }[];
+  /** False while loading and after a failed read, when a count of zero would be a guess. */
+  requestsKnown: boolean;
   waitingCount: number;
   unmarkedPastWorkingDays: number;
   entriesQuery: QueryLike<AttendanceEntry[]>;
@@ -50,19 +53,17 @@ export function ScheduleRail({
   const queryClient = useQueryClient();
   const { openLeaveSheet } = useLeaveSheet();
   return (
-    <div className="flex flex-col justify-between rounded-md border bg-card p-5 shadow-xs lg:col-span-7 space-y-4">
-      <div>
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Last 10 days
-          </span>
-          <span className="text-xs text-muted-foreground">
-            Tap a day to open it in your calendar
-          </span>
-        </div>
+    <div className="space-y-6 lg:col-span-5">
+      <section aria-labelledby="last-days-heading" className="surface p-5">
+        <h2 id="last-days-heading" className="text-section">
+          Last 10 days
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          Select a day to open it in your calendar.
+        </p>
 
         {/* Interactive Timeline Rail */}
-        <div className="mt-3 grid grid-cols-5 gap-2 sm:grid-cols-5 md:grid-cols-10">
+        <div className="mt-4 grid grid-cols-5 gap-2">
           {rollingDays.map((item) => (
             <Link
               key={item.date}
@@ -71,11 +72,11 @@ export function ScheduleRail({
                 month: item.date.slice(0, 7),
                 employeeId: undefined,
               }}
-              title={`${item.label}: ${item.code || "not marked"}`}
+              title={`${item.label}: ${entriesQuery.isError ? "could not be loaded" : item.code || "not marked"}`}
               className={cn(
-                "flex flex-col items-center justify-center rounded-md border p-2 text-center transition-all min-h-[44px] min-w-[44px]",
+                "flex flex-col items-center justify-center rounded-md border p-1.5 text-center transition-colors duration-150 min-h-[44px] min-w-[44px]",
                 item.isToday
-                  ? "border-primary bg-primary/10 ring-2 ring-primary/40 font-bold"
+                  ? "border-primary bg-primary/10"
                   : "border-border/70 hover:border-primary/40 hover:bg-muted/30",
               )}
             >
@@ -83,19 +84,19 @@ export function ScheduleRail({
               <span className="text-xs text-muted-foreground">
                 {item.label.split(" ")[0]}
               </span>
-              <span className="text-xs font-bold tabular-nums">
+              <span className="text-sm font-semibold tabular-nums">
                 {item.label.split(" ")[1]}
               </span>
-              <span className="mt-1 text-xs font-semibold">
-                {item.code || "—"}
+              <span className="mt-0.5 text-meta">
+                {(!entriesQuery.isError && item.code) || "—"}
               </span>
             </Link>
           ))}
         </div>
-      </div>
+      </section>
 
       {/* Balances and apply leave */}
-      <div className="space-y-2 border-t border-border/50 pt-2">
+      <div className="space-y-3">
         <LeaveBalanceSummary
           balances={balances}
           codes={codes}
@@ -103,9 +104,8 @@ export function ScheduleRail({
           compOffCredits={compOffCredits}
         />
         <Button
-          size="sm"
           variant="outline"
-          className="min-h-11"
+          className="min-h-11 w-full"
           data-testid="btn-apply-leave"
           onClick={() =>
             openLeaveSheet({
@@ -121,13 +121,15 @@ export function ScheduleRail({
       </div>
 
       {/* Pending Requests & Month Summary */}
-      <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/50">
-        <div className="rounded-md border bg-background p-3">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="surface p-4">
           <div className="text-xs font-semibold text-muted-foreground">
             My open requests
           </div>
-          <div className="mt-1 text-lg font-bold text-foreground">
-            {requests.filter((r) => r.status === "pending").length} pending
+          <div className="mt-1 text-lg font-semibold text-foreground">
+            {requestsKnown
+              ? `${requests.filter((r) => r.status === "pending").length} pending`
+              : "—"}
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-xs">
             <Link
@@ -147,15 +149,15 @@ export function ScheduleRail({
           </div>
         </div>
 
-        <div className="rounded-md border bg-background p-3">
+        <div className="surface p-4">
           <div className="text-xs font-semibold text-muted-foreground">
             Unmarked days this month
           </div>
-          <QueryState query={entriesQuery}>
+          <QueryState query={entriesQuery} className="min-h-24 py-2">
             {() =>
               unmarkedPastWorkingDays === 0 ? (
                 <>
-                  <div className="mt-1 flex items-center gap-1.5 text-lg font-bold text-success-text">
+                  <div className="mt-1 flex items-center gap-1.5 text-lg font-semibold text-success-text">
                     <CheckCircle2 className="size-4" aria-hidden="true" /> All
                     marked
                   </div>
@@ -165,7 +167,7 @@ export function ScheduleRail({
                 </>
               ) : (
                 <>
-                  <div className="mt-1 flex items-center gap-1.5 text-lg font-bold text-warning-text">
+                  <div className="mt-1 flex items-center gap-1.5 text-lg font-semibold text-warning-text">
                     <AlertTriangle className="size-4" aria-hidden="true" />
                     {plural(unmarkedPastWorkingDays, "past day")} not marked
                   </div>

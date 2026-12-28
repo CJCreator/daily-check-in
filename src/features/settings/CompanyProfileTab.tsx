@@ -20,7 +20,7 @@ export function CompanyProfileTab({
 }) {
   return (
     <>
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Legal &amp; Statutory Identity
@@ -108,7 +108,7 @@ export function CompanyProfileTab({
         </div>
       </div>
 
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Registered Office Address
@@ -195,7 +195,7 @@ export function CompanyProfileTab({
         </div>
       </div>
 
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">
             Signatory &amp; Branding

@@ -504,7 +504,7 @@ function RequestsPage() {
               )
             }
             table={
-              <DataTableFrame className="rounded-md border bg-card text-card-foreground">
+              <DataTableFrame className="surface text-card-foreground">
                 <div
                   ref={tableContainerRef}
                   className="max-h-[70vh] overflow-auto"

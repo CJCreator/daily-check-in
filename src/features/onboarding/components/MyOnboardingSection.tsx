@@ -18,7 +18,7 @@ export function MyOnboardingSection() {
 
   if (query.isSuccess && query.data.length === 0) return null;
   return (
-    <section className="rounded-md border bg-card text-card-foreground md:col-span-2">
+    <section className="surface text-card-foreground md:col-span-2">
       <header className="border-b px-4 py-3">
         <h2 className="text-sm font-semibold">My onboarding</h2>
       </header>

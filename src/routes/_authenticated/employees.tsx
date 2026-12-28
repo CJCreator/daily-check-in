@@ -387,7 +387,7 @@ function EmployeesPage() {
         {() => (
           <>
             {/* Cockpit Operational Banner */}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-card px-4 py-2.5 text-xs text-muted-foreground shadow-xs">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 surface px-4 py-2.5 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
                 <Activity className="size-3.5 text-primary" />
                 <span className="font-semibold text-foreground">

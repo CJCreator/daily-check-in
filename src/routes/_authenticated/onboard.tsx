@@ -205,7 +205,7 @@ function OnboardPage() {
 
   return (
     <AppShell title="Onboard users">
-      <div className="rounded-md border bg-card p-4 text-card-foreground">
+      <div className="surface p-4 text-card-foreground">
         <p className="text-sm text-muted-foreground">
           Create an account for a new employee. An invitation email will be
           delivered to set up their password.
@@ -422,7 +422,7 @@ function OnboardPage() {
       </h2>
       <QueryState query={employeesQ}>
         {() => (
-          <DataTableFrame className="mt-3 rounded-md border bg-card text-card-foreground">
+          <DataTableFrame className="mt-3 surface text-card-foreground">
             <table className="w-full text-sm">
               <thead className="bg-muted/60 text-xs">
                 <tr>

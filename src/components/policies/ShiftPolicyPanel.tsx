@@ -68,7 +68,7 @@ export function ShiftPolicyPanel({
   });
 
   return (
-    <div className="rounded-md border bg-card p-4">
+    <div className="surface p-4">
       <div className="flex items-center justify-between mb-3">
         <div>
           <h3 className="text-sm font-semibold text-foreground">

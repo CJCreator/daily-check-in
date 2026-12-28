@@ -137,7 +137,7 @@ export function AttendanceCalendar({
         role="grid"
         aria-label={`Attendance calendar for ${monthLabel(month)}`}
         onKeyDown={handleCalendarKeyDown}
-        className="overflow-x-auto rounded-md border bg-card p-1 sm:p-3"
+        className="overflow-x-auto surface p-1 sm:p-3"
       >
         <div
           role="row"

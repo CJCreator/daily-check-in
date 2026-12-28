@@ -51,8 +51,12 @@ test.describe("Employee: home and requests", () => {
     await authenticateAs(page, "employee");
     await openScreen(page, "/home", "Home");
 
-    const nav = page.getByRole("banner");
-    await expect(nav.getByRole("link", { name: "Check In" })).toBeVisible();
+    // From 1280px the menu is the sidebar; the header keeps the shift status.
+    await expect(
+      page.getByRole("banner").getByRole("link", { name: "Check In" }),
+    ).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "Payslips" })).toBeVisible();
     // (Not /Payroll/: keep the match exact so unrelated links do not count.)
     await expect(nav.getByRole("link", { name: "Payroll Runs" })).toHaveCount(
       0,

@@ -164,7 +164,7 @@ function OrganizationSettingsPage() {
           ) : (
             <div className="space-y-6">
               <Tabs defaultValue="profile" className="space-y-6">
-                <div className="sticky top-12 z-20 bg-background/95 backdrop-blur py-1">
+                <div className="sticky top-(--header-height) z-20 bg-background/95 backdrop-blur py-1">
                   <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 h-auto p-1 bg-muted/60">
                     <TabsTrigger
                       value="profile"

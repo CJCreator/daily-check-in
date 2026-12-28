@@ -119,7 +119,7 @@ export function LeaveRulesPanel({
 
   return (
     <>
-      <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+      <div className="surface p-5 text-card-foreground space-y-4">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">

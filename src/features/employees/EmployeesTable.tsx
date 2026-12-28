@@ -316,7 +316,7 @@ export function EmployeesTable({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <DataTableFrame className="rounded-md border border-border/80 bg-card text-card-foreground shadow-xs">
+      <DataTableFrame className="surface text-card-foreground">
         {/* Every cell is nowrap so a row stays on one line at 1440px; the
           frame scrolls horizontally below that instead of wrapping. */}
         <div ref={containerRef} className="max-h-[70vh] overflow-auto">

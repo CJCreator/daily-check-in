@@ -10,7 +10,7 @@ export function DisplayAliasesTab({
   setProfileDraft: (next: CompanyProfile) => void;
 }) {
   return (
-    <div className="rounded-md border bg-card p-5 text-card-foreground space-y-4">
+    <div className="surface p-5 text-card-foreground space-y-4">
       <div className="border-b pb-3">
         <h2 className="text-sm font-semibold text-foreground">
           Role &amp; Team Terminology

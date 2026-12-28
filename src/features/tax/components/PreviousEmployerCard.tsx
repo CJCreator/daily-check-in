@@ -36,7 +36,7 @@ export function PreviousEmployerCard({ employeeId, financialYear }: Props) {
   });
 
   return (
-    <section className="space-y-3 rounded-md border bg-card p-4">
+    <section className="space-y-3 surface p-4">
       <div>
         <h2 className="text-sm font-semibold">
           Previous employer income (Form 12B)
