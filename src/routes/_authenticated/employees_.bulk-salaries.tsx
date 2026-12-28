@@ -80,7 +80,9 @@ function BulkSalariesPage() {
         Download the template, fill in each person's Employee ID or email and
         their new base salary, then upload it. Nothing changes until you review
         the rows and choose to apply them. Rows with problems can be fixed here
-        and re-checked. New amounts only affect payroll runs created afterwards.
+        and re-checked. Each new amount is saved as a dated salary revision from
+        the Effective From date (today if left blank). A date inside a month
+        already paid adds arrears to the next payroll run.
       </p>
 
       <BulkUploadFlow

@@ -1466,6 +1466,16 @@ export type SalaryRevisionDeps = {
     revisedBy: string | null;
   }) => Promise<void>;
   recordCriticalAudit: (entry: SalaryAuditEntry) => Promise<void>;
+  /** One-transaction save (0149), audit row included. Null when the function is not in the database yet. */
+  writeAtomic?: (args: {
+    employeeId: string;
+    actorUserId: string;
+    revisedBy: string | null;
+    expectedLatest: string | null;
+    expectedSalary: number | null;
+    plan: SalaryRevisionPlan;
+    audit: Record<string, unknown>;
+  }) => Promise<{ arrearsLineIds: string[] } | null>;
 };
 
 /**
@@ -1521,6 +1531,58 @@ export async function recordSalaryRevisionCore(
 
   const revisedBy = await deps.actorEmployeeId(context.userId);
 
+  const auditMetadata: Record<string, unknown> = {
+    previousSalary: plan.previousSalary,
+    newBaseSalary: plan.newRow.base_salary,
+    effectiveFrom: plan.newRow.effective_from,
+    reason: plan.newRow.reason,
+    startingSalaryRecorded: plan.startingRow !== null,
+    inForceNow: plan.inForceNow,
+    arrears: plan.arrears.map((a) => ({
+      sourceRunId: a.sourceRunId,
+      direction: a.direction,
+      amount: a.amount,
+      days: a.days,
+      periodDays: a.periodDays,
+    })),
+  };
+
+  // The database saves the whole revision in one transaction when it can; the checks use the
+  // values read above, so a change made since then is refused there.
+  const latestDate = history.reduce<string | null>(
+    (max, h) =>
+      max === null || h.effective_from > max ? h.effective_from : max,
+    null,
+  );
+  const atomic = deps.writeAtomic
+    ? await deps.writeAtomic({
+        employeeId: data.employeeId,
+        actorUserId: context.userId,
+        revisedBy,
+        expectedLatest: latestDate,
+        expectedSalary:
+          emp.base_salary === null || emp.base_salary === undefined
+            ? null
+            : Number(emp.base_salary),
+        plan,
+        audit: auditMetadata,
+      })
+    : null;
+
+  if (atomic) {
+    const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
+    return {
+      ok: true as const,
+      arrears: plan.arrears.map((a) => ({
+        amount: a.amount,
+        direction: a.direction,
+        month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
+      })),
+      startingSalaryRecorded: plan.startingRow !== null,
+      inForceNow: plan.inForceNow,
+    };
+  }
+
   // Arrears first, so a refused adjustment leaves the salary untouched; undone if a later write fails.
   const raised: string[] = [];
   try {
@@ -1559,22 +1621,7 @@ export async function recordSalaryRevisionCore(
     action: "record_salary_revision",
     entityType: "employee_salary_history",
     entityId: data.employeeId,
-    metadata: {
-      previousSalary: plan.previousSalary,
-      newBaseSalary: plan.newRow.base_salary,
-      effectiveFrom: plan.newRow.effective_from,
-      reason: plan.newRow.reason,
-      startingSalaryRecorded: plan.startingRow !== null,
-      inForceNow: plan.inForceNow,
-      arrearsLineIds: raised,
-      arrears: plan.arrears.map((a) => ({
-        sourceRunId: a.sourceRunId,
-        direction: a.direction,
-        amount: a.amount,
-        days: a.days,
-        periodDays: a.periodDays,
-      })),
-    },
+    metadata: { ...auditMetadata, arrearsLineIds: raised },
   });
 
   const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
@@ -1590,8 +1637,72 @@ export async function recordSalaryRevisionCore(
   };
 }
 
+/** The database refuses with P0001 and a message written for users. Only that code passes its text on. */
+function refusalFrom(error: { message?: string }): Error {
+  return new Error(error.message ?? "This salary could not be saved.");
+}
+
+/**
+ * Calls record_salary_revision (0149). Returns null only when the function is not in the
+ * database yet, so the caller can use the older multi-step path. A refusal from the function
+ * carries a message written for users; anything else is a database error.
+ */
+export async function callRecordSalaryRevision(
+  db: AdminClient,
+  args: Parameters<NonNullable<SalaryRevisionDeps["writeAtomic"]>>[0],
+): Promise<{ arrearsLineIds: string[] } | null> {
+  const newRow = args.plan.newRow;
+  const startingRow = args.plan.startingRow;
+  const { data, error } = await (
+    db as unknown as {
+      rpc: (
+        fn: string,
+        params: Record<string, unknown>,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { code?: string; message?: string } | null;
+      }>;
+    }
+  ).rpc("record_salary_revision", {
+    _employee_id: args.employeeId,
+    _actor_user_id: args.actorUserId,
+    _revised_by: args.revisedBy,
+    _expected_latest: args.expectedLatest,
+    _expected_salary: args.expectedSalary,
+    _plan: {
+      newRow,
+      closeOpenRowTo: args.plan.closeOpenRowTo,
+      startingRow: startingRow
+        ? { ...startingRow, reason: STARTING_SALARY_REASON }
+        : null,
+      arrears: args.plan.arrears.map(
+        ({ sourceRunId, direction, amount, reason }) => ({
+          sourceRunId,
+          direction,
+          amount,
+          reason,
+        }),
+      ),
+    },
+    _audit: args.audit,
+  });
+  if (error) {
+    const missingFunction =
+      error.code === "PGRST202" ||
+      (error.code === "42883" &&
+        (error.message ?? "").includes("record_salary_revision"));
+    if (missingFunction) return null;
+    if (error.code === "P0001") throw refusalFrom(error);
+    throw dbError(error, "Could not save employee salary history.");
+  }
+  const ids = (data as { arrears_line_ids?: unknown } | null)?.arrears_line_ids;
+  return {
+    arrearsLineIds: Array.isArray(ids) ? ids.map((id) => String(id)) : [],
+  };
+}
+
 /** Production dependencies for recordSalaryRevisionCore (service role, critical audit). */
-async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
+export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
   const db = await admin();
   const { supabaseOneTimeLineStore } =
     await import("@/lib/payroll-lines.server");
@@ -1655,11 +1766,12 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     oneTimeAvailable: async (employeeId) =>
       (await store.listPending([employeeId])).available,
     actorEmployeeId: async (userId) => {
-      const { data } = await db
+      const { data, error } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (error) throw dbError(error, "Could not load the employee.");
       return data?.id ?? null;
     },
     insertArrears: async (line) => {
@@ -1724,6 +1836,7 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
       const { recordCriticalAudit } = await import("@/lib/audit-events.server");
       await recordCriticalAudit(db, entry);
     },
+    writeAtomic: (args) => callRecordSalaryRevision(db, args),
   };
 }
 
@@ -1767,11 +1880,12 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
     const isHr = await hasPermission(supabase, "salary.view");
 
     if (!isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load the employee.");
       if (!myEmp || myEmp.id !== data.employeeId) {
         throw new Error(
           "You do not have permission to view this salary history.",
@@ -1822,7 +1936,7 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
     });
 
     // Query salary history valid on asOfDate
-    const { data: record } = await db
+    const { data: record, error: recordErr } = await db
       .from("employee_salary_history")
       .select("base_salary, effective_from, effective_to")
       .eq("employee_id", data.employeeId)
@@ -1831,17 +1945,20 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       .order("effective_from", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (recordErr)
+      throw dbError(recordErr, "Could not load employee salary history.");
 
     if (record) {
       return { baseSalary: Number(record.base_salary) };
     }
 
     // Fall back to current employee base_salary
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("base_salary")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load the employee.");
 
     return { baseSalary: Number(emp?.base_salary ?? 0) };
   });
