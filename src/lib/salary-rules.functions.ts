@@ -304,18 +304,20 @@ export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load the team.");
     if (!team) throw new Error("Team not found.");
 
-    const { data: existingRule } = await db
+    const { data: existingRule, error: existingErr } = await db
       .from("salary_rules")
       .select("id")
       .eq("team_id", data.teamId)
       .maybeSingle();
+    if (existingErr) throw dbError(existingErr, "Could not load salary rules.");
     if (existingRule)
       throw new Error("This team already has a salary rule override.");
 
@@ -350,11 +352,12 @@ export const removeTeamSalaryRuleOverride = createServerFn({
     );
     const db = await admin();
 
-    const { data: rule } = await db
+    const { data: rule, error: ruleErr } = await db
       .from("salary_rules")
       .select("id, team_id")
       .eq("id", data.ruleId)
       .maybeSingle();
+    if (ruleErr) throw dbError(ruleErr, "Could not load salary rules.");
     if (!rule) throw new Error("Override not found.");
     if (rule.team_id === null)
       throw new Error("The organisation default rule cannot be removed.");

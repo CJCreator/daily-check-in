@@ -28,6 +28,7 @@ import { resolvePfWageCeiling } from "@/lib/epf-ceiling";
 import { professionalTaxDeduction, type TaxRegime } from "@/lib/tax";
 import { financialYearOf } from "@/lib/tax-declarations";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -923,11 +924,13 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
         ?.pt_state_rules,
     );
     if (!ptStateRules) {
-      const { data: orgRule } = await db
+      const { data: orgRule, error: orgRuleErr } = await db
         .from("salary_rules")
         .select("*")
         .is("team_id", null)
         .maybeSingle();
+      if (orgRuleErr)
+        throw dbError(orgRuleErr, "Could not load the salary rules.");
       ptStateRules = parsePtStateRules(
         (orgRule as (typeof orgRule & { pt_state_rules?: unknown }) | null)
           ?.pt_state_rules,

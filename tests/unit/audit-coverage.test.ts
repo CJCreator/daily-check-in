@@ -93,12 +93,6 @@ const PATHS: Path[] = [
   // Payroll
   {
     file: "payroll.functions.ts",
-    fn: "setBaseSalary",
-    action: "set_base_salary",
-    critical: true,
-  },
-  {
-    file: "payroll.functions.ts",
     fn: "createPayrollRun",
     action: "create_payroll_run",
     critical: true,

@@ -30,7 +30,17 @@ export interface TestUserSession {
 export interface QueryFilter {
   field: string;
   op:
-    "eq" | "neq" | "in" | "gte" | "lte" | "gt" | "lt" | "is" | "like" | "ilike";
+    | "eq"
+    | "neq"
+    | "in"
+    | "not_in"
+    | "gte"
+    | "lte"
+    | "gt"
+    | "lt"
+    | "is"
+    | "like"
+    | "ilike";
   val: unknown;
 }
 
@@ -53,6 +63,7 @@ export class InMemoryTestDatabase {
     salary_rules: [],
     payroll_runs: [],
     payslips: [],
+    employee_salary_history: [],
     payroll_run_overrides: [],
     leave_balances: [],
     leave_rules: [],
@@ -411,13 +422,15 @@ export class MockTableQuery {
   private limitCount?: number;
   private rangeFrom?: number;
   private rangeTo?: number;
-  private sortField?: string;
-  private sortAscending: boolean = true;
+  /** Sort keys in call order; the first is the most significant, as in PostgREST. */
+  private sortFields: { field: string; ascending: boolean }[] = [];
   private orClause?: string;
 
   private pendingAction: "select" | "insert" | "update" | "delete" | "upsert" =
     "select";
   private pendingPayload: unknown;
+  private wantCount = false;
+  private headOnly = false;
 
   constructor(
     private db: InMemoryTestDatabase,
@@ -426,8 +439,11 @@ export class MockTableQuery {
     private isServiceRole: boolean = false,
   ) {}
 
-  select(columns: string = "*", _options?: unknown) {
+  select(columns: string = "*", options?: unknown) {
     void columns;
+    const o = (options ?? {}) as { count?: string; head?: boolean };
+    this.wantCount = o.count === "exact";
+    this.headOnly = o.head === true;
     return this;
   }
 
@@ -443,6 +459,18 @@ export class MockTableQuery {
 
   in(field: string, val: unknown[]) {
     this.filters.push({ field, op: "in", val });
+    return this;
+  }
+
+  /** Only `not(field, "in", "(a,b)")` is simulated: the PostgREST list form. */
+  not(field: string, op: string, val: unknown) {
+    if (op !== "in")
+      throw new Error(`in-memory db: not(${op}) is not simulated`);
+    const ids = String(val)
+      .replace(/^\(|\)$/g, "")
+      .split(",")
+      .filter(Boolean);
+    this.filters.push({ field, op: "not_in", val: ids });
     return this;
   }
 
@@ -487,8 +515,7 @@ export class MockTableQuery {
   }
 
   order(field: string, options?: { ascending?: boolean }) {
-    this.sortField = field;
-    this.sortAscending = options?.ascending ?? true;
+    this.sortFields.push({ field, ascending: options?.ascending ?? true });
     return this;
   }
 
@@ -609,6 +636,8 @@ export class MockTableQuery {
       if (f.op === "neq" && val === f.val) return false;
       if (f.op === "in" && (!Array.isArray(f.val) || !f.val.includes(val)))
         return false;
+      if (f.op === "not_in" && (f.val as string[]).includes(String(val)))
+        return false;
       if (f.op === "gte" && !((val as number) >= (f.val as number)))
         return false;
       if (f.op === "lte" && !((val as number) <= (f.val as number)))
@@ -662,7 +691,7 @@ export class MockTableQuery {
     return copy;
   }
 
-  async execute(): Promise<{ data: any; error: any }> {
+  async execute(): Promise<{ data: any; error: any; count?: number | null }> {
     if (this.pendingAction === "insert") {
       const values = this.pendingPayload as TestRow | TestRow[];
       const items = Array.isArray(values) ? values : [values];
@@ -899,25 +928,36 @@ export class MockTableQuery {
       .filter((r) => this.filterRow(r))
       .map((r) => this.sanitizeColumns(r));
 
-    if (this.sortField) {
+    const total = matched.length;
+
+    if (this.sortFields.length > 0) {
       matched.sort((a, b) => {
-        const va = a[this.sortField!] as string;
-        const vb = b[this.sortField!] as string;
-        if (va < vb) return this.sortAscending ? -1 : 1;
-        if (va > vb) return this.sortAscending ? 1 : -1;
+        for (const { field, ascending } of this.sortFields) {
+          const va = a[field] as string;
+          const vb = b[field] as string;
+          if (va < vb) return ascending ? -1 : 1;
+          if (va > vb) return ascending ? 1 : -1;
+        }
         return 0;
       });
     }
 
     if (this.rangeFrom !== undefined) {
       matched = matched.slice(this.rangeFrom, (this.rangeTo ?? Infinity) + 1);
+    } else {
+      // PostgREST's default max-rows: an unranged select returns at most 1,000 rows.
+      matched = matched.slice(0, 1000);
     }
 
     if (this.limitCount !== undefined) {
       matched = matched.slice(0, this.limitCount);
     }
 
-    return { data: matched, error: null };
+    return {
+      data: this.headOnly ? null : matched,
+      error: null,
+      count: this.wantCount ? total : null,
+    };
   }
 
   async maybeSingle(): Promise<{ data: any | null; error: any }> {

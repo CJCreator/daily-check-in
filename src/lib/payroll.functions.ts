@@ -24,24 +24,6 @@ export const listBaseSalaries = createServerFn({ method: "POST" })
     (await import("@/lib/payroll.server")).listBaseSalariesCore(context),
   );
 
-export const setBaseSalary = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input: { employeeId: string; amount: number | null }) => {
-    if (!input?.employeeId) throw new Error("Missing employee.");
-    const amount =
-      input.amount === null ||
-      input.amount === undefined ||
-      Number.isNaN(Number(input.amount))
-        ? null
-        : Number(input.amount);
-    if (amount !== null && (amount < 0 || amount > 1_000_000_000))
-      throw new Error("Enter a valid amount.");
-    return { employeeId: String(input.employeeId), amount };
-  })
-  .handler(async ({ data, context }) =>
-    (await import("@/lib/payroll.server")).setBaseSalaryCore(data, context),
-  );
-
 export const createPayrollRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { month: string; teamId?: string | null }) => {

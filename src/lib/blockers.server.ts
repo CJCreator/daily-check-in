@@ -1,5 +1,6 @@
 import { isArchivedStatus } from "@/lib/fnf";
 import type { Tables } from "@/integrations/supabase/types";
+import { dbError } from "@/lib/server-utils.server";
 
 /**
  * One definition of "this payroll run is blocked": leave requests still showing
@@ -52,27 +53,26 @@ export async function scopeEmployees(
   }
 
   if (teamId) q = q.eq("team_id", teamId);
-  const { data } = await q.order("name");
+  const { data, error } = await q.order("name");
+  if (error) throw dbError(error, "Could not load the employees.");
   const employees = (data ?? []) as Tables<"employees">[];
 
   // Exclude leavers whose CURRENT exit is already settled. A settlement counts only when it is for
   // the employee's current last_working_day: a rehired person (last_working_day cleared on rehire,
   // 0130) keeps an old settled settlement from the earlier stint and must still be paid.
   const settledExitKeys = new Set<string>();
-  try {
-    const { data: settledFnf } = await db
-      .from("fnf_settlements")
-      .select("employee_id, last_working_day")
-      .eq("status", "settled");
-    for (const s of (settledFnf ?? []) as Array<{
-      employee_id: string | null;
-      last_working_day?: string | null;
-    }>) {
-      if (s.employee_id && s.last_working_day)
-        settledExitKeys.add(`${s.employee_id}|${s.last_working_day}`);
-    }
-  } catch {
-    // If table or mock client has no fnf_settlements
+  const { data: settledFnf, error: settledFnfErr } = await db
+    .from("fnf_settlements")
+    .select("employee_id, last_working_day")
+    .eq("status", "settled");
+  if (settledFnfErr)
+    throw dbError(settledFnfErr, "Could not load the settlements.");
+  for (const s of (settledFnf ?? []) as Array<{
+    employee_id: string | null;
+    last_working_day?: string | null;
+  }>) {
+    if (s.employee_id && s.last_working_day)
+      settledExitKeys.add(`${s.employee_id}|${s.last_working_day}`);
   }
 
   const filtered = employees.filter((emp) => {
@@ -144,18 +144,22 @@ export async function runBlockers(
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 
-  const { data: requests } = await db
+  const { data: requests, error: requestsErr } = await db
     .from("leave_requests")
     .select("id, employee_id, date, code_id, visible_status, status")
     .in("employee_id", ids)
     .eq("visible_status", "applied")
     .gte("date", run.period_start)
     .lte("date", run.period_end);
+  if (requestsErr)
+    throw dbError(requestsErr, "Could not load the leave requests.");
 
-  const { data: overrides } = await db
+  const { data: overrides, error: overridesErr } = await db
     .from("payroll_run_overrides")
     .select("leave_request_id, employee_id, kind")
     .eq("payroll_run_id", run.id);
+  if (overridesErr)
+    throw dbError(overridesErr, "Could not load the run overrides.");
 
   const overriddenLeaves = new Set(
     ((overrides ?? []) as Tables<"payroll_run_overrides">[])

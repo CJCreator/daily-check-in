@@ -62,10 +62,13 @@ export const getPtStateSettings = createServerFn({ method: "GET" })
     const available = !!org && "pt_state_rules" in org;
     const rules = parsePtStateRules(org?.pt_state_rules) ?? {};
 
-    const [{ data: locs }, { data: emps }] = await Promise.all([
-      db.from("locations").select("id, state"),
-      db.from("employees").select("id, location_id").eq("active", true),
-    ]);
+    const [{ data: locs, error: locsErr }, { data: emps, error: empsErr }] =
+      await Promise.all([
+        db.from("locations").select("id, state"),
+        db.from("employees").select("id, location_id").eq("active", true),
+      ]);
+    if (locsErr) throw dbError(locsErr, "Could not load the work locations.");
+    if (empsErr) throw dbError(empsErr, "Could not load the employees.");
     const stateByLocation = new Map<string, string | null>(
       ((locs ?? []) as { id: string; state: string | null }[]).map((l) => [
         l.id as string,

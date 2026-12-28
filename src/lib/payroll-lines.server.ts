@@ -724,11 +724,12 @@ export function defaultOneTimeDeps(): OneTimeDeps {
     store: async () => supabaseOneTimeLineStore(await adminDb()),
     loadRun: async (runId) => {
       const db = await adminDb();
-      const { data } = await db
+      const { data, error } = await db
         .from("payroll_runs")
         .select("id, status, period_start, period_end")
         .eq("id", runId)
         .maybeSingle();
+      if (error) failed("read the payroll run", error);
       if (!data) throw new Error("Payroll run not found.");
       return data;
     },

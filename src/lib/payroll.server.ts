@@ -125,26 +125,29 @@ async function loadTaxableClaimTotals(
 
 async function payPeriodConflictsFor(db: AdminClient, runId: string) {
   const { findPayPeriodConflicts } = await import("@/lib/payroll-overlap");
-  const { data: run } = await db
+  const { data: run, error: runErr } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end, team_id, status")
     .eq("id", runId)
     .maybeSingle();
+  if (runErr) throw dbError(runErr, "Could not load the payroll run.");
   if (!run) return [];
-  const { data: others } = await db
+  const { data: others, error: othersErr } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end, team_id, status")
     .lte("period_start", run.period_end)
     .gte("period_end", run.period_start);
+  if (othersErr) throw dbError(othersErr, "Could not load payroll runs.");
   const ids = (others ?? []).map((r) => r.id);
-  const { data: slips } = ids.length
+  const { data: slips, error: slipsErr } = ids.length
     ? await db
         .from("payslips")
         .select(
           "payroll_run_id, employee_id, employee_name, period_start, period_end",
         )
         .in("payroll_run_id", ids)
-    : { data: [] };
+    : { data: [], error: null };
+  if (slipsErr) throw dbError(slipsErr, "Could not load the payslips.");
   return findPayPeriodConflicts(run, others ?? [], slips ?? []);
 }
 
@@ -178,7 +181,8 @@ export async function listBaseSalariesCore(context: PayrollContext) {
     "Only HR / Admin can do this.",
   );
   const db = await admin();
-  const { data } = await db.from("employees").select("id, base_salary");
+  const { data, error } = await db.from("employees").select("id, base_salary");
+  if (error) throw dbError(error, "Could not load the base salaries.");
   const map: Record<string, number | null> = {};
   for (const row of (data ?? []) as {
     id: string;
@@ -200,34 +204,6 @@ export async function listBaseSalariesCore(context: PayrollContext) {
   return map;
 }
 
-export async function setBaseSalaryCore(
-  data: { employeeId: string; amount: number | null },
-  context: PayrollContext,
-) {
-  await requirePermission(
-    context.supabase,
-    "salary.edit",
-    "Only HR / Admin can do this.",
-  );
-  const db = await admin();
-  const { error } = await db
-    .from("employees")
-    .update({ base_salary: data.amount })
-    .eq("id", data.employeeId);
-  if (error) throw dbError(error, "Could not update employee details.");
-
-  const { recordCriticalAudit } = await import("@/lib/audit-events.server");
-  await recordCriticalAudit(db, {
-    actorUserId: context.userId,
-    action: "set_base_salary",
-    entityType: "employee",
-    entityId: data.employeeId,
-    metadata: { employeeId: data.employeeId, amount: data.amount },
-  });
-
-  return { ok: true as const };
-}
-
 /* ------------------------------------------------------------- scoping */
 
 async function scopeEmployees(
@@ -241,11 +217,12 @@ async function scopeEmployees(
 }
 
 async function loadRun(db: AdminClient, runId: string) {
-  const { data } = await db
+  const { data, error } = await db
     .from("payroll_runs")
     .select("*")
     .eq("id", runId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load the payroll run.");
   if (!data) throw new Error("Payroll run not found.");
   return data as any;
 }
@@ -330,15 +307,20 @@ export async function createPayrollRunCore(
     "payroll.run",
     "Only HR / Admin can do this.",
   );
-  const { data: caller } = await context.supabase
+  const { data: caller, error: callerErr } = await context.supabase
     .from("employees")
     .select("id")
     .eq("user_id", context.userId)
     .maybeSingle();
+  if (callerErr)
+    throw dbError(callerErr, "Could not load your employee record.");
   const employeeId = caller?.id ?? null;
   const db = await admin();
 
-  const { data: rules } = await db.from("salary_rules").select("*");
+  const { data: rules, error: rulesErr } = await db
+    .from("salary_rules")
+    .select("*");
+  if (rulesErr) throw dbError(rulesErr, "Could not load the salary rules.");
   // Keep NULLs as null so sparse inheritance (toParams) can fall back correctly:
   // Number(null) === 0 would silently pin a rule to zero instead of inheriting.
   // salaryRuleFromRow copies every parameter the maths reads, including the overtime, night-shift
@@ -372,7 +354,9 @@ export async function createPayrollRunCore(
   existingQuery = data.teamId
     ? existingQuery.eq("team_id", data.teamId)
     : existingQuery.is("team_id", null);
-  const { data: existing } = await existingQuery.maybeSingle();
+  const { data: existing, error: existingErr } =
+    await existingQuery.maybeSingle();
+  if (existingErr) throw dbError(existingErr, "Could not load payroll runs.");
   // A run for this period/team already exists — hand it back instead of erroring.
   if (existing)
     return {
@@ -381,11 +365,12 @@ export async function createPayrollRunCore(
       existed: true as const,
     };
 
-  const { data: overlappingRuns } = await db
+  const { data: overlappingRuns, error: overlapErr } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end, team_id")
     .lte("period_start", to)
     .gte("period_end", from);
+  if (overlapErr) throw dbError(overlapErr, "Could not load payroll runs.");
 
   const conflicting = (overlappingRuns ?? []).filter((r: any) => {
     if (!data.teamId) {
@@ -409,9 +394,9 @@ export async function createPayrollRunCore(
   // edit in Settings/Codes/Leave Rules never changes an already-created
   // run's numbers or paperwork. Capture all three at creation time.
   const [
-    { data: codeRows },
-    { data: leaveRuleRows },
-    { data: companyProfileRow },
+    { data: codeRows, error: codeErr },
+    { data: leaveRuleRows, error: leaveRuleErr },
+    { data: companyProfileRow, error: profileErr },
   ] = await Promise.all([
     db
       .from("attendance_codes")
@@ -423,6 +408,11 @@ export async function createPayrollRunCore(
       ),
     db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
   ]);
+  if (codeErr) throw dbError(codeErr, "Could not load the attendance codes.");
+  if (leaveRuleErr)
+    throw dbError(leaveRuleErr, "Could not load the leave rules.");
+  if (profileErr)
+    throw dbError(profileErr, "Could not load the company profile.");
 
   snapshot.codeTreatments = buildCodeTreatmentsSnapshot(
     (codeRows ?? []) as any[],
@@ -503,11 +493,13 @@ export async function overrideBlockerCore(
     "payroll.run",
     "Only HR / Admin can do this.",
   );
-  const { data: caller } = await context.supabase
+  const { data: caller, error: callerErr } = await context.supabase
     .from("employees")
     .select("id")
     .eq("user_id", context.userId)
     .maybeSingle();
+  if (callerErr)
+    throw dbError(callerErr, "Could not load your employee record.");
   const employeeId = caller?.id ?? null;
   const db = await admin();
   const run = await loadRun(db, data.runId);
@@ -631,17 +623,20 @@ async function calculatePayrollRunBody(
   const { getTodayInIst } = await import("@/lib/timezone");
   const today = getTodayInIst();
 
-  const { data: codes } = await db
+  const { data: codes, error: codesErr } = await db
     .from("attendance_codes")
     .select("id, short_code, payroll_treatment, day_weight");
+  if (codesErr) throw dbError(codesErr, "Could not load the attendance codes.");
   // F22: fetched here (calculate time) so its state can be baked into
   // `input_hash` below — a later edit on the Leave Rules screen must be
   // caught the same way a salary-rule or attendance edit is.
-  const { data: leaveRuleRowsForFingerprint } = await db
+  const { data: leaveRuleRowsForFingerprint, error: leaveRulesErr } = await db
     .from("leave_rules")
     .select(
       "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
     );
+  if (leaveRulesErr)
+    throw dbError(leaveRulesErr, "Could not load the leave rules.");
   const shortById = new Map(
     ((codes ?? []) as any[]).map((c) => [
       c.id as string,
@@ -752,18 +747,31 @@ async function calculatePayrollRunBody(
             .in("employee_id", empIds)
             .gte("date", run.period_start)
             .lte("date", run.period_end)
+            .order("id", { ascending: true })
             .range(from, to),
         );
 
   // Split-period proration (Ticket 04): fetch salary revision history to detect mid-month changes
-  const { data: salaryHistoryRows } =
+  const salaryHistoryRows =
     empIds.length === 0
-      ? { data: [] }
-      : await db
-          .from("employee_salary_history")
-          .select("id, employee_id, base_salary, effective_from, effective_to")
-          .in("employee_id", empIds)
-          .order("effective_from", { ascending: true });
+      ? []
+      : await fetchAll<{
+          id: string;
+          employee_id: string;
+          base_salary: number;
+          effective_from: string;
+          effective_to: string | null;
+        }>((from, to) =>
+          db
+            .from("employee_salary_history")
+            .select(
+              "id, employee_id, base_salary, effective_from, effective_to",
+            )
+            .in("employee_id", empIds)
+            .order("effective_from", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        );
 
   const salaryHistoryByEmployee = new Map<
     string,
@@ -804,12 +812,14 @@ async function calculatePayrollRunBody(
 
   // Fetch mandatory company holidays in this period to auto-credit
   // WP 6.8: each employee gets the all-location holidays plus those of their own location.
-  const { data: holidays } = await db
+  const { data: holidays, error: holidaysErr } = await db
     .from("company_holidays")
     .select("date, location_id")
     .eq("is_optional", false)
     .gte("date", run.period_start)
     .lte("date", run.period_end);
+  if (holidaysErr)
+    throw dbError(holidaysErr, "Could not load the company holidays.");
   const holidayRows = ((holidays ?? []) as any[]).map((h) => ({
     date: h.date as string,
     location_id: (h.location_id ?? null) as string | null,
@@ -820,12 +830,8 @@ async function calculatePayrollRunBody(
   const { data: locationRows, error: locationsError } = await db
     .from("locations")
     .select("id, state");
-  if (locationsError) {
-    console.warn(
-      "Could not load location states for PT:",
-      locationsError.message,
-    );
-  }
+  if (locationsError)
+    throw dbError(locationsError, "Could not load the work locations.");
   const stateByLocation = new Map<string, string | null>(
     ((locationRows ?? []) as any[]).map((l) => [
       l.id as string,
@@ -837,12 +843,14 @@ async function calculatePayrollRunBody(
   // overrode (setPayslipDeduction marks them in `manual_deductions`);
   // everything else must be recomputed fresh so it tracks the new
   // attendance, not frozen at whatever the first calculation produced.
-  const { data: previous } = await db
+  const { data: previous, error: previousErr } = await db
     .from("payslips")
     .select(
       "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
     )
     .eq("payroll_run_id", run.id);
+  if (previousErr)
+    throw dbError(previousErr, "Could not load the previous payslips.");
   const manualDeductionsByEmployee = new Map<string, any>();
   for (const p of (previous ?? []) as any[]) {
     const marker = (p.manual_deductions ?? null) as Record<
@@ -1504,11 +1512,12 @@ export async function setPayslipDeductionCore(
     "Only HR / Admin can do this.",
   );
   const db = await admin();
-  const { data: payslip } = await db
+  const { data: payslip, error: payslipErr } = await db
     .from("payslips")
     .select("*")
     .eq("id", data.payslipId)
     .maybeSingle();
+  if (payslipErr) throw dbError(payslipErr, "Could not load the payslip.");
   if (!payslip) throw new Error("Payslip not found.");
   const run = await loadRun(db, (payslip as any).payroll_run_id);
   assertPayrollRunAction(run, "set_deduction");
@@ -1680,10 +1689,11 @@ export async function finalizePayrollRunCore(
     );
   }
 
-  const { count } = await db
+  const { count, error: countErr } = await db
     .from("payslips")
     .select("id", { count: "exact", head: true })
     .eq("payroll_run_id", run.id);
+  if (countErr) throw dbError(countErr, "Could not load the payslips.");
   if (!count) throw new Error("Calculate the run before finalizing it.");
 
   // Correction window (migration 0134): an override on the draft period marked it stale.
@@ -1717,7 +1727,7 @@ export async function finalizePayrollRunCore(
     );
     if (unconfirmedProblem) throw new Error(unconfirmedProblem);
 
-    const { data: modifiedAttendance } = await db
+    const { data: modifiedAttendance, error: modifiedErr } = await db
       .from("attendance_entries")
       .select("id")
       .in(
@@ -1728,6 +1738,8 @@ export async function finalizePayrollRunCore(
       .lte("date", run.period_end)
       .gt("updated_at", run.calculated_at)
       .limit(1);
+    if (modifiedErr)
+      throw dbError(modifiedErr, "Could not load the attendance entries.");
 
     if (modifiedAttendance && modifiedAttendance.length > 0) {
       throw new Error(
@@ -1753,22 +1765,24 @@ export async function finalizePayrollRunCore(
         .in("employee_id", empIds)
         .gte("date", run.period_start)
         .lte("date", run.period_end)
+        .order("id", { ascending: true })
         .range(from, to),
     );
-    const { data: currentHolidays } = await db
+    const { data: currentHolidays, error: holidaysErr } = await db
       .from("company_holidays")
       .select("date, location_id")
       .eq("is_optional", false)
       .gte("date", run.period_start)
       .lte("date", run.period_end);
+    if (holidaysErr)
+      throw dbError(holidaysErr, "Could not load the company holidays.");
     // F22: re-read the same two tables the calculate-time fingerprint
     // hashed — a Codes-screen treatment edit or a Leave-Rules edit made
     // after calculation must block finalize exactly like a deleted
     // attendance row or a salary change does.
     const [
-      { data: currentCodes },
-      { data: currentLeaveRules },
-      { data: currentSalaryHistory },
+      { data: currentCodes, error: codesErr },
+      { data: currentLeaveRules, error: leaveRulesErr },
     ] = await Promise.all([
       db
         .from("attendance_codes")
@@ -1778,12 +1792,26 @@ export async function finalizePayrollRunCore(
         .select(
           "code_id, team_id, monthly_allowance, annual_quota, max_carry_forward",
         ),
+    ]);
+    if (codesErr)
+      throw dbError(codesErr, "Could not load the attendance codes.");
+    if (leaveRulesErr)
+      throw dbError(leaveRulesErr, "Could not load the leave rules.");
+    const currentSalaryHistory = await fetchAll<{
+      id: string;
+      employee_id: string;
+      base_salary: number;
+      effective_from: string;
+      effective_to: string | null;
+    }>((from, to) =>
       db
         .from("employee_salary_history")
         .select("id, employee_id, base_salary, effective_from, effective_to")
         .in("employee_id", empIds)
-        .order("effective_from", { ascending: true }),
-    ]);
+        .order("effective_from", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
     // One-Time Earnings: read only here (finalize never claims a pending adjustment).
     const {
       describeShortfalls,
@@ -2567,9 +2595,10 @@ export async function payrollOwnerSettingsCore(context: PayrollContext) {
   const userIds = Array.from(
     new Set(((roleRows ?? []) as any[]).map((r) => r.user_id as string)),
   );
-  const { data: emps } = userIds.length
+  const { data: emps, error: empsErr } = userIds.length
     ? await db.from("employees").select("user_id, name").in("user_id", userIds)
-    : { data: [] as any[] };
+    : { data: [] as any[], error: null };
+  if (empsErr) throw dbError(empsErr, "Could not load the employees.");
   const nameOf = new Map(
     ((emps ?? []) as any[]).map((e) => [e.user_id as string, e.name as string]),
   );
@@ -2594,12 +2623,13 @@ export async function payrollOwnerSettingsCore(context: PayrollContext) {
 }
 
 async function assertAdminRole(db: AdminClient, userId: string) {
-  const { data } = await db
+  const { data, error } = await db
     .from("user_roles")
     .select("role")
     .eq("user_id", userId)
     .eq("role", "admin")
     .maybeSingle();
+  if (error) throw dbError(error, "Could not check the user's role.");
   if (!data) throw new Error(OWNER_SET_ADMIN_ONLY);
 }
 
@@ -2714,12 +2744,18 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
     slips.push(...((page ?? []) as any[]));
     if (!page || page.length < PAGE) break;
   }
-  const [{ data: teams }, { data: preparers }] = await Promise.all([
+  const [
+    { data: teams, error: teamsErr },
+    { data: preparers, error: preparersErr },
+  ] = await Promise.all([
     db.from("teams").select("id, name"),
     preparerIds.length
       ? db.from("employees").select("user_id, name").in("user_id", preparerIds)
-      : Promise.resolve({ data: [] as any[] }),
+      : Promise.resolve({ data: [] as any[], error: null }),
   ]);
+  if (teamsErr) throw dbError(teamsErr, "Could not load the teams.");
+  if (preparersErr)
+    throw dbError(preparersErr, "Could not load the preparers.");
   const totals = summarizeRunTotals(slips);
   const teamName = new Map(
     ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
@@ -2786,19 +2822,28 @@ export async function publishPayrollRunCore(
   });
   await assertNoPayPeriodConflicts(db, run.id);
 
-  const { data: payslips } = await db
+  const { data: payslips, error: payslipsErr } = await db
     .from("payslips")
     .select("*")
     .eq("payroll_run_id", run.id);
+  if (payslipsErr) throw dbError(payslipsErr, "Could not load the payslips.");
   if (!payslips || payslips.length === 0)
     throw new Error("This run has no payslips.");
 
-  const [{ data: teams }, { data: employees }, { data: liveProfile }] =
-    await Promise.all([
-      db.from("teams").select("id, name"),
-      db.from("employees").select("id, team_id"),
-      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
-    ]);
+  const [
+    { data: teams, error: teamsErr },
+    { data: employees, error: employeesErr },
+    { data: liveProfile, error: profileErr },
+  ] = await Promise.all([
+    db.from("teams").select("id, name"),
+    db.from("employees").select("id, team_id"),
+    db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+  ]);
+  if (teamsErr) throw dbError(teamsErr, "Could not load the teams.");
+  if (employeesErr)
+    throw dbError(employeesErr, "Could not load the employees.");
+  if (profileErr)
+    throw dbError(profileErr, "Could not load the company profile.");
   // F23: render from the run's own snapshot, taken at creation time, so a
   // Settings edit after the run was created (e.g. a relabeled deduction)
   // never changes an already-created run's payslip PDFs. Runs created
@@ -2930,10 +2975,14 @@ export async function publishPayrollRunCore(
   const empIds = Array.from(
     new Set((payslips as any[]).map((p) => p.employee_id)),
   );
-  const { data: empUsers } = await db
+  // The publish is already committed, so a failed read here is logged and the
+  // notifications go out without a user id, rather than reporting a failed publish.
+  const { data: empUsers, error: empUsersErr } = await db
     .from("employees")
     .select("id, user_id")
     .in("id", empIds);
+  if (empUsersErr)
+    console.error("Could not load employees for payslip notices:", empUsersErr);
   const userIdByEmp = new Map(
     ((empUsers ?? []) as any[]).map((u) => [
       u.id as string,
@@ -2981,22 +3030,24 @@ export async function payslipDownloadUrlCore(
   context: PayrollContext,
 ) {
   const { supabase, userId } = context;
-  const { data: me } = await supabase
+  const { data: me, error: meErr } = await supabase
     .from("employees")
     .select(
       "id, offboarding_status, alumni_access_until, last_working_day, exit_date",
     )
     .eq("user_id", userId)
     .maybeSingle();
+  if (meErr) throw dbError(meErr, "Could not load your employee record.");
   // Reading any employee's payslip is an org-wide salary.view right (HR only).
   const isHr = await hasPermission(supabase, "salary.view");
 
   const db = await admin();
-  const { data: payslip } = await db
+  const { data: payslip, error: payslipErr } = await db
     .from("payslips")
     .select("id, employee_id, pdf_url, payroll_run_id")
     .eq("id", data.payslipId)
     .maybeSingle();
+  if (payslipErr) throw dbError(payslipErr, "Could not load the payslip.");
   if (!payslip || !(payslip as any).pdf_url)
     throw new Error("This payslip isn't published yet.");
 
