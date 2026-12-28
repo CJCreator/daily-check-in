@@ -31,6 +31,7 @@ import {
   isWeekOff,
   resolveSalarySubPeriods,
   ruleFor,
+  type SalaryRule,
 } from "@/lib/payroll";
 import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
 import { monthStart, monthEnd, isoDate } from "@/lib/month";
@@ -124,7 +125,7 @@ async function finalDuesDeadlineFor(
     .select("*");
   if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
   const rule = ruleFor(
-    buildSnapshot(salaryRules ?? []),
+    buildSnapshot((salaryRules ?? []) as unknown as SalaryRule[]),
     employee.team_id ?? null,
   );
   const { data: holidays, error: holidaysErr } = await db
@@ -353,7 +354,9 @@ export async function calculateFnfDraftCore(
     .from("salary_rules")
     .select("*");
   if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
-  const ruleSnapshot = buildSnapshot(salaryRules ?? []);
+  const ruleSnapshot = buildSnapshot(
+    (salaryRules ?? []) as unknown as SalaryRule[],
+  );
   const employeeRule = ruleFor(ruleSnapshot, employee.team_id);
   const basicPercentage = employeeRule.basic_percentage;
   const standardDays = employeeRule.standard_days_per_period;

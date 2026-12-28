@@ -102,10 +102,10 @@ export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
 
 export function mapPayslips(rows: PayslipRow[]): Payslip[] {
   return rows.map((row) => {
-    // 0127 columns are missing from the generated row type; read them as optional keys.
+    // A database without 0127 does not have these columns yet; read them as optional keys.
     const optional: Record<string, unknown> = row;
     return {
-      ...(row as Payslip),
+      ...(row as unknown as Payslip),
       present_days: Number(row.present_days),
       paid_holidays: Number(row.paid_holidays),
       week_offs: Number(row.week_offs),
