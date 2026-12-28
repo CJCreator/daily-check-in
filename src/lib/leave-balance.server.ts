@@ -9,6 +9,7 @@ import { holidaysForEmployee } from "@/lib/holidays";
 import { getMajorityDateForSession } from "@/lib/worktime";
 import { getTodayInIst } from "@/lib/timezone";
 import { dbError } from "@/lib/server-utils.server";
+import { fetchAll } from "@/lib/fetch-all";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -46,11 +47,12 @@ async function resolveCarryForwardCapForCode(
   codeId: string,
   teamId?: string | null,
 ): Promise<number> {
-  const { data: targetCode } = await db
+  const { data: targetCode, error: targetError } = await db
     .from("attendance_codes")
     .select("id, short_code, is_comp_off_credit_target")
     .eq("id", codeId)
     .maybeSingle();
+  if (targetError) throw dbError(targetError, "Could not load leave codes.");
 
   if (
     targetCode?.is_comp_off_credit_target ||
@@ -60,19 +62,21 @@ async function resolveCarryForwardCapForCode(
     return 0;
   }
 
-  const { data: rules } = await db
+  const { data: rules, error: rulesError } = await db
     .from("leave_rules")
     .select("code_id, team_id, max_carry_forward")
     .eq("code_id", codeId);
+  if (rulesError) throw dbError(rulesError, "Could not load leave rules.");
   const resolved = resolveLeaveRule(rules ?? [], codeId, teamId ?? null);
   if (resolved) return resolved.max_carry_forward;
 
   // No leave_rules row for this code at all (e.g. general CL fallback)
-  const { data: salaryRule } = await db
+  const { data: salaryRule, error: salaryError } = await db
     .from("salary_rules")
     .select("max_cl_carry_forward")
     .is("team_id", null)
     .maybeSingle();
+  if (salaryError) throw dbError(salaryError, "Could not load salary rules.");
   return salaryRule?.max_cl_carry_forward != null
     ? Number(salaryRule.max_cl_carry_forward)
     : 3;
@@ -125,11 +129,12 @@ async function carryContext(
   serviceStartDate: string | null;
   rehiredAt: string | null;
 }> {
-  const { data: employee } = await db
+  const { data: employee, error } = await db
     .from("employees")
     .select("*")
     .eq("id", employeeId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load employee details.");
   const row: EmployeeCarryFields | null = employee;
   return {
     teamId: row?.team_id ?? null,
@@ -165,13 +170,14 @@ export async function getOrInitializeLeaveBalance(
   }
 
   const readExisting = async () => {
-    const { data } = await db
+    const { data, error } = await db
       .from("leave_balances")
       .select("*")
       .eq("employee_id", employeeId)
       .eq("year", year)
       .eq("code_id", codeId)
       .maybeSingle();
+    if (error) throw dbError(error, "Could not load leave balances.");
     return data;
   };
 
@@ -181,13 +187,14 @@ export async function getOrInitializeLeaveBalance(
   // Calculate opening balance from the previous year's closing balance for
   // this same code only — never from a different leave type's row.
   let carriedForward = 0;
-  const { data: prevYear } = await db
+  const { data: prevYear, error: prevError } = await db
     .from("leave_balances")
     .select("*")
     .eq("employee_id", employeeId)
     .eq("year", year - 1)
     .eq("code_id", codeId)
     .maybeSingle();
+  if (prevError) throw dbError(prevError, "Could not load leave balances.");
 
   if (prevYear) {
     const prevClosing =
@@ -531,6 +538,36 @@ export async function restoreLeaveConsumption(
   );
 }
 
+/** Text of a thrown value, for the summary message of a failed batch. */
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Runs `run` for each item. An item that throws is retried once, after the
+ * rest of the batch, and any item that still fails is returned with its error.
+ * Nothing retries a monthly or yearly job later, so this is the only second chance.
+ */
+async function runWithOneRetry<T>(
+  items: readonly T[],
+  run: (item: T) => Promise<void>,
+): Promise<{ item: T; error: unknown }[]> {
+  const attempt = async (batch: readonly T[]) => {
+    const failed: { item: T; error: unknown }[] = [];
+    for (const item of batch) {
+      try {
+        await run(item);
+      } catch (error) {
+        failed.push({ item, error });
+      }
+    }
+    return failed;
+  };
+  const failed = await attempt(items);
+  if (failed.length === 0) return failed;
+  return attempt(failed.map((f) => f.item));
+}
+
 /**
  * Perform bulk annual rollover for all active employees from fromYear to
  * toYear, one balance row per leave code they held in fromYear.
@@ -555,15 +592,17 @@ export async function rolloverAnnualBalances(
   fromYear: number,
   toYear: number,
 ): Promise<{ processed: number }> {
-  const { data: activeEmployees, error: empError } = await db
-    .from("employees")
-    .select("*")
-    .eq("active", true);
-
-  if (empError) throw dbError(empError, "Could not load employee details.");
+  const activeEmployees = await fetchAll((from, to) =>
+    db
+      .from("employees")
+      .select("*")
+      .eq("active", true)
+      .order("id")
+      .range(from, to),
+  );
 
   let count = 0;
-  for (const emp of activeEmployees ?? []) {
+  const rollEmployee = async (emp: (typeof activeEmployees)[number]) => {
     const carryFields: EmployeeCarryFields = emp;
     const carryAllowed = carryAllowedIntoYear(
       toYear,
@@ -582,13 +621,15 @@ export async function rolloverAnnualBalances(
 
       // F16: skip if this (employee, code, toYear) row already exists —
       // never overwrite a year that may already have accrual posted to it.
-      const { data: already } = await db
+      const { data: already, error: alreadyError } = await db
         .from("leave_balances")
         .select("id")
         .eq("employee_id", emp.id)
         .eq("code_id", prev.code_id)
         .eq("year", toYear)
         .maybeSingle();
+      if (alreadyError)
+        throw dbError(alreadyError, "Could not load leave balances.");
       if (already) continue;
 
       const prevClosing =
@@ -621,6 +662,14 @@ export async function rolloverAnnualBalances(
       }
       count += 1;
     }
+  };
+
+  // One employee's failure must not cost the others their rollover.
+  const failed = await runWithOneRetry(activeEmployees, rollEmployee);
+  if (failed.length > 0) {
+    throw new Error(
+      `Leave rollover: ${failed.length} of ${activeEmployees.length} employees failed. First error: ${errorText(failed[0]!.error)}`,
+    );
   }
 
   return { processed: count };
@@ -703,17 +752,22 @@ export async function accrueMonthlyLeaveBalances(
     throw new Error("accrueMonthlyLeaveBalances requires month 1-12.");
   }
 
-  const { data: activeEmployees, error: empError } = await db
-    .from("employees")
-    .select("id, team_id, join_date, last_working_day, exit_date")
-    .eq("active", true);
-
-  if (empError) throw dbError(empError, "Could not load employee details.");
-  if (!activeEmployees || activeEmployees.length === 0) {
+  const activeEmployees = await fetchAll((from, to) =>
+    db
+      .from("employees")
+      .select("id, team_id, join_date, last_working_day, exit_date")
+      .eq("active", true)
+      .order("id")
+      .range(from, to),
+  );
+  if (activeEmployees.length === 0) {
     return { processed: 0, skipped: 0 };
   }
 
-  const { data: rules } = await db.from("leave_rules").select("*");
+  const { data: rules, error: rulesError } = await db
+    .from("leave_rules")
+    .select("*");
+  if (rulesError) throw dbError(rulesError, "Could not load leave rules.");
   const leaveRules = rules ?? [];
 
   let count = 0;
@@ -751,6 +805,14 @@ export async function accrueMonthlyLeaveBalances(
     return data === true;
   };
 
+  // Every shared read happens here, before any write, so a failed read stops the job untouched.
+  type Slot = {
+    employeeId: string;
+    codeId: string;
+    amount: number;
+    quota: number | null;
+  };
+  const slots: Slot[] = [];
   if (leaveRules.length > 0) {
     const codeIds = [...new Set(leaveRules.map((r) => r.code_id))];
     for (const emp of activeEmployees) {
@@ -766,36 +828,32 @@ export async function accrueMonthlyLeaveBalances(
           endDateOf(emp),
         );
         if (amount <= 0) continue;
-
-        const credited = await creditSlot(
-          emp.id,
+        slots.push({
+          employeeId: emp.id,
           codeId,
           amount,
-          resolved.annual_quota,
-        );
-        if (!credited) {
-          skipped += 1;
-          continue;
-        }
-        count += 1;
+          quota: resolved.annual_quota,
+        });
       }
     }
   } else {
-    const { data: clCode } = await db
+    const { data: clCode, error: clError } = await db
       .from("attendance_codes")
       .select("id")
       .eq("short_code", "CL")
       .maybeSingle();
+    if (clError) throw dbError(clError, "Could not load attendance codes.");
     const codeId = clCode?.id as string | undefined;
     if (!codeId) {
       return { processed: 0, skipped: 0 };
     }
 
-    const { data: salaryRule } = await db
+    const { data: salaryRule, error: salaryError } = await db
       .from("salary_rules")
       .select("cl_monthly_allowance")
       .is("team_id", null)
       .maybeSingle();
+    if (salaryError) throw dbError(salaryError, "Could not load salary rules.");
     const allowance =
       salaryRule?.cl_monthly_allowance != null
         ? Number(salaryRule.cl_monthly_allowance)
@@ -810,14 +868,24 @@ export async function accrueMonthlyLeaveBalances(
         endDateOf(emp),
       );
       if (amount <= 0) continue;
-
-      const credited = await creditSlot(emp.id, codeId, amount, null);
-      if (!credited) {
-        skipped += 1;
-        continue;
-      }
-      count += 1;
+      slots.push({ employeeId: emp.id, codeId, amount, quota: null });
     }
+  }
+
+  const failed = await runWithOneRetry(slots, async (slot) => {
+    const credited = await creditSlot(
+      slot.employeeId,
+      slot.codeId,
+      slot.amount,
+      slot.quota,
+    );
+    if (credited) count += 1;
+    else skipped += 1;
+  });
+  if (failed.length > 0) {
+    throw new Error(
+      `Leave accrual: ${failed.length} of ${slots.length} credits failed (${count} credited, ${skipped} already done). First error: ${errorText(failed[0]!.error)}`,
+    );
   }
 
   return { processed: count, skipped };
@@ -854,13 +922,17 @@ export async function resetLeaveBalancesForRehire(
     startYear < year ? 1 : Number(serviceStartDate.slice(5, 7));
   const lastMonth = Math.max(today.month, startMonth);
 
-  const { data: rules } = await db.from("leave_rules").select("*");
+  const { data: rules, error: rulesError } = await db
+    .from("leave_rules")
+    .select("*");
+  if (rulesError) throw dbError(rulesError, "Could not load leave rules.");
   const leaveRules = rules ?? [];
-  const { data: emp } = await db
+  const { data: emp, error: empError } = await db
     .from("employees")
     .select("team_id")
     .eq("id", employeeId)
     .maybeSingle();
+  if (empError) throw dbError(empError, "Could not load employee details.");
 
   // Same code and allowance selection as accrueMonthlyLeaveBalances.
   const slots: { codeId: string; allowance: number; quota: number | null }[] =
@@ -877,17 +949,20 @@ export async function resetLeaveBalancesForRehire(
       }
     }
   } else {
-    const { data: clCode } = await db
+    const { data: clCode, error: clError } = await db
       .from("attendance_codes")
       .select("id")
       .eq("short_code", "CL")
       .maybeSingle();
+    if (clError) throw dbError(clError, "Could not load attendance codes.");
     if (clCode?.id) {
-      const { data: salaryRule } = await db
+      const { data: salaryRule, error: salaryError } = await db
         .from("salary_rules")
         .select("cl_monthly_allowance")
         .is("team_id", null)
         .maybeSingle();
+      if (salaryError)
+        throw dbError(salaryError, "Could not load salary rules.");
       slots.push({
         codeId: clCode.id as string,
         allowance:
@@ -1009,21 +1084,24 @@ export async function creditCompOffIfEligible(
   reason?: string;
   creditId?: string | undefined;
 }> {
-  const { data: markedCode } = await db
+  const { data: markedCode, error: markedError } = await db
     .from("attendance_codes")
     .select("id, short_code, payroll_treatment")
     .eq("short_code", params.codeShortCode.toUpperCase())
     .maybeSingle();
+  if (markedError)
+    throw dbError(markedError, "Could not load attendance codes.");
 
   if (!markedCode || markedCode.payroll_treatment !== "paid_working") {
     return { credited: false, reason: "not_working_code" };
   }
 
-  const { data: emp } = await db
+  const { data: emp, error: empError } = await db
     .from("employees")
     .select("id, user_id, team_id, location_id")
     .eq("id", params.employeeId)
     .maybeSingle();
+  if (empError) throw dbError(empError, "Could not load employee details.");
 
   // Determine attribution date based on majority hours rule (Ticket 06 / ADR 0031)
   let evaluationDate = params.majorityDate ?? null;
@@ -1035,11 +1113,13 @@ export async function creditCompOffIfEligible(
     ).majorityDate;
   }
 
-  const { data: sessions } = await db
+  const { data: sessions, error: sessionsError } = await db
     .from("work_sessions")
     .select("id, check_in_at, check_out_at, worked_minutes")
     .eq("employee_id", params.employeeId)
     .eq("date", params.date);
+  if (sessionsError)
+    throw dbError(sessionsError, "Could not load work sessions.");
 
   const sessionList = sessions ?? [];
   if (!evaluationDate) {
@@ -1061,11 +1141,13 @@ export async function creditCompOffIfEligible(
 
   // 1. Check if evaluationDate is a mandatory company holiday
   // WP 6.8: the employee's own calendar (all-location rows plus their location).
-  const { data: holidayRows } = await db
+  const { data: holidayRows, error: holidayError } = await db
     .from("company_holidays")
     .select("id, name, is_optional, date, location_id")
     .eq("date", evaluationDate)
     .eq("is_optional", false);
+  if (holidayError)
+    throw dbError(holidayError, "Could not load company holidays.");
   const holiday = holidaysForEmployee(
     holidayRows ?? [],
     emp?.location_id ?? null,
@@ -1075,7 +1157,10 @@ export async function creditCompOffIfEligible(
 
   // 2. If not a holiday, check if it is a week-off
   if (!isEligibleDay) {
-    const { data: rules } = await db.from("salary_rules").select("*");
+    const { data: rules, error: rulesError } = await db
+      .from("salary_rules")
+      .select("*");
+    if (rulesError) throw dbError(rulesError, "Could not load salary rules.");
     const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
     const snapshot = buildSnapshot(
       (rules ?? []).map((r) => ({
@@ -1115,11 +1200,13 @@ export async function creditCompOffIfEligible(
   }
 
   // The single HR-configured comp-off credit destination code.
-  const { data: targetCode } = await db
+  const { data: targetCode, error: targetError } = await db
     .from("attendance_codes")
     .select("id")
     .eq("is_comp_off_credit_target", true)
     .maybeSingle();
+  if (targetError)
+    throw dbError(targetError, "Could not load attendance codes.");
   const compOffCodeId = targetCode?.id as string | undefined;
   if (!compOffCodeId) {
     return { credited: false, reason: "no_comp_off_code_configured" };
@@ -1141,11 +1228,12 @@ export async function creditCompOffIfEligible(
       0,
     );
   } else if (workedMinutes === 0) {
-    const { data: evalSessions } = await db
+    const { data: evalSessions, error: evalError } = await db
       .from("work_sessions")
       .select("worked_minutes")
       .eq("employee_id", params.employeeId)
       .eq("date", evaluationDate);
+    if (evalError) throw dbError(evalError, "Could not load work sessions.");
     workedMinutes = (evalSessions ?? []).reduce(
       (sum, s) => sum + Number(s.worked_minutes ?? 0),
       0,
@@ -1357,10 +1445,17 @@ export async function adjustLeaveBalance(
     );
   } catch (err) {
     // No audit row, no change: put the old values back.
-    await db
+    const { error: undoError } = await db
       .from("leave_balances")
       .update({ ...before, updated_at: new Date().toISOString() })
       .eq("id", locked.id);
+    // The original error is what the caller needs; the undo failure is for the logs.
+    if (undoError) {
+      console.error(
+        "Could not restore a leave balance after a failed audit write:",
+        undoError,
+      );
+    }
     throw err;
   }
 
@@ -1385,31 +1480,39 @@ export async function expireStaleCompOffCredits(
   const today = asOfDate ?? getTodayInIst();
 
   // 1. Fetch all pending credits that expired without ever being approved
-  const { data: pendingCredits, error: pendingErr } = await db
-    .from("comp_off_credits")
-    .select("id, date, expires_on")
-    .eq("status", "pending");
-  if (pendingErr) throw dbError(pendingErr, "Could not load comp off credits.");
+  const pendingCredits = await fetchAll((from, to) =>
+    db
+      .from("comp_off_credits")
+      .select("id, date, expires_on")
+      .eq("status", "pending")
+      .order("id")
+      .range(from, to),
+  );
 
   let expiredCount = 0;
   for (const c of pendingCredits ?? []) {
     const exp = c.expires_on ?? addDaysToIsoDate(c.date, COMP_OFF_EXPIRY_DAYS);
     if (exp < today) {
-      await db
+      const { error: expireError } = await db
         .from("comp_off_credits")
         .update({ status: "expired" })
         .eq("id", c.id);
+      if (expireError)
+        throw dbError(expireError, "Could not update comp off credits.");
       expiredCount++;
     }
   }
 
   // 2. Fetch all approved credits to evaluate unavailed tokens
-  const { data: approvedCredits, error: appErr } = await db
-    .from("comp_off_credits")
-    .select("id, employee_id, code_id, date, expires_on, created_at")
-    .eq("status", "approved")
-    .order("date", { ascending: true });
-  if (appErr) throw dbError(appErr, "Could not load comp off credits.");
+  // Paged, and ordered by id for stable pages; each group is sorted by date below.
+  const approvedCredits = await fetchAll((from, to) =>
+    db
+      .from("comp_off_credits")
+      .select("id, employee_id, code_id, date, expires_on, created_at")
+      .eq("status", "approved")
+      .order("id")
+      .range(from, to),
+  );
 
   if (!approvedCredits || approvedCredits.length === 0) {
     return { expiredCount, decrementedDays: 0 };
