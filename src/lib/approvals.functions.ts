@@ -18,6 +18,7 @@ import {
   type OverrideCodeRef,
 } from "@/lib/override-balance";
 import { dbError } from "@/lib/user-message";
+import { fetchAll } from "@/lib/fetch-all";
 import type { LocatedHoliday } from "@/lib/holidays";
 import type { Json, Tables } from "@/integrations/supabase/types";
 
@@ -36,6 +37,7 @@ type CodeLookupRow = {
   id: string;
   short_code: string;
   requires_approval?: boolean | null;
+  payroll_treatment?: string | null;
 };
 
 type ReqStatusRow = Pick<Tables<"leave_requests">, "status" | "code_id">;
@@ -83,7 +85,10 @@ async function flow() {
 }
 
 async function myContext(supabase: UserClient, userId: string) {
-  const [{ data: roleRows }, { data: employee }] = await Promise.all([
+  const [
+    { data: roleRows, error: roleRowsErr },
+    { data: employee, error: employeeErr },
+  ] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
     supabase
       .from("employees")
@@ -93,6 +98,9 @@ async function myContext(supabase: UserClient, userId: string) {
       .eq("user_id", userId)
       .maybeSingle(),
   ]);
+  if (roleRowsErr) throw dbError(roleRowsErr, "Could not load your roles.");
+  if (employeeErr)
+    throw dbError(employeeErr, "Could not load your employee record.");
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
   return {
     roles,
@@ -180,28 +188,34 @@ export async function submitLeaveRequestRangeCore({
   } = await flow();
 
   // D3 / F37: Filter working days using Week-Off Pattern and Company Holidays
-  const { data: holidays } = await db
+  const { data: holidays, error: holidaysErr } = await db
     .from("company_holidays")
     .select("date, location_id")
     .in("date", dates)
     .eq("is_optional", false);
+  if (holidaysErr)
+    throw dbError(holidaysErr, "Could not load company holidays.");
   // WP 6.8: only the all-location holidays and the employee's own location count.
   const holidayDates = holidayDatesForEmployee(
     (holidays ?? []) as LocatedHoliday[],
     employee.location_id,
   );
 
-  const { data: code } = await db
+  const { data: code, error: codeErr } = await db
     .from("attendance_codes")
     .select("id, short_code, requires_approval, archived")
     .eq("id", codeId)
     .maybeSingle();
+  if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
   if (!code || code.archived)
     throw new Error("That status code isn't available.");
   if (!code.requires_approval)
     throw new Error("That status code doesn't need approval.");
 
-  const { data: rules } = await db.from("salary_rules").select("*");
+  const { data: rules, error: rulesErr } = await db
+    .from("salary_rules")
+    .select("*");
+  if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
   const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
   const snapshot = buildSnapshot(
     ((rules ?? []) as Tables<"salary_rules">[]).map((r) => ({
@@ -227,10 +241,12 @@ export async function submitLeaveRequestRangeCore({
   const empRule = ruleFor(snapshot, employee.team_id ?? null);
 
   // Enforce leave rule balance check and sandwich rule if configured
-  const { data: leaveRules } = await db
+  const { data: leaveRules, error: leaveRulesErr } = await db
     .from("leave_rules")
     .select("*")
     .eq("code_id", code.id);
+  if (leaveRulesErr)
+    throw dbError(leaveRulesErr, "Could not load leave rules.");
   const {
     resolveLeaveRule,
     getOrInitializeLeaveBalance,
@@ -276,12 +292,14 @@ export async function submitLeaveRequestRangeCore({
     const minPast = pastDates.reduce((a, b) => (a < b ? a : b));
     const maxPast = pastDates.reduce((a, b) => (a > b ? a : b));
 
-    const { data: coveredPayslips } = await db
+    const { data: coveredPayslips, error: coveredPayslipsErr } = await db
       .from("payslips")
       .select("period_start, period_end")
       .eq("employee_id", employee.id)
       .lte("period_start", maxPast)
       .gte("period_end", minPast);
+    if (coveredPayslipsErr)
+      throw dbError(coveredPayslipsErr, "Could not load payslips.");
 
     if (coveredPayslips && coveredPayslips.length > 0) {
       const conflictingPast = pastDates.filter((d) =>
@@ -301,10 +319,12 @@ export async function submitLeaveRequestRangeCore({
   const slotWeight = leaveSlotWeight(codeWeight, slot ?? "full_day");
 
   // The team's own route for this code wins; otherwise the org-wide one.
-  const { data: chainRows } = await db
+  const { data: chainRows, error: chainRowsErr } = await db
     .from("approval_chains")
     .select("id, code_id, team_id")
     .eq("code_id", code.id);
+  if (chainRowsErr)
+    throw dbError(chainRowsErr, "Could not load approval routes.");
   const chain = pickChain(
     (chainRows ?? []) as {
       id: string;
@@ -324,12 +344,13 @@ export async function submitLeaveRequestRangeCore({
 
   const requestedSlot = slot ?? "full_day";
 
-  const { data: active } = await db
+  const { data: active, error: activeErr } = await db
     .from("leave_requests")
     .select("id, date, slot")
     .eq("employee_id", employee.id)
     .in("date", workingDates)
     .in("status", ["pending", "approved"]);
+  if (activeErr) throw dbError(activeErr, "Could not load leave requests.");
   if (active && active.length > 0) {
     const conflicted = active
       .filter((a) => {
@@ -346,11 +367,13 @@ export async function submitLeaveRequestRangeCore({
   }
 
   // Conflict pre-check against attendance_entries
-  const { data: existingEntries } = await db
+  const { data: existingEntries, error: existingEntriesErr } = await db
     .from("attendance_entries")
     .select("date, approval_state, code_id, slot")
     .eq("employee_id", employee.id)
     .in("date", workingDates);
+  if (existingEntriesErr)
+    throw dbError(existingEntriesErr, "Could not load attendance entries.");
 
   if (existingEntries && existingEntries.length > 0) {
     const conflicted = existingEntries
@@ -484,11 +507,12 @@ export async function submitLeaveRequestRangeCore({
 
     // 5. Consolidated Notification
     const { notify } = await import("@/lib/notify.server");
-    const { data: self } = await db
+    const { data: self, error: selfErr } = await db
       .from("employees")
       .select("name")
       .eq("id", employee.id)
       .maybeSingle();
+    if (selfErr) throw dbError(selfErr, "Could not load your employee record.");
 
     const dateLabel =
       workingDates.length === 1
@@ -505,12 +529,18 @@ export async function submitLeaveRequestRangeCore({
           ? "No eligible HR / Admin approver available; escalated for owner review."
           : "All configured stages lacked an active approver; escalated to HR / Admin for decision.",
       }));
-      await db.from("leave_request_events").insert(adminEvents);
+      const { error: adminEventsErr } = await db
+        .from("leave_request_events")
+        .insert(adminEvents);
+      if (adminEventsErr)
+        throw dbError(adminEventsErr, "Could not save leave request events.");
 
-      const { data: hrAdmins } = await db
+      const { data: hrAdmins, error: hrAdminsErr } = await db
         .from("user_roles")
         .select("user_id")
         .eq("role", "hr_admin");
+      if (hrAdminsErr)
+        throw dbError(hrAdminsErr, "Could not load HR / Admin users.");
       const hrUserIds = (hrAdmins ?? [])
         .map((r) => r.user_id as string)
         .filter((uid: string) => uid && uid !== userId);
@@ -542,16 +572,23 @@ export async function submitLeaveRequestRangeCore({
       }
     }
   } catch (postInsertErr) {
-    // F87: Compensating rollback so no orphan rows are left on failure
-    await db
-      .from("attendance_entries")
-      .delete()
-      .in("leave_request_id", insertedIds);
-    await db
-      .from("leave_request_events")
-      .delete()
-      .in("request_id", insertedIds);
-    await db.from("leave_requests").delete().in("id", insertedIds);
+    // F87: Compensating rollback so no orphan rows are left on failure.
+    // A failed undo is logged; the original error is still what gets thrown.
+    // Sequential: the entries and events point at the requests.
+    for (const undo of [
+      () =>
+        db
+          .from("attendance_entries")
+          .delete()
+          .in("leave_request_id", insertedIds),
+      () =>
+        db.from("leave_request_events").delete().in("request_id", insertedIds),
+      () => db.from("leave_requests").delete().in("id", insertedIds),
+    ]) {
+      const { error: undoErr } = await undo();
+      if (undoErr)
+        console.error("Could not undo a failed leave submit:", undoErr.message);
+    }
     throw dbError(
       postInsertErr as { code?: string; message?: string },
       "Could not submit leave request.",
@@ -909,17 +946,38 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
     const db = await admin();
     const startedAt = new Date().toISOString();
     const { sweepApprovalTimeouts } = await flow();
-    const advanced = await sweepApprovalTimeouts(db);
+    let advanced: number;
+    try {
+      advanced = await sweepApprovalTimeouts(db);
+    } catch (err) {
+      // Some requests could not be advanced: record the failed run, then report it.
+      const { error: failedRunErr } = await db.from("cron_job_runs").insert({
+        job_name: "approval_timeouts_manual",
+        status: "failure",
+        items_processed: 0,
+        error_message: err instanceof Error ? err.message : String(err),
+        started_at: startedAt,
+        completed_at: new Date().toISOString(),
+      });
+      if (failedRunErr)
+        console.error(
+          "Could not record the failed approval sweep:",
+          failedRunErr.message,
+        );
+      throw err;
+    }
     const finishedAt = new Date().toISOString();
 
     // Record execution into cron_job_runs table
-    await db.from("cron_job_runs").insert({
+    const { error: runErr } = await db.from("cron_job_runs").insert({
       job_name: "approval_timeouts_manual",
       status: "success",
       items_processed: advanced,
       started_at: startedAt,
       completed_at: finishedAt,
     });
+    if (runErr)
+      console.error("Could not record the approval sweep:", runErr.message);
 
     return { ok: true as const, advanced };
   });
@@ -1012,33 +1070,42 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
     if (!employee) throw new Error("Unauthorized");
 
     const db = await admin();
-    const { data: reqs } = await db
+    const { data: reqs, error: reqsErr } = await db
       .from("leave_requests")
       .select("id, employee_id, chain_id, current_stage, status, date")
       .in("id", data.requestIds);
+    if (reqsErr) throw dbError(reqsErr, "Could not load leave requests.");
 
     if (!reqs || reqs.length === 0) return {};
 
-    const { data: allEmps } = await db.from("employees").select("id, name");
+    const { data: allEmps, error: allEmpsErr } = await db
+      .from("employees")
+      .select("id, name");
+    if (allEmpsErr) throw dbError(allEmpsErr, "Could not load employees.");
     const nameMap = new Map((allEmps ?? []).map((e) => [e.id, e.name]));
 
-    const { data: events } = await db
+    const { data: events, error: eventsErr } = await db
       .from("leave_request_events")
       .select(
         "id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at",
       )
       .in("request_id", data.requestIds)
       .order("created_at", { ascending: true });
+    if (eventsErr)
+      throw dbError(eventsErr, "Could not load leave request events.");
 
-    const { data: hrAdmins } = await db
+    const { data: hrAdmins, error: hrAdminsErr } = await db
       .from("user_roles")
       .select("user_id")
       .eq("role", "hr_admin");
+    if (hrAdminsErr)
+      throw dbError(hrAdminsErr, "Could not load HR / Admin users.");
     const hrUserIds = new Set((hrAdmins ?? []).map((r) => r.user_id));
-    const { data: hrEmps } = await db
+    const { data: hrEmps, error: hrEmpsErr } = await db
       .from("employees")
       .select("name, user_id")
       .in("user_id", Array.from(hrUserIds));
+    if (hrEmpsErr) throw dbError(hrEmpsErr, "Could not load employees.");
     const hrNames = (hrEmps ?? []).map((e) => e.name);
 
     const flowFns = await flow();
@@ -1263,6 +1330,309 @@ async function flagDraftRunsForRecalc(db: AdminClient, dates: string[]) {
   }
 }
 
+type OverrideResult =
+  import("@/lib/attendance-override-apply.server").OverrideResult;
+
+type BalanceNeed = { employeeId: string; codeId: string; year: number };
+
+type OpenRequestRow = {
+  id: string;
+  employee_id: string;
+  date: string;
+  status: string;
+  code_id: string | null;
+};
+
+type BatchPriorRow = PriorDayRow & { employee_id: string; date: string };
+
+/** Pending or approved leave on the given employees' days: what the override function may withdraw. */
+async function openRequestsInRange(
+  db: AdminClient,
+  employeeIds: string[],
+  minDate: string,
+  maxDate: string,
+): Promise<OpenRequestRow[]> {
+  return fetchAll<OpenRequestRow>((from, to) =>
+    db
+      .from("leave_requests")
+      .select("id, employee_id, date, status, code_id")
+      .in("employee_id", employeeIds)
+      .in("status", ["pending", "approved"])
+      .gte("date", minDate)
+      .lte("date", maxDate)
+      .order("id")
+      .range(from, to),
+  );
+}
+
+/**
+ * Leave balance rows the override function will move days on: approval-required
+ * codes of the prior rows, approved requests being withdrawn, and the new code
+ * when it needs approval. The caller creates the missing ones first.
+ */
+function overrideBalanceNeeds(
+  cells: { employeeId: string; date: string; codeId: string | null }[],
+  priorRowsByKey: Map<string, PriorDayRow[]>,
+  openReqs: OpenRequestRow[],
+  codeById: Map<string, CodeLookupRow>,
+): BalanceNeed[] {
+  const openByKey = new Map<string, OpenRequestRow[]>();
+  for (const req of openReqs) {
+    const key = `${req.employee_id}|${req.date}`;
+    const list = openByKey.get(key);
+    if (list) list.push(req);
+    else openByKey.set(key, [req]);
+  }
+  const needs: BalanceNeed[] = [];
+  for (const cell of cells) {
+    const key = `${cell.employeeId}|${cell.date}`;
+    const year = parseInt(cell.date.slice(0, 4), 10);
+    const add = (codeId: string) =>
+      needs.push({ employeeId: cell.employeeId, codeId, year });
+    for (const row of priorRowsByKey.get(key) ?? []) {
+      if (row.code_id && codeById.get(row.code_id)?.requires_approval)
+        add(row.code_id);
+    }
+    for (const req of openByKey.get(key) ?? []) {
+      if (req.status === "approved" && req.code_id) add(req.code_id);
+    }
+    if (cell.codeId && codeById.get(cell.codeId)?.requires_approval)
+      add(cell.codeId);
+  }
+  return needs;
+}
+
+/** After the override function saved: carried-forward leave, then draft payroll runs. */
+async function settleAppliedOverrides(
+  db: AdminClient,
+  applied: OverrideResult,
+): Promise<void> {
+  const { recalculateCarryForward } =
+    await import("@/lib/leave-balance.server");
+  for (const balance of applied.balances) {
+    try {
+      await recalculateCarryForward(
+        db,
+        balance.employeeId,
+        balance.codeId,
+        balance.year,
+      );
+    } catch (err) {
+      console.error("Carry-forward recalculation failed after override:", err);
+      throw new Error(
+        "Attendance was saved, but next year's carried-forward leave could not be updated. Check this person's leave balance.",
+      );
+    }
+  }
+  await flagDraftRunsForRecalc(
+    db,
+    applied.changed.map((c) => c.date),
+  );
+}
+
+/**
+ * Raises comp-off credits for overridden cells that might earn one. The check
+ * in creditCompOffIfEligible makes the final decision; this only skips calls for
+ * cells that cannot qualify. A cell qualifies when its code is paid working, the
+ * person has a work session that day, and that day or the next is their holiday
+ * or week-off (a night shift can count for the day after). A failed credit is
+ * logged and does not fail the override, which is already saved.
+ */
+async function creditCompOffForCells(
+  db: AdminClient,
+  cells: {
+    employeeId: string;
+    date: string;
+    codeShortCode: string;
+    payrollTreatment: string | null;
+  }[],
+): Promise<void> {
+  const paid = cells.filter((c) => c.payrollTreatment === "paid_working");
+  if (paid.length === 0) return;
+  const employeeIds = Array.from(new Set(paid.map((c) => c.employeeId)));
+  const dates = paid.map((c) => c.date).sort();
+  const minDate = dates[0]!;
+  const maxDate = dates[dates.length - 1]!;
+
+  const [
+    sessions,
+    { data: emps, error: empsErr },
+    { data: holidays, error: holidaysErr },
+    { data: rules, error: rulesErr },
+  ] = await Promise.all([
+    fetchAll<{ employee_id: string; date: string }>((from, to) =>
+      db
+        .from("work_sessions")
+        .select("employee_id, date")
+        .in("employee_id", employeeIds)
+        .gte("date", minDate)
+        .lte("date", maxDate)
+        .order("id")
+        .range(from, to),
+    ),
+    db
+      .from("employees")
+      .select("id, team_id, location_id")
+      .in("id", employeeIds),
+    db
+      .from("company_holidays")
+      .select("date, location_id")
+      .eq("is_optional", false)
+      .gte("date", minDate)
+      .lte("date", addDaysIso(maxDate, 1)),
+    db.from("salary_rules").select("*"),
+  ]);
+  if (empsErr) throw dbError(empsErr, "Could not load employees.");
+  if (holidaysErr)
+    throw dbError(holidaysErr, "Could not load company holidays.");
+  if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
+
+  const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
+  const snapshot = buildSnapshot(
+    ((rules ?? []) as Tables<"salary_rules">[]).map((r) => ({
+      id: r.id,
+      team_id: r.team_id,
+      standard_days_per_period: r.standard_days_per_period,
+      cl_monthly_allowance: r.cl_monthly_allowance,
+      late_arrivals_per_lop: r.late_arrivals_per_lop,
+      basic_percentage: r.basic_percentage,
+      pt_amount: r.pt_amount,
+      pt_threshold_gross: r.pt_threshold_gross,
+      max_cl_carry_forward: r.max_cl_carry_forward,
+      pf_rate_percentage: r.pf_rate_percentage,
+      pf_wage_ceiling: r.pf_wage_ceiling,
+      esi_rate_percentage: r.esi_rate_percentage,
+      esi_wage_ceiling: r.esi_wage_ceiling,
+      week_off_pattern: r.week_off_pattern ?? null,
+      custom_week_off_days: Array.isArray(r.custom_week_off_days)
+        ? r.custom_week_off_days.map((d: unknown) => Number(d))
+        : null,
+    })),
+  );
+  const empById = new Map((emps ?? []).map((e) => [e.id, e]));
+  const sessionKeys = new Set(
+    sessions.map((s) => `${s.employee_id}|${s.date}`),
+  );
+  const holidayRows = (holidays ?? []) as LocatedHoliday[];
+
+  for (const cell of paid) {
+    if (!sessionKeys.has(`${cell.employeeId}|${cell.date}`)) continue;
+    const emp = empById.get(cell.employeeId);
+    const holidayDates = holidayDatesForEmployee(
+      holidayRows,
+      emp?.location_id ?? null,
+    );
+    const empRule = ruleFor(snapshot, emp?.team_id ?? null);
+    const offDay = (date: string) =>
+      holidayDates.has(date) ||
+      isWeekOff(date, empRule.week_off_pattern, empRule.custom_week_off_days);
+    if (!offDay(cell.date) && !offDay(addDaysIso(cell.date, 1))) continue;
+    try {
+      const { creditCompOffIfEligible } =
+        await import("@/lib/leave-balance.server");
+      await creditCompOffIfEligible(db, {
+        employeeId: cell.employeeId,
+        date: cell.date,
+        codeShortCode: cell.codeShortCode,
+      });
+    } catch (err) {
+      console.error("Comp-off credit failed after override:", err);
+    }
+  }
+}
+
+/** Tells the employee their day changed and refreshes draft runs. Never fails a saved change. */
+async function notifySingleOverrideSaved(
+  db: AdminClient,
+  input: {
+    employeeId: string;
+    date: string;
+    codeShort: string | null;
+    actorRoleLabel: string;
+  },
+): Promise<void> {
+  try {
+    const { data: targetUser, error: targetUserErr } = await db
+      .from("employees")
+      .select("user_id")
+      .eq("id", input.employeeId)
+      .maybeSingle();
+    if (targetUserErr)
+      throw dbError(targetUserErr, "Could not load employees.");
+    const { notify } = await import("@/lib/notify.server");
+    await notify(db, [
+      {
+        userId: targetUser?.user_id ?? null,
+        type: "attendance_overridden",
+        entityType: "attendance_entries",
+        entityId: input.employeeId,
+        message: input.codeShort
+          ? `Your attendance for ${input.date} was updated to ${input.codeShort} by ${input.actorRoleLabel}.`
+          : `Your attendance for ${input.date} was cleared by ${input.actorRoleLabel}.`,
+      },
+    ]);
+  } catch (err) {
+    console.error("Attendance was saved, but the notification failed:", err);
+  }
+  try {
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    await notifyRunsReady(db, {
+      employee_id: input.employeeId,
+      date: input.date,
+    });
+  } catch (err) {
+    console.error("Attendance was saved, but the payroll notice failed:", err);
+  }
+}
+
+/** Batch version of notifySingleOverrideSaved. Never fails a saved change. */
+async function notifyBatchOverrideSaved(
+  db: AdminClient,
+  cells: { employeeId: string; date: string }[],
+  actorRoleLabel: string,
+): Promise<void> {
+  const changedEmpIds = Array.from(new Set(cells.map((e) => e.employeeId)));
+  if (changedEmpIds.length > 0) {
+    try {
+      const { data: targetUsers, error: targetUsersErr } = await db
+        .from("employees")
+        .select("id, user_id")
+        .in("id", changedEmpIds);
+      if (targetUsersErr)
+        throw dbError(targetUsersErr, "Could not load employees.");
+      const userIdByEmp = new Map<string, string | null>(
+        (targetUsers ?? []).map((u) => [u.id, u.user_id]),
+      );
+      const { notify } = await import("@/lib/notify.server");
+      await notify(
+        db,
+        changedEmpIds.map((empId) => ({
+          userId: userIdByEmp.get(empId) ?? null,
+          type: "attendance_overridden",
+          entityType: "attendance_entries",
+          entityId: empId,
+          message: `Your attendance was updated by ${actorRoleLabel}.`,
+        })),
+      );
+    } catch (err) {
+      console.error("Attendance was saved, but the notification failed:", err);
+    }
+  }
+
+  try {
+    const { notifyRunsReady } = await import("@/lib/notify.server");
+    const uniquePairs = Array.from(
+      new Set(cells.map((e) => `${e.employeeId}|${e.date}`)),
+    );
+    for (const pair of uniquePairs.slice(0, 5)) {
+      const [empId, d] = pair.split("|");
+      await notifyRunsReady(db, { employee_id: empId ?? "", date: d ?? "" });
+    }
+  } catch (err) {
+    console.error("Attendance was saved, but the payroll notice failed:", err);
+  }
+}
+
 /**
  * An approver or HR/Admin can overwrite an attendance entry directly from the
  * Report view. If a leave request exists on that date, it is superseded and closed.
@@ -1327,23 +1697,27 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       overrideToday,
     );
 
-    const { data: targetEmpFull } = await db
+    const { data: targetEmpFull, error: targetEmpFullErr } = await db
       .from("employees")
       .select(
         "id, team_id, skip_level_manager_id, join_date, exit_date, last_working_day, offboarding_status",
       )
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (targetEmpFullErr)
+      throw dbError(targetEmpFullErr, "Could not load the employee.");
     if (!targetEmpFull) throw new Error("Employee not found.");
     assertEmployeeEditableOnDate(targetEmpFull, data.date);
 
     let overrideCodeShort: string | null = null;
     if (data.codeId !== null) {
-      const { data: overrideCode } = await db
+      const { data: overrideCode, error: overrideCodeErr } = await db
         .from("attendance_codes")
         .select("id, short_code, archived")
         .eq("id", data.codeId)
         .maybeSingle();
+      if (overrideCodeErr)
+        throw dbError(overrideCodeErr, "Could not load attendance codes.");
       validationServer.assertUsableOverrideCode(overrideCode);
       overrideCodeShort = overrideCode!.short_code;
     }
@@ -1371,11 +1745,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     // Prior cell state first. Only a changed cell is written, superseded,
     // charged to the balance and audited; re-saving the same code is a no-op.
     // A day can hold two half-day rows, so read them all rather than one.
-    const { data: priorData } = await db
+    const { data: priorData, error: priorDataErr } = await db
       .from("attendance_entries")
       .select("code_id, leave_request_id, slot")
       .eq("employee_id", data.employeeId)
       .eq("date", data.date);
+    if (priorDataErr)
+      throw dbError(priorDataErr, "Could not load attendance entries.");
     const priorRows = (priorData ?? []) as PriorDayRow[];
     const oldCodeId =
       priorRows.find((r) => (r.slot ?? "full_day") === "full_day")?.code_id ??
@@ -1387,7 +1763,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         (priorRows[0]!.slot ?? "full_day") === "full_day" &&
         oldCodeId === data.codeId)
     ) {
-      return { ok: true as const };
+      return { ok: true as const, withdrawnRequests: 0 };
     }
 
     // Every leave request on this day (passed in, attached to a row, or open
@@ -1398,15 +1774,101 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       if (row.leave_request_id) targetLeaveReqIds.add(row.leave_request_id);
     }
     if (targetLeaveReqIds.size === 0) {
-      const { data: activeReqs } = await db
+      const { data: activeReqs, error: activeReqsErr } = await db
         .from("leave_requests")
         .select("id")
         .eq("employee_id", data.employeeId)
         .eq("date", data.date)
         .in("status", ["pending", "approved"]);
+      if (activeReqsErr)
+        throw dbError(activeReqsErr, "Could not load leave requests.");
       for (const r of (activeReqs ?? []) as { id: string }[]) {
         targetLeaveReqIds.add(r.id);
       }
+    }
+
+    const { data: cellCodes, error: cellCodesErr } = await db
+      .from("attendance_codes")
+      .select("id, short_code, requires_approval")
+      .in(
+        "id",
+        [...priorRows.map((r) => r.code_id), data.codeId].filter(
+          (id): id is string => !!id,
+        ),
+      );
+    if (cellCodesErr)
+      throw dbError(cellCodesErr, "Could not load attendance codes.");
+    const cellCodeById = new Map<string, CodeLookupRow>(
+      (cellCodes ?? []).map((c) => [c.id, c]),
+    );
+    const newCode = overrideCodeRef(cellCodeById, data.codeId);
+    // The database function does the whole override or nothing (migration
+    // 0154). Leave balance rows it needs are created first.
+    const openReqs = await openRequestsInRange(
+      db,
+      [data.employeeId],
+      data.date,
+      data.date,
+    );
+    const { ensureOverrideBalanceRows, applyAttendanceOverrides } =
+      await import("@/lib/attendance-override-apply.server");
+    const { overrideRuleTags } = await import("@/lib/override-rules");
+    const cellRef = {
+      employeeId: data.employeeId,
+      date: data.date,
+      codeId: data.codeId,
+    };
+    await ensureOverrideBalanceRows(
+      db,
+      overrideBalanceNeeds(
+        [cellRef],
+        new Map([[`${data.employeeId}|${data.date}`, priorRows]]),
+        openReqs,
+        cellCodeById,
+      ),
+    );
+    const applied = await applyAttendanceOverrides(db, {
+      actorUserId: userId,
+      actorEmployeeId: employee.id,
+      actorRole: resolveActorRole(roles, "team_lead"),
+      comment: "Superseded by attendance override",
+      auditAction: "override_attendance_entry",
+      cells: [
+        {
+          ...cellRef,
+          metadata: {
+            employeeId: data.employeeId,
+            date: data.date,
+            newCodeId: data.codeId,
+            reason: data.reason,
+            rules: overrideRuleTags({
+              actorUserId: userId,
+              actorEmployeeId: employee.id,
+              actorRoles: roles,
+              targetEmployeeId: data.employeeId,
+              date: data.date,
+              today: overrideToday,
+              codeShort: overrideCodeShort,
+              isPayrollLocked: lockedState.hasLockedRun,
+            }),
+          },
+        },
+      ],
+    });
+    if (applied) {
+      if (applied.changed.length === 0)
+        return { ok: true as const, withdrawnRequests: 0 };
+      await settleAppliedOverrides(db, applied);
+      await notifySingleOverrideSaved(db, {
+        employeeId: data.employeeId,
+        date: data.date,
+        codeShort: overrideCodeShort,
+        actorRoleLabel: actorRoleWording(roles),
+      });
+      return {
+        ok: true as const,
+        withdrawnRequests: applied.changed[0]?.withdrawnRequests ?? 0,
+      };
     }
 
     // Supersede attached requests. An approved request's balance is given
@@ -1416,11 +1878,12 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       codeIds: new Set<string>(),
     };
     for (const targetLeaveReqId of targetLeaveReqIds) {
-      const { data: reqRow } = await db
+      const { data: reqRow, error: reqRowErr } = await db
         .from("leave_requests")
         .select("status, code_id")
         .eq("id", targetLeaveReqId)
         .maybeSingle();
+      if (reqRowErr) throw dbError(reqRowErr, "Could not load leave requests.");
       if (reqRow?.status === "approved") {
         restoredBySupersede.requestIds.add(targetLeaveReqId);
         if (reqRow.code_id) restoredBySupersede.codeIds.add(reqRow.code_id);
@@ -1435,20 +1898,6 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         comment: "Superseded by attendance override",
       });
     }
-
-    const { data: cellCodes } = await db
-      .from("attendance_codes")
-      .select("id, short_code, requires_approval")
-      .in(
-        "id",
-        [...priorRows.map((r) => r.code_id), data.codeId].filter(
-          (id): id is string => !!id,
-        ),
-      );
-    const cellCodeById = new Map<string, CodeLookupRow>(
-      (cellCodes ?? []).map((c) => [c.id, c]),
-    );
-    const newCode = overrideCodeRef(cellCodeById, data.codeId);
 
     if (data.codeId === null) {
       const { error } = await db
@@ -1506,7 +1955,6 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
 
     // F96: one audit row for this changed cell, with the plain rule tags.
     const { recordAuditLog } = await import("@/lib/security");
-    const { overrideRuleTags } = await import("@/lib/override-rules");
     await recordAuditLog(db, {
       actorUserId: userId,
       action: "override_attendance_entry",
@@ -1531,32 +1979,17 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       },
     });
 
-    const actorRoleLabel = actorRoleWording(roles);
-    const { data: targetUser } = await db
-      .from("employees")
-      .select("user_id")
-      .eq("id", data.employeeId)
-      .maybeSingle();
-    const { notify } = await import("@/lib/notify.server");
-    await notify(db, [
-      {
-        userId: targetUser?.user_id ?? null,
-        type: "attendance_overridden",
-        entityType: "attendance_entries",
-        entityId: data.employeeId,
-        message: overrideCodeShort
-          ? `Your attendance for ${data.date} was updated to ${overrideCodeShort} by ${actorRoleLabel}.`
-          : `Your attendance for ${data.date} was cleared by ${actorRoleLabel}.`,
-      },
-    ]);
-
-    const { notifyRunsReady } = await import("@/lib/notify.server");
-    await notifyRunsReady(db, {
-      employee_id: data.employeeId,
+    await notifySingleOverrideSaved(db, {
+      employeeId: data.employeeId,
       date: data.date,
+      codeShort: overrideCodeShort,
+      actorRoleLabel: actorRoleWording(roles),
     });
 
-    return { ok: true as const };
+    return {
+      ok: true as const,
+      withdrawnRequests: targetLeaveReqIds.size,
+    };
   });
 
 /**
@@ -1637,12 +2070,14 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     // for both the scope check below and the editable-date check that
     // applies to HR too (an admin-client write must not bypass what RLS
     // migration 0030 would otherwise refuse).
-    const { data: targetEmpsFull } = await db
+    const { data: targetEmpsFull, error: targetEmpsFullErr } = await db
       .from("employees")
       .select(
         "id, team_id, skip_level_manager_id, join_date, exit_date, last_working_day, offboarding_status",
       )
       .in("id", targetEmployeeIds);
+    if (targetEmpsFullErr)
+      throw dbError(targetEmpsFullErr, "Could not load employees.");
     const targetEmpFullMap = new Map<string, OverrideTargetEmployee>(
       (targetEmpsFull ?? []).map((e) => [e.id, e]),
     );
@@ -1661,10 +2096,12 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       ),
     );
     if (requestedCodeIds.length > 0) {
-      const { data: requestedCodes } = await db
+      const { data: requestedCodes, error: requestedCodesErr } = await db
         .from("attendance_codes")
         .select("id, short_code, archived")
         .in("id", requestedCodeIds);
+      if (requestedCodesErr)
+        throw dbError(requestedCodesErr, "Could not load attendance codes.");
       const requestedCodeMap = new Map<string, OverrideCode>(
         (requestedCodes ?? []).map((c) => [c.id, c]),
       );
@@ -1692,15 +2129,19 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
     // Prior state of every cell in the batch. Only cells whose code differs
     // from the stored code are written, superseded, charged and audited.
-    const { data: priorRows } = await db
-      .from("attendance_entries")
-      .select("employee_id, date, code_id, leave_request_id, slot")
-      .in("employee_id", targetEmployeeIds)
-      .gte("date", minDate)
-      .lte("date", maxDate);
+    const priorRows = await fetchAll<BatchPriorRow>((from, to) =>
+      db
+        .from("attendance_entries")
+        .select("id, employee_id, date, code_id, leave_request_id, slot")
+        .in("employee_id", targetEmployeeIds)
+        .gte("date", minDate)
+        .lte("date", maxDate)
+        .order("id")
+        .range(from, to),
+    );
     // A day can hold two half-day rows: keep every row for the day.
     const priorRowsByKey = new Map<string, PriorDayRow[]>();
-    for (const row of priorRows ?? []) {
+    for (const row of priorRows) {
       const key = `${row.employee_id}|${row.date}`;
       const list = priorRowsByKey.get(key);
       if (list) list.push(row);
@@ -1754,13 +2195,15 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       const missingEmpIds = Array.from(
         new Set(missingLeaveCells.map((e) => e.employeeId)),
       );
-      const { data: activeReqs } = await db
+      const { data: activeReqs, error: activeReqsErr } = await db
         .from("leave_requests")
         .select("id, employee_id, date")
         .in("employee_id", missingEmpIds)
         .in("status", ["pending", "approved"])
         .gte("date", minDate)
         .lte("date", maxDate);
+      if (activeReqsErr)
+        throw dbError(activeReqsErr, "Could not load leave requests.");
       const missingKeys = new Set(
         missingLeaveCells.map((e) => `${e.employeeId}|${e.date}`),
       );
@@ -1779,19 +2222,93 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     );
     const reqById = new Map<string, ReqStatusRow>();
     if (attachedIds.length > 0) {
-      const { data: reqRows } = await db
+      const { data: reqRows, error: reqRowsErr } = await db
         .from("leave_requests")
         .select("id, status, code_id")
         .in("id", attachedIds);
+      if (reqRowsErr)
+        throw dbError(reqRowsErr, "Could not load leave requests.");
       for (const row of reqRows ?? []) reqById.set(row.id, row);
     }
 
-    const { data: codes } = await db
+    const { data: codes, error: codesErr } = await db
       .from("attendance_codes")
-      .select("id, short_code, requires_approval");
+      .select("id, short_code, requires_approval, payroll_treatment");
+    if (codesErr) throw dbError(codesErr, "Could not load attendance codes.");
     const codeMap = new Map<string, CodeLookupRow>(
       (codes ?? []).map((c) => [c.id, c]),
     );
+
+    // The database function does the whole batch or nothing (migration 0154).
+    // Leave balance rows it needs are created first.
+    const openReqs = await openRequestsInRange(
+      db,
+      targetEmployeeIds,
+      minDate,
+      maxDate,
+    );
+    const { ensureOverrideBalanceRows, applyAttendanceOverrides } =
+      await import("@/lib/attendance-override-apply.server");
+    const { overrideRuleTags } = await import("@/lib/override-rules");
+    await ensureOverrideBalanceRows(
+      db,
+      overrideBalanceNeeds(changedCells, priorRowsByKey, openReqs, codeMap),
+    );
+    const applied = await applyAttendanceOverrides(db, {
+      actorUserId: userId,
+      actorEmployeeId: employee.id,
+      actorRole: resolveActorRole(roles, "team_lead"),
+      comment: "Superseded by attendance bulk override in Report view",
+      auditAction: "batch_override_attendance_entries",
+      cells: changedCells.map((cell) => ({
+        employeeId: cell.employeeId,
+        date: cell.date,
+        codeId: cell.codeId,
+        metadata: {
+          employeeId: cell.employeeId,
+          date: cell.date,
+          newCodeId: cell.codeId,
+          reason: data.reason,
+          rules: overrideRuleTags({
+            actorUserId: userId,
+            actorEmployeeId: employee.id,
+            actorRoles: roles,
+            targetEmployeeId: cell.employeeId,
+            date: cell.date,
+            today: batchToday,
+            codeShort: overrideCodeRef(codeMap, cell.codeId)?.shortCode ?? null,
+            isPayrollLocked: lockedState.hasLockedRun,
+          }),
+        },
+      })),
+    });
+    if (applied) {
+      await settleAppliedOverrides(db, applied);
+      const savedKeys = new Set(
+        applied.changed.map((c) => `${c.employeeId}|${c.date}`),
+      );
+      const saved = changedCells.filter((c) =>
+        savedKeys.has(`${c.employeeId}|${c.date}`),
+      );
+      await creditCompOffForCells(
+        db,
+        saved.flatMap((c) => {
+          const code = c.codeId ? codeMap.get(c.codeId) : undefined;
+          return code?.short_code
+            ? [
+                {
+                  employeeId: c.employeeId,
+                  date: c.date,
+                  codeShortCode: code.short_code,
+                  payrollTreatment: code.payroll_treatment ?? null,
+                },
+              ]
+            : [];
+        }),
+      ).catch((err) => console.error("Comp-off check skipped:", err));
+      await notifyBatchOverrideSaved(db, saved, actorRoleWording(roles));
+      return { ok: true as const, count: applied.changed.length };
+    }
 
     const restoredBySupersede = new Map<
       string,
@@ -1839,7 +2356,12 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     if (toUpsert.length > 0) {
       // An override sets the whole day: drop any half-day rows for each
       // overridden cell, then write the "full_day" slot.
-      for (const entry of toUpsert) {
+      const withHalfDayRows = toUpsert.filter((entry) =>
+        (priorRowsByKey.get(`${entry.employee_id}|${entry.date}`) ?? []).some(
+          (r) => (r.slot ?? "full_day") !== "full_day",
+        ),
+      );
+      for (const entry of withHalfDayRows) {
         const { error: clearErr } = await db
           .from("attendance_entries")
           .delete()
@@ -1855,27 +2377,22 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       if (upsertErr)
         throw dbError(upsertErr, "Could not save attendance entry.");
 
-      const { creditCompOffIfEligible } =
-        await import("@/lib/leave-balance.server");
-      for (const entry of toUpsert) {
-        const c = codeMap.get(entry.code_id);
-        if (c?.short_code) {
-          // The attendance is saved. Stopping here would skip the leave balance
-          // changes below, and a retry would see these cells as unchanged.
-          try {
-            await creditCompOffIfEligible(db, {
-              employeeId: entry.employee_id,
-              date: entry.date,
-              codeShortCode: c.short_code,
-            });
-          } catch (err) {
-            console.error(
-              `Comp-off credit failed after saving ${entry.employee_id} on ${entry.date}:`,
-              err,
-            );
-          }
-        }
-      }
+      await creditCompOffForCells(
+        db,
+        toUpsert.flatMap((entry) => {
+          const c = codeMap.get(entry.code_id);
+          return c?.short_code
+            ? [
+                {
+                  employeeId: entry.employee_id,
+                  date: entry.date,
+                  codeShortCode: c.short_code,
+                  payrollTreatment: c.payroll_treatment ?? null,
+                },
+              ]
+            : [];
+        }),
+      ).catch((err) => console.error("Comp-off check skipped:", err));
     }
 
     if (toDelete.length > 0) {
@@ -1885,7 +2402,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         if (list) list.push(item.date);
         else datesByEmp.set(item.employeeId, [item.date]);
       }
-      await Promise.all(
+      const deleted = await Promise.all(
         Array.from(datesByEmp.entries()).map(([empId, dates]) =>
           db
             .from("attendance_entries")
@@ -1894,6 +2411,10 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
             .in("date", dates),
         ),
       );
+      for (const { error: deleteErr } of deleted) {
+        if (deleteErr)
+          throw dbError(deleteErr, "Could not save attendance entry.");
+      }
     }
 
     // Aggregate balance deltas and audit log rows in memory (PERF-04 / Ticket 21).
@@ -1911,7 +2432,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       user_agent: null;
     }> = [];
 
-    const { overrideRuleTags } = await import("@/lib/override-rules");
     for (const cell of changedCells) {
       const key = `${cell.employeeId}|${cell.date}`;
       const oldCodeId = priorByKey.get(key)?.code_id ?? null;
@@ -2029,41 +2549,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       }
     }
 
-    const actorRoleLabel = actorRoleWording(roles);
-    const changedEmpIds = Array.from(
-      new Set(changedCells.map((e) => e.employeeId)),
-    );
-    if (changedEmpIds.length > 0) {
-      const { data: targetUsers } = await db
-        .from("employees")
-        .select("id, user_id")
-        .in("id", changedEmpIds);
-      const userIdByEmp = new Map<string, string | null>(
-        (targetUsers ?? []).map((u) => [u.id, u.user_id]),
-      );
-      const { notify } = await import("@/lib/notify.server");
-      await notify(
-        db,
-        changedEmpIds.map((empId) => ({
-          userId: userIdByEmp.get(empId) ?? null,
-          type: "attendance_overridden",
-          entityType: "attendance_entries",
-          entityId: empId,
-          message: `Your attendance was updated by ${actorRoleLabel}.`,
-        })),
-      );
-    }
-
-    // Trigger run notification for affected dates
-    const { notifyRunsReady } = await import("@/lib/notify.server");
-    const uniquePairs = Array.from(
-      new Set(changedCells.map((e) => `${e.employeeId}|${e.date}`)),
-    );
-    const samples = uniquePairs.slice(0, 5);
-    for (const pair of samples) {
-      const [empId, d] = pair.split("|");
-      await notifyRunsReady(db, { employee_id: empId ?? "", date: d ?? "" });
-    }
+    await notifyBatchOverrideSaved(db, changedCells, actorRoleWording(roles));
 
     return { ok: true as const, count: changedCells.length };
   });
@@ -2126,12 +2612,13 @@ export async function resolveWorkClockLeaveCollision(
   date: string,
   confirmCancelLeave: boolean,
 ): Promise<void> {
-  const { data: requests } = await db
+  const { data: requests, error: requestsErr } = await db
     .from("leave_requests")
     .select("id, status, slot")
     .eq("employee_id", employeeId)
     .eq("date", date)
     .eq("status", "approved");
+  if (requestsErr) throw dbError(requestsErr, "Could not load leave requests.");
   if (collidingApprovedLeave(requests ?? [], null).length === 0) return;
   await resolveApprovedLeaveCollision(db, await flow(), {
     employeeId,
@@ -2192,13 +2679,15 @@ export const punchAttendance = createServerFn({ method: "POST" })
     const flowFns = await flow();
 
     // Validate punch target code
-    const { data: punchTarget } = await db
+    const { data: punchTarget, error: punchTargetErr } = await db
       .from("attendance_codes")
       .select(
         "id, short_code, label, requires_approval, self_punchable, archived",
       )
       .eq("id", data.codeId)
       .maybeSingle();
+    if (punchTargetErr)
+      throw dbError(punchTargetErr, "Could not load attendance codes.");
     if (!punchTarget) throw new Error("Unknown attendance code.");
     if (punchTarget.archived) throw new Error("This code is archived.");
 
@@ -2222,11 +2711,17 @@ export const punchAttendance = createServerFn({ method: "POST" })
     const punchSlot = data.slot ?? "full_day";
 
     // Check for existing attendance entries for today with conflicting slot
-    const { data: existingTodayEntries } = await db
-      .from("attendance_entries")
-      .select("id, slot, approval_state")
-      .eq("employee_id", employee.id)
-      .eq("date", today);
+    const { data: existingTodayEntries, error: existingTodayEntriesErr } =
+      await db
+        .from("attendance_entries")
+        .select("id, slot, approval_state")
+        .eq("employee_id", employee.id)
+        .eq("date", today);
+    if (existingTodayEntriesErr)
+      throw dbError(
+        existingTodayEntriesErr,
+        "Could not load attendance entries.",
+      );
 
     const conflictingEntry = (existingTodayEntries ?? []).find((e) => {
       const entrySlot = e.slot ?? "full_day";
@@ -2241,12 +2736,14 @@ export const punchAttendance = createServerFn({ method: "POST" })
     }
 
     // Check for existing leave request for today
-    const { data: activeRequests } = await db
+    const { data: activeRequests, error: activeRequestsErr } = await db
       .from("leave_requests")
       .select("id, status, code_id, date, slot")
       .eq("employee_id", employee.id)
       .eq("date", today)
       .in("status", ["pending", "approved"]);
+    if (activeRequestsErr)
+      throw dbError(activeRequestsErr, "Could not load leave requests.");
 
     const pendingReq = activeRequests?.find((r) => {
       if (r.status !== "pending") return false;
@@ -2303,12 +2800,14 @@ export const punchAttendance = createServerFn({ method: "POST" })
     if (upsertErr) throw dbError(upsertErr, "Could not save attendance entry.");
 
     // One work session per day (D5). Opening today's session is a no-op if it exists.
-    const { data: todaySession } = await db
+    const { data: todaySession, error: todaySessionErr } = await db
       .from("work_sessions")
       .select("id")
       .eq("employee_id", employee.id)
       .eq("date", today)
       .maybeSingle();
+    if (todaySessionErr)
+      throw dbError(todaySessionErr, "Could not load work sessions.");
     if (!todaySession) {
       const { error: sessionErr } = await db.from("work_sessions").insert({
         employee_id: employee.id,
@@ -2321,8 +2820,16 @@ export const punchAttendance = createServerFn({ method: "POST" })
     }
 
     // Comp-off is credited at checkout / auto-checkout, once worked minutes exist.
-    const { notifyRunsReady } = await import("@/lib/notify.server");
-    await notifyRunsReady(db, { employee_id: employee.id, date: today });
+    // The punch is saved; a failed notice must not report it as failed.
+    try {
+      const { notifyRunsReady } = await import("@/lib/notify.server");
+      await notifyRunsReady(db, { employee_id: employee.id, date: today });
+    } catch (err) {
+      console.error(
+        "Attendance was saved, but the payroll notice failed:",
+        err,
+      );
+    }
 
     return { ok: true as const };
   });
@@ -2333,13 +2840,14 @@ export async function closeTodaysOpenSession(
   employeeId: string,
   date: string,
 ) {
-  const { data: open } = await db
+  const { data: open, error: openErr } = await db
     .from("work_sessions")
     .select("id")
     .eq("employee_id", employeeId)
     .eq("date", date)
     .is("check_out_at", null)
     .maybeSingle();
+  if (openErr) throw dbError(openErr, "Could not load work sessions.");
   if (!open) return;
   const { checkOutWorkSessionCore } = await import("@/lib/worktime.functions");
   await checkOutWorkSessionCore(db, { id: employeeId }, date);
