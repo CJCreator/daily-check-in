@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isArchivedStatus } from "@/lib/fnf";
 import { useEffect, useState } from "react";
 
@@ -8,9 +8,14 @@ import { AppShell } from "@/components/AppShell";
 import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
 import { TeamBlock } from "@/components/home/TeamBlock";
+import { QueryErrorState } from "@/components/QueryErrorState";
+import { LoadingState } from "@/components/ui/loading-state";
 import { AttentionStrip } from "@/features/home/AttentionStrip";
-import { meQuery } from "@/lib/data";
+import { meQuery, monthEntriesQuery } from "@/lib/data";
+import { homeBootstrapQuery } from "@/lib/home-bootstrap";
 import { canSeeTeamBlock } from "@/lib/home-team";
+import { currentMonthKey } from "@/lib/month";
+import { getTodayInIst } from "@/lib/timezone";
 
 export const Route = createFileRoute("/_authenticated/home")({
   head: () => ({
@@ -27,8 +32,24 @@ export const Route = createFileRoute("/_authenticated/home")({
 });
 
 function HomePage() {
+  const queryClient = useQueryClient();
   const { data: me, isError: meError } = useQuery(meQuery);
   const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
+  const employeeId = me?.employee?.id ?? null;
+  const today = getTodayInIst();
+  const month = currentMonthKey();
+  // One read for the Me part of Home. Skipped when AppShell already prefetched the month.
+  const monthCached =
+    !!employeeId &&
+    queryClient.getQueryData(monthEntriesQuery(month, employeeId).queryKey) !==
+      undefined;
+  const bootstrap = useQuery({
+    ...homeBootstrapQuery(queryClient, employeeId ?? "", today),
+    enabled: !!employeeId && !monthCached && !isSettledAlumni,
+  });
+  // Only while the request is in flight: a paused (offline) read must not hide check-in.
+  const bootstrapWaiting =
+    bootstrap.isPending && bootstrap.fetchStatus === "fetching";
   const showTeam = canSeeTeamBlock(me?.roles ?? []);
   // The same rule the server applies in getAttentionStrip, so nobody else sees a loading tile.
   const showAttention =
@@ -68,7 +89,19 @@ function HomePage() {
         {showAttention && <AttentionStrip />}
         <section aria-label="Me" className="space-y-4">
           {showTeam && <h2 className="text-section">Me</h2>}
-          <CockpitHome />
+          {bootstrap.isError ? (
+            <QueryErrorState
+              error={bootstrap.error}
+              refetch={bootstrap.refetch}
+            />
+          ) : bootstrapWaiting ? (
+            <LoadingState
+              message="Loading your day…"
+              className="min-h-44 py-0"
+            />
+          ) : (
+            <CockpitHome />
+          )}
         </section>
 
         {showTeam && (
