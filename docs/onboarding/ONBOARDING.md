@@ -111,9 +111,9 @@ with the service-role client or a `SECURITY DEFINER` database function.
 
 ## 6. Data model
 
-The source of truth is the SQL in `drizzle/migrations/`. `drizzle/schema.ts` is a one-line stub,
-and the generated types in `src/integrations/supabase/types.ts` (last regenerated 2026-11-25) lack
-the tables added from about migration 0120 onward (see RISKS.md).
+The source of truth is the SQL in `drizzle/migrations/`, and the generated types in
+`src/integrations/supabase/types.ts` (last regenerated 2026-11-25) lack the tables added from
+about migration 0120 onward (see RISKS.md).
 
 | Area | Main tables (created in) |
 |---|---|

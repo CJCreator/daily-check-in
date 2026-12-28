@@ -1,8 +1,25 @@
-import { addMonths, endOfMonth, format, parse, startOfMonth } from "date-fns";
+/** Month and day helpers for keys such as "2026-08". Everything uses the local calendar. */
+
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
 /** A month key in YYYY-MM form. */
 export function monthKey(date: Date): string {
-  return format(date, "yyyy-MM");
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}`;
 }
 
 export function currentMonthKey(): string {
@@ -11,7 +28,7 @@ export function currentMonthKey(): string {
 
 const MONTH_KEY_PATTERN = /^(\d{4})-(\d{2})$/;
 
-/** True only for a real YYYY-MM month (01-12). Anything else would make date-fns throw. */
+/** True only for a real YYYY-MM month (01-12). */
 export function isValidMonthKey(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = MONTH_KEY_PATTERN.exec(value);
@@ -30,24 +47,38 @@ export function previousMonthKey(): string {
   return shiftMonth(currentMonthKey(), -1);
 }
 
+/** Local midnight on the first of the month. Throws on a key that is not a real month. */
 export function monthStart(key: string): Date {
-  return startOfMonth(parse(key, "yyyy-MM", new Date()));
+  if (!isValidMonthKey(key)) throw new RangeError("Invalid month key");
+  return new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1);
 }
 
+/** The last millisecond of the month. */
 export function monthEnd(key: string): Date {
-  return endOfMonth(monthStart(key));
+  const start = monthStart(key);
+  return new Date(
+    start.getFullYear(),
+    start.getMonth() + 1,
+    0,
+    23,
+    59,
+    59,
+    999,
+  );
 }
 
 export function monthLabel(key: string): string {
-  return format(monthStart(key), "MMMM yyyy");
+  const start = monthStart(key);
+  return `${MONTH_NAMES[start.getMonth()]} ${start.getFullYear()}`;
 }
 
 export function shiftMonth(key: string, delta: number): string {
-  return monthKey(addMonths(monthStart(key), delta));
+  const start = monthStart(key);
+  return monthKey(new Date(start.getFullYear(), start.getMonth() + delta, 1));
 }
 
 export function isoDate(date: Date): string {
-  return format(date, "yyyy-MM-dd");
+  return `${monthKey(date)}-${pad(date.getDate())}`;
 }
 
 export function daysInMonth(key: string): Date[] {

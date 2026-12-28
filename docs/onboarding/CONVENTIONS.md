@@ -86,8 +86,8 @@ export const saveThing = createServerFn({ method: "POST" })   // GET for reads, 
 
 ## Database migrations
 
-- New file: `drizzle/migrations/NNNN_snake_case.sql`, next number **0145**. Write SQL by hand; the
-  Drizzle schema and snapshots are not used (`drizzle/schema.ts` is a stub).
+- New file: `drizzle/migrations/NNNN_snake_case.sql`, next number **0145**. Write SQL by hand; no ORM
+  schema or snapshots are kept.
 - **Never edit a migration that may have run anywhere.** The runner recognises applied files by a hash
   of their contents, so an edited file runs again (`scripts/migrate-supabase.ts:84-95`). Fix forward
   with a new file.
