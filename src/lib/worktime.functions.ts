@@ -245,6 +245,7 @@ export async function startWorkBreakCore(
     .select("id")
     .eq("session_id", session.id)
     .is("ended_at", null)
+    .limit(1)
     .maybeSingle();
   if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
@@ -283,15 +284,16 @@ export async function endWorkBreakCore(
     throw new Error("No session found for today.");
   }
 
-  const { data: openBreak, error: openErr } = await db
+  // A list: two tabs can each have started a break, and all of them end together.
+  const { data: openBreaks, error: openErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id)
     .is("ended_at", null)
-    .maybeSingle();
+    .order("started_at");
   if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
-  if (!openBreak) {
+  if (!openBreaks || openBreaks.length === 0) {
     throw new Error("No break is running.");
   }
 
@@ -302,17 +304,23 @@ export async function endWorkBreakCore(
     .eq("session_id", session.id);
   if (allErr) throw dbError(allErr, "Could not load work breaks.");
 
-  const minutes = grossMinutes(openBreak.started_at, nowIso);
-  const { error: updateErr } = await db
-    .from("work_breaks")
-    .update({ ended_at: nowIso, minutes })
-    .eq("id", openBreak.id);
-
-  if (updateErr) throw dbError(updateErr, "Could not update work breaks.");
+  const endedMinutes = new Map<string, number>();
+  for (const openBreak of openBreaks) {
+    const breakMins = grossMinutes(openBreak.started_at, nowIso);
+    const { error: updateErr } = await db
+      .from("work_breaks")
+      .update({ ended_at: nowIso, minutes: breakMins })
+      .eq("id", openBreak.id);
+    if (updateErr) throw dbError(updateErr, "Could not update work breaks.");
+    endedMinutes.set(openBreak.id, breakMins);
+  }
+  const minutes = endedMinutes.get(openBreaks[0].id) ?? 0;
 
   const total = totalBreakMinutes(
     (allBreaks ?? []).map((b: { id: string }) =>
-      b.id === openBreak.id ? { ...b, ended_at: nowIso, minutes } : b,
+      endedMinutes.has(b.id)
+        ? { ...b, ended_at: nowIso, minutes: endedMinutes.get(b.id) }
+        : b,
     ),
   );
   const { error: totalErr } = await db
@@ -340,15 +348,15 @@ export async function checkOutWorkSessionCore(
     throw new Error("You have not logged in today.");
   }
 
-  const { data: openBreak, error: openErr } = await db
+  // A list: two tabs can each have started a break, and that must not block check-out.
+  const { data: openBreaks, error: openErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id)
-    .is("ended_at", null)
-    .maybeSingle();
+    .is("ended_at", null);
   if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
-  if (openBreak) {
+  for (const openBreak of openBreaks ?? []) {
     const breakMins = grossMinutes(openBreak.started_at, nowIso);
     const { error: closeBreakErr } = await db
       .from("work_breaks")

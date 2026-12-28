@@ -7,12 +7,7 @@
  * because our own messages can name people or amounts. Nothing is sent until a DSN is configured.
  */
 
-const ENGINE_ERRORS = new Set([
-  "TypeError",
-  "ReferenceError",
-  "RangeError",
-  "SyntaxError",
-]);
+const ENGINE_ERRORS = new Set(["TypeError", "ReferenceError", "RangeError"]);
 const MAX_REPORTS = 20;
 const DEDUPE_MS = 60_000;
 
@@ -39,6 +34,14 @@ export function scrubPath(path: string): string {
     .join("/");
 }
 
+/** Keeps the name of a code file. Anything else may be a page address, so its ids are removed. */
+function scrubFile(file: string): string {
+  const clean = file.split(/[?#]/)[0]!;
+  if (/\.[cm]?[jt]sx?$/.test(clean)) return clean;
+  const origin = /^https?:\/\/[^/]+/.exec(clean)?.[0] ?? "";
+  return origin + scrubPath(clean.slice(origin.length));
+}
+
 /** Code locations only. The first lines of a stack repeat the message, so they are dropped. */
 function framesOf(stack: string | undefined) {
   const frames: {
@@ -55,7 +58,7 @@ function framesOf(stack: string | undefined) {
     if (!match) continue;
     frames.push({
       function: (match[1] ?? match[2] ?? "?").slice(0, 100),
-      filename: match[3]!.split("?")[0]!,
+      filename: scrubFile(match[3]!),
       lineno: Number(match[4]),
       colno: Number(match[5]),
     });

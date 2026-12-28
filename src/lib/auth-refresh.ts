@@ -9,8 +9,8 @@ export function createAuthChangeFilter() {
     const previous = currentUserId;
     currentUserId = userId;
     if (event === "SIGNED_OUT" || event === "USER_UPDATED") return true;
-    return (
-      event === "SIGNED_IN" && previous !== undefined && previous !== userId
-    );
+    // Any event may be the first to show a new person, for example TOKEN_REFRESHED after another
+    // tab signed in as someone else.
+    return userId !== null && previous !== undefined && previous !== userId;
   };
 }

@@ -450,8 +450,12 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
           .from("bulk_upload_rows")
           .update({ committed_employee_id: employeeId })
           .eq("id", row.id);
+        // The person exists and is invited, so this is not a failed row.
         if (markErr)
-          throw dbError(markErr, "Could not record this row as added.");
+          console.error(
+            `Could not mark bulk row ${row.row_number} as added:`,
+            markErr,
+          );
         existing.byEmail.set(resolved.email, {
           id: employeeId,
           name: resolved.name,

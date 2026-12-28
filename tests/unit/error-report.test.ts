@@ -66,6 +66,29 @@ describe("error reports", () => {
   });
 });
 
+describe("text that can quote a person's data", () => {
+  it("withholds a JSON error, which quotes its input", () => {
+    const error = new SyntaxError(
+      `Unexpected token 'J', "{"name":"John Smith",..." is not valid JSON`,
+    );
+    expect(JSON.stringify(buildEvent(error, { where: "t" }))).not.toContain(
+      "John",
+    );
+  });
+  it("removes ids from a page address in the stack, and keeps script names", () => {
+    const error = new TypeError("x");
+    error.stack = [
+      "TypeError: x",
+      "    at a (https://app.test/employees/emp-42:1:5)",
+      "    at b (https://app.test/assets/index-3wEAeqGy.js:2:7)",
+    ].join("\n");
+    const event = JSON.stringify(buildEvent(error, { where: "t" }));
+    expect(event).toContain("https://app.test/employees/:id");
+    expect(event).not.toContain("emp-42");
+    expect(event).toContain("index-3wEAeqGy.js");
+  });
+});
+
 describe("what the server reports", () => {
   it("skips a message to the person, logged on its own by the framework", () => {
     expect(reportableError(new Error("Pick a month."), true)).toBeNull();

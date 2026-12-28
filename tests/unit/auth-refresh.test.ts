@@ -15,6 +15,13 @@ it("reloads only when the signed-in person really changes", () => {
   expect(changed("SIGNED_IN", "b")).toBe(true);
 });
 
+it("reloads when another tab signed in as someone else, whichever event says so first", () => {
+  const changed = createAuthChangeFilter();
+  expect(changed("INITIAL_SESSION", "a")).toBe(false);
+  expect(changed("TOKEN_REFRESHED", "b")).toBe(true);
+  expect(changed("SIGNED_IN", "b")).toBe(false);
+});
+
 it("a first sign-in from the sign-in page counts", () => {
   const changed = createAuthChangeFilter();
   expect(changed("INITIAL_SESSION", null)).toBe(false);
