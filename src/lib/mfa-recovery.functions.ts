@@ -121,7 +121,9 @@ export const resetEmployeeMfa = createServerFn({ method: "POST" })
       {
         db: db as any,
         mfa: db.auth.admin.mfa as any,
-        notify: async (client, rows) => notify(client as any, rows),
+        notify: async (client, rows) => {
+          await notify(client as any, rows);
+        },
       },
     );
   });
