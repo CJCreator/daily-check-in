@@ -239,6 +239,34 @@ describe("leave balance: a failed read never becomes a silent wrong result", () 
     expect(credited.filter((b) => b.employee_id === "e12")).toHaveLength(6);
   });
 
+  it("slow failures in the first pass do not cut the retry short", async () => {
+    // e1 to e5 always fail slowly at the end of the first pass; e6 fails once, last of all.
+    const people = ["e1", "e2", "e3", "e4", "e5", "e6"];
+    const db = seed(people);
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    let e6Failed = false;
+    const client = rpcFailing(db, (args) => {
+      if (args.p_employee_id !== "e6") {
+        clock += 8_000;
+        return true;
+      }
+      if (e6Failed) return false;
+      e6Failed = true;
+      return true;
+    });
+    try {
+      await expect(accrueMonthlyLeaveBalances(client, 2027, 1)).rejects.toThrow(
+        "5 of 6",
+      );
+    } finally {
+      Date.now = realNow;
+    }
+    const e6 = rowsFor(db, 2027).find((b) => b.employee_id === "e6");
+    expect(e6?.accrued_days).toBe(1.5);
+  });
+
   it("control: a clean run carries 5 days and credits 1.5, and a second run credits nothing", async () => {
     const db = seed();
     const first = await accrueMonthlyLeaveBalances(asDb(db), 2027, 1);

@@ -599,6 +599,9 @@ async function runWithOneRetry<T>(
   };
   const failed = await attempt(items);
   if (failed.length === 0 || gaveUp) return failed;
+  // The second chance starts afresh, so failures from the first pass cannot cut it short.
+  failingSince = null;
+  failing.clear();
   return attempt(failed.map((f) => f.item));
 }
 
