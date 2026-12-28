@@ -17,7 +17,12 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { AppShell } from "@/components/AppShell";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { createAuthChangeFilter } from "@/lib/auth-refresh";
 import { meQuery } from "@/lib/data";
+import {
+  listenForUncaughtErrors,
+  reportClientError,
+} from "@/lib/report-client-error";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { LiveAnnouncer } from "@/components/LiveAnnouncer";
@@ -66,6 +71,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  useEffect(() => reportClientError(error, "route"), [error]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -184,18 +190,16 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (
-        event !== "SIGNED_IN" &&
-        event !== "SIGNED_OUT" &&
-        event !== "USER_UPDATED"
-      )
-        return;
+    const isRealChange = createAuthChangeFilter();
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isRealChange(event, session?.user.id ?? null)) return;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
     return () => data.subscription.unsubscribe();
   }, [router, queryClient]);
+
+  useEffect(() => listenForUncaughtErrors(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -58,13 +58,6 @@ export const Route = createFileRoute("/_authenticated/report")({
         content:
           "Spreadsheet-style monthly attendance report across employees with CSV export.",
       },
-      { property: "og:title", content: "Attendance Report" },
-      {
-        property: "og:description",
-        content: "Monthly attendance grid with per-employee summaries.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: ReportPage,

@@ -21,14 +21,6 @@ export const Route = createFileRoute("/_authenticated/home")({
         content:
           "Your day at a glance: attendance, shift progress, approvals and your team today.",
       },
-      { property: "og:title", content: "Home — CheckInDaily" },
-      {
-        property: "og:description",
-        content:
-          "Check in and out, see your leave balance and handle team approvals in one place.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: HomePage,

@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { envelopeUrl } from "./lib/error-report";
 
 type ServerEntry = {
   fetch: (
@@ -85,6 +86,10 @@ function securityHeaders(): Headers {
     // Ignore an invalid SUPABASE_URL; the CSP just omits it.
   }
 
+  // Where the browser sends error reports, when that is switched on.
+  const reportUrl = envelopeUrl(process.env["VITE_SENTRY_DSN"]);
+  const reportOrigin = reportUrl ? new URL(reportUrl).origin : "";
+
   const csp = [
     "default-src 'self'",
     // TODO(F52/F7-enforce): drop 'unsafe-inline' once the inline theme
@@ -92,7 +97,7 @@ function securityHeaders(): Headers {
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     `img-src 'self' data: ${supabaseOrigin}`.trim(),
-    `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin}`.trim(),
+    `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin} ${reportOrigin}`.trim(),
     "frame-ancestors 'none'",
     "base-uri 'self'",
     "form-action 'self'",

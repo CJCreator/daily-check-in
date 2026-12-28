@@ -69,13 +69,6 @@ export const Route = createFileRoute("/_authenticated/mark")({
         content:
           "Review your monthly attendance history, calendar and work session timeline.",
       },
-      { property: "og:title", content: "Attendance calendar and timeline" },
-      {
-        property: "og:description",
-        content: "Monthly attendance calendar, work sessions and summaries.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: MarkPage,

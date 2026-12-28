@@ -39,14 +39,6 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
         content:
           "Configure company profile, letterhead, payslip options, display aliases and notification templates.",
       },
-      { property: "og:title", content: "Organization settings" },
-      {
-        property: "og:description",
-        content:
-          "Maintain legal entity details, payslip formatting, and organization policies.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: OrganizationSettingsPage,

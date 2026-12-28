@@ -82,13 +82,6 @@ export const Route = createFileRoute("/_authenticated/requests")({
         content:
           "Track the leave requests you have applied for and their sign-off history.",
       },
-      { property: "og:title", content: "My requests" },
-      {
-        property: "og:description",
-        content: "Your leave requests and their approval history.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: RequestsPage,

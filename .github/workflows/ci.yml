@@ -1,10 +1,15 @@
 name: CI
 
-# Minimal gate for pushes and pull requests: lint, typecheck, unit tests, production build, and asset budgets.
+# Gate for pushes and pull requests: lint, typecheck, unit tests, production build, asset budgets,
+# real-database tests and browser tests.
 #
 # `bun run test` = unit + integration + perf. CI runs the same three suites: unit in `check`,
-# integration (against a throwaway Postgres) and perf in `database-tests`. Coverage, Playwright e2e
-# and a11y still run locally with `bun run test:coverage` and `bun run test:e2e`.
+# integration (against a throwaway Postgres) and perf in `database-tests`. `browser-tests` runs the
+# Playwright e2e, a11y and quality specs against mock data. Coverage (`bun run test:coverage`) and
+# the screenshot comparison (`bun run test:visual`, which depends on the machine's fonts) still run
+# locally.
+#
+# `ci-passed` succeeds only when every other job does, so branch protection needs one check name.
 #
 # NOTE: this file was removed twice (commits 7d0c7e0 and 7628560) because the token used to push
 # to GitHub lacked the `workflow` scope. Pushing changes to it again needs a token or GitHub App
@@ -77,3 +82,35 @@ jobs:
         run: bun run test:integration
       - name: Performance tests
         run: bun run test:perf
+
+  browser-tests:
+    # The specs answer every Supabase request with mock data (playwright.config.ts), so this job
+    # needs no secrets and no database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium
+        run: bunx playwright install --with-deps chromium
+      - name: Browser tests
+        run: bunx playwright test --project=e2e-chromium --project=mobile
+      - name: Keep the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  ci-passed:
+    if: always()
+    needs: [check, database-tests, browser-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job must have succeeded
+        run: test "${{ needs.check.result }} ${{ needs.database-tests.result }} ${{ needs.browser-tests.result }}" = "success success success"

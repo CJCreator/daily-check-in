@@ -44,13 +44,6 @@ export const Route = createFileRoute("/_authenticated/salary-rules")({
         content:
           "Set the company pay rule, PF and ESI rates, week-off schedules, and per-team overrides.",
       },
-      { property: "og:title", content: "Salary rules" },
-      {
-        property: "og:description",
-        content: "Company pay rule and per-team overrides.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: SalaryRulesPage,

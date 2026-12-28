@@ -26,13 +26,6 @@ export const Route = createFileRoute(
         content:
           "Update base salary for many employees at once from an Excel template, with a validated review first.",
       },
-      { property: "og:title", content: "Bulk salary update" },
-      {
-        property: "og:description",
-        content: "Update base salary for many employees at once.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: BulkSalariesPage,

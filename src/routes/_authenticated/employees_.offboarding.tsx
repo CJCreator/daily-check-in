@@ -45,16 +45,6 @@ export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
         name: "description",
         content: "Manage employee departures, clearances and final settlement.",
       },
-      {
-        property: "og:title",
-        content: "Employee offboarding and final settlement",
-      },
-      {
-        property: "og:description",
-        content: "Offboarding steps from notice to final settlement.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   // EMP-05: the People list links here with ?employeeId=<id> to start offboarding that person.

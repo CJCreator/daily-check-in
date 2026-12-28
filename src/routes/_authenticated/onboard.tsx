@@ -40,13 +40,6 @@ export const Route = createFileRoute("/_authenticated/onboard")({
         content:
           "Create accounts for new joiners and invite them to set a password.",
       },
-      { property: "og:title", content: "Onboard users" },
-      {
-        property: "og:description",
-        content: "Create accounts for new joiners and send an invitation.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: OnboardPage,

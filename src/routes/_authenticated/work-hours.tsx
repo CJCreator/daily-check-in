@@ -11,14 +11,6 @@ export const Route = createFileRoute("/_authenticated/work-hours")({
         content:
           "HR dashboard showing each employee's daily hours, breaks and lunch, grouped by team and department.",
       },
-      { property: "og:title", content: "Daily hours and breaks" },
-      {
-        property: "og:description",
-        content:
-          "Track daily hours, breaks and lunch grouped by department and team.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: HrWorkHoursDashboard,

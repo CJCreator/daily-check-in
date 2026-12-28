@@ -32,13 +32,6 @@ export const Route = createFileRoute("/_authenticated/employees_/bulk-upload")({
         content:
           "Add many employees at once from an Excel template, with a validated review before anything is created.",
       },
-      { property: "og:title", content: "Bulk onboarding" },
-      {
-        property: "og:description",
-        content: "Add many employees at once from an Excel template.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: BulkUploadPage,

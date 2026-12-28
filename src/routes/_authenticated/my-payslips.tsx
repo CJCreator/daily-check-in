@@ -33,13 +33,6 @@ export const Route = createFileRoute("/_authenticated/my-payslips")({
         name: "description",
         content: "View and download your published payslips by pay period.",
       },
-      { property: "og:title", content: "My Payslips" },
-      {
-        property: "og:description",
-        content: "View and download your published payslips.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: MyPayslipsPage,

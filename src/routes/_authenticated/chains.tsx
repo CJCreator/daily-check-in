@@ -56,13 +56,6 @@ export const Route = createFileRoute("/_authenticated/chains")({
         content:
           "Set who approves each leave type, per team, and when a step moves on by itself.",
       },
-      { property: "og:title", content: "Approval steps" },
-      {
-        property: "og:description",
-        content: "Approval steps for each leave type and team.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: ChainsPage,

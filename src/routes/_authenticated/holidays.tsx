@@ -63,7 +63,6 @@ export const Route = createFileRoute("/_authenticated/holidays")({
         content:
           "Manage company holidays and optional holidays for the organization.",
       },
-      { property: "og:title", content: "Company holidays" },
     ],
   }),
   component: HolidaysPage,
