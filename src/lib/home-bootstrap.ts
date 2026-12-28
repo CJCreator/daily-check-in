@@ -229,12 +229,15 @@ export type HomeBootstrapClient = {
 
 const FUNCTION_MISSING_CODES = new Set(["PGRST202", "42883"]);
 
+const homeBootstrapKey = (employeeId: string, today: string) =>
+  ["home-bootstrap", employeeId, today] as const;
+
 /**
  * Loads the bootstrap and seeds the cache under the individual reads' keys. Each key that already
  * has data is kept: a check-in may have written it while this was in flight.
  *
- * Returns false, seeding nothing, when the function is not deployed yet or answers for another
- * employee. The page then runs its own reads as it did before. Any other error is thrown.
+ * Returns false, seeding nothing, when the function is not deployed yet, answers for another
+ * employee, or was invalidated by a write while in flight (its rows may be older). The page then runs its own reads as it did before. Any other error is thrown.
  */
 export async function loadHomeBootstrap(
   client: HomeBootstrapClient,
@@ -255,6 +258,8 @@ export async function loadHomeBootstrap(
   }
   const home = data as HomeBootstrap | null;
   if (!home || home.employee_id !== employeeId) return false;
+  const own = queryClient.getQueryState(homeBootstrapKey(employeeId, today));
+  if (own?.isInvalidated) return false;
 
   const yesterday = addDaysIso(today, -1);
   const todaySessions = home.sessions.filter((s) => s.date === today);
@@ -297,7 +302,7 @@ export function homeBootstrapQuery(
   today: string,
 ) {
   return queryOptions({
-    queryKey: ["home-bootstrap", employeeId, today],
+    queryKey: homeBootstrapKey(employeeId, today),
     queryFn: () =>
       loadHomeBootstrap(
         // The function is not in the generated database types yet (migration 0156).

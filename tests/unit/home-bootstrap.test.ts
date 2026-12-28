@@ -315,6 +315,26 @@ describe("loadHomeBootstrap", () => {
     expect(queryClient.getQueryData(keys.requests)).toBeDefined();
   });
 
+  it("seeds nothing when a write invalidated it while it was in flight", async () => {
+    const queryClient = new QueryClient();
+    const { client } = fakeClient({ data: payload(), error: null });
+    const result = await queryClient.fetchQuery({
+      queryKey: ["home-bootstrap", EMPLOYEE, TODAY],
+      queryFn: async () => {
+        // The leave sheet saves and invalidates before this read answers.
+        await queryClient.invalidateQueries(
+          { queryKey: ["home-bootstrap"] },
+          { cancelRefetch: false },
+        );
+        return loadHomeBootstrap(client, queryClient, EMPLOYEE, TODAY);
+      },
+    });
+    expect(result).toBe(false);
+    for (const key of Object.values(keysFor())) {
+      expect(queryClient.getQueryData(key)).toBeUndefined();
+    }
+  });
+
   it("seeds nothing when the answer is for a different employee", async () => {
     const queryClient = new QueryClient();
     const { client } = fakeClient({

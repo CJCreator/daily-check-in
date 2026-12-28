@@ -8,7 +8,6 @@ import { AppShell } from "@/components/AppShell";
 import { AlumniVault } from "@/components/home/AlumniVault";
 import { CockpitHome } from "@/components/home/CockpitHome";
 import { TeamBlock } from "@/components/home/TeamBlock";
-import { QueryErrorState } from "@/components/QueryErrorState";
 import { LoadingState } from "@/components/ui/loading-state";
 import { AttentionStrip } from "@/features/home/AttentionStrip";
 import { meQuery, monthEntriesQuery } from "@/lib/data";
@@ -47,7 +46,8 @@ function HomePage() {
     ...homeBootstrapQuery(queryClient, employeeId ?? "", today),
     enabled: !!employeeId && !monthCached && !isSettledAlumni,
   });
-  // Only while the request is in flight: a paused (offline) read must not hide check-in.
+  // Only while the request is in flight: a paused (offline) or failed read must not hide
+  // check-in. CockpitHome then runs its own reads, which retry and report their own errors.
   const bootstrapWaiting =
     bootstrap.isPending && bootstrap.fetchStatus === "fetching";
   const showTeam = canSeeTeamBlock(me?.roles ?? []);
@@ -89,12 +89,7 @@ function HomePage() {
         {showAttention && <AttentionStrip />}
         <section aria-label="Me" className="space-y-4">
           {showTeam && <h2 className="text-section">Me</h2>}
-          {bootstrap.isError ? (
-            <QueryErrorState
-              error={bootstrap.error}
-              refetch={bootstrap.refetch}
-            />
-          ) : bootstrapWaiting ? (
+          {bootstrapWaiting ? (
             <LoadingState
               message="Loading your day…"
               className="min-h-44 py-0"
