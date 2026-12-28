@@ -549,11 +549,11 @@ function errorText(error: unknown): string {
  * Nothing retries a monthly or yearly job later, so this is the only second chance.
  *
  * In a long outage each item can take many seconds to fail. The host would then kill
- * the job before its failure is recorded, so it gives up once OUTAGE_FAILURES items in
- * a row have failed after OUTAGE_MS. Items not reached are returned as failed. Quick
- * failures (one employee's bad data) never stop the rest.
+ * the job before its failure is recorded, so it gives up once nothing has worked for
+ * OUTAGE_MS and OUTAGE_EMPLOYEES different people have failed in that time. Items not
+ * reached are returned as failed. One employee's bad data never stops the rest.
  */
-const OUTAGE_FAILURES = 5;
+const OUTAGE_EMPLOYEES = 5;
 const OUTAGE_MS = 60_000;
 
 /** Who failed, for the summary message; the list is cut short to keep it readable. */
@@ -565,23 +565,28 @@ function failedEmployees(ids: string[]): string {
 
 async function runWithOneRetry<T>(
   items: readonly T[],
+  employeeOf: (item: T) => string,
   run: (item: T) => Promise<void>,
 ): Promise<{ item: T; error: unknown }[]> {
-  const startedAt = Date.now();
-  let failedInARow = 0;
+  // Since the last success.
+  let failingSince: number | null = null;
+  const failing = new Set<string>();
   let gaveUp = false;
   const attempt = async (batch: readonly T[]) => {
     const failed: { item: T; error: unknown }[] = [];
     for (const [index, item] of batch.entries()) {
+      const itemStartedAt = Date.now();
       try {
         await run(item);
-        failedInARow = 0;
+        failingSince = null;
+        failing.clear();
       } catch (error) {
         failed.push({ item, error });
-        failedInARow += 1;
+        failingSince ??= itemStartedAt;
+        failing.add(employeeOf(item));
         if (
-          failedInARow >= OUTAGE_FAILURES &&
-          Date.now() - startedAt > OUTAGE_MS
+          failing.size >= OUTAGE_EMPLOYEES &&
+          Date.now() - failingSince > OUTAGE_MS
         ) {
           gaveUp = true;
           for (const rest of batch.slice(index + 1))
@@ -694,7 +699,11 @@ export async function rolloverAnnualBalances(
   };
 
   // One employee's failure must not cost the others their rollover.
-  const failed = await runWithOneRetry(activeEmployees, rollEmployee);
+  const failed = await runWithOneRetry(
+    activeEmployees,
+    (emp) => emp.id,
+    rollEmployee,
+  );
   if (failed.length > 0) {
     throw new Error(
       `Leave rollover: ${failed.length} of ${activeEmployees.length} employees failed. First error: ${errorText(failed[0]!.error)} ${failedEmployees(failed.map((f) => f.item.id))}`,
@@ -901,16 +910,20 @@ export async function accrueMonthlyLeaveBalances(
     }
   }
 
-  const failed = await runWithOneRetry(slots, async (slot) => {
-    const credited = await creditSlot(
-      slot.employeeId,
-      slot.codeId,
-      slot.amount,
-      slot.quota,
-    );
-    if (credited) count += 1;
-    else skipped += 1;
-  });
+  const failed = await runWithOneRetry(
+    slots,
+    (slot) => slot.employeeId,
+    async (slot) => {
+      const credited = await creditSlot(
+        slot.employeeId,
+        slot.codeId,
+        slot.amount,
+        slot.quota,
+      );
+      if (credited) count += 1;
+      else skipped += 1;
+    },
+  );
   if (failed.length > 0) {
     throw new Error(
       `Leave accrual: ${failed.length} of ${slots.length} credits failed (${count} credited, ${skipped} already done). First error: ${errorText(failed[0]!.error)} ${failedEmployees(failed.map((f) => f.item.employeeId))}`,

@@ -200,6 +200,45 @@ describe("leave balance: a failed read never becomes a silent wrong result", () 
     expect(last?.accrued_days).toBe(1.5);
   });
 
+  it("one employee's quick failures late in a long run do not stop the rest", async () => {
+    const people = Array.from(
+      { length: 12 },
+      (_, i) => `e${String(i + 1).padStart(2, "0")}`,
+    );
+    const db = seed(people);
+    // Several leave codes per person, so one person alone fails many times in a row.
+    for (let i = 2; i <= 6; i++) {
+      db.tables["attendance_codes"]?.push({
+        ...db.tables["attendance_codes"]?.[0],
+        id: `cl${i}`,
+        short_code: `CL${i}`,
+      });
+      db.tables["leave_rules"]?.push({
+        ...db.tables["leave_rules"]?.[0],
+        id: `rule${i}`,
+        code_id: `cl${i}`,
+      });
+    }
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    // A slow but healthy run: far more than a minute has passed before e10, who fails at once.
+    const client = rpcFailing(db, (args) => {
+      if (args.p_employee_id === "e10") return true;
+      clock += 3_000;
+      return false;
+    });
+    try {
+      await expect(accrueMonthlyLeaveBalances(client, 2027, 1)).rejects.toThrow(
+        "6 of 72",
+      );
+    } finally {
+      Date.now = realNow;
+    }
+    const credited = rowsFor(db, 2027).filter((b) => b.accrued_days === 1.5);
+    expect(credited.filter((b) => b.employee_id === "e12")).toHaveLength(6);
+  });
+
   it("control: a clean run carries 5 days and credits 1.5, and a second run credits nothing", async () => {
     const db = seed();
     const first = await accrueMonthlyLeaveBalances(asDb(db), 2027, 1);
