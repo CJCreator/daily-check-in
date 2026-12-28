@@ -3924,6 +3924,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      home_bootstrap: {
+        Args: { _month_end: string; _month_start: string; _today: string };
+        Returns: Json;
+      };
       is_active_employee_standing: {
         Args: {
           _active: boolean;
