@@ -249,10 +249,11 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       const ids = list.map((r) => r.employee_id).filter(Boolean);
       const names = new Map<string, string | null>();
       if (ids.length > 0) {
-        const { data: emps } = await db
+        const { data: emps, error: empsErr } = await db
           .from("employees")
           .select("id, name")
           .in("id", ids);
+        if (empsErr) throw dbError(empsErr, "Could not load employees.");
         for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
       }
       let items = settlementAttention(
@@ -294,19 +295,21 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
         ),
       ];
       if (reqIds.length > 0) {
-        const { data: reqs } = await db
+        const { data: reqs, error: reqsErr } = await db
           .from("leave_requests")
           .select("id, employee_id, status")
           .in("id", reqIds)
           .eq("status", "pending");
+        if (reqsErr) throw dbError(reqsErr, "Could not load approvals.");
         const pending = (reqs ?? []) as PendingRequestDbRow[];
         const empIds = [...new Set(pending.map((r) => r.employee_id))];
         const names = new Map<string, string | null>();
         if (empIds.length > 0) {
-          const { data: emps } = await db
+          const { data: emps, error: empsErr } = await db
             .from("employees")
             .select("id, name")
             .in("id", empIds);
+          if (empsErr) throw dbError(empsErr, "Could not load employees.");
           for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
         }
         for (const r of pending)

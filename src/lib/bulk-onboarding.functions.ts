@@ -52,16 +52,18 @@ async function loadExisting(
   admin: SupabaseClient<Database>,
 ): Promise<Existing> {
   const [
-    { data: employees },
-    { data: teams },
-    { data: roles },
-    { data: locationRows },
+    { data: employees, error: employeesErr },
+    { data: teams, error: teamsErr },
+    { data: roles, error: rolesErr },
+    { data: locationRows, error: locationsErr },
   ] = await Promise.all([
     admin.from("employees").select("id, name, email, employee_code, user_id"),
     admin.from("teams").select("id, name"),
     admin.from("user_roles").select("user_id, role").eq("role", "hr_admin"),
     admin.from("locations").select("id, name, code, city, state, active"),
   ]);
+  for (const err of [employeesErr, teamsErr, rolesErr, locationsErr])
+    if (err) throw dbError(err, "Could not load the existing people.");
 
   const hrUserIds = new Set(
     ((roles ?? []) as { user_id: string }[]).map((r) => r.user_id),
@@ -297,19 +299,24 @@ export const validateEmployeeBatch = createServerFn({ method: "POST" })
 
     let batchId = data.batchId;
     if (batchId) {
-      const { data: batch } = await supabaseAdmin
+      const { data: batch, error: batchErr } = await supabaseAdmin
         .from("bulk_upload_batches")
         .select("id, uploaded_by, status")
         .eq("id", batchId)
         .maybeSingle();
+      if (batchErr)
+        throw dbError(batchErr, "Could not load bulk upload batches.");
       if (!batch || (batch.uploaded_by !== userId && !scope.isHr))
         batchId = null;
-      else
-        await supabaseAdmin
+      else {
+        const { error: clearErr } = await supabaseAdmin
           .from("bulk_upload_rows")
           .delete()
           .eq("batch_id", batchId)
           .is("committed_employee_id", null);
+        if (clearErr)
+          throw dbError(clearErr, "Could not replace the earlier upload rows.");
+      }
     }
 
     if (!batchId) {
@@ -381,11 +388,13 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
     const { supabaseAdmin } =
       await import("@/integrations/supabase/client.server");
 
-    const { data: batch } = await supabaseAdmin
+    const { data: batch, error: batchErr } = await supabaseAdmin
       .from("bulk_upload_batches")
       .select("id, uploaded_by")
       .eq("id", data.batchId)
       .maybeSingle();
+    if (batchErr)
+      throw dbError(batchErr, "Could not load bulk upload batches.");
     if (!batch) throw new Error("That upload no longer exists.");
     if (batch.uploaded_by !== userId && !scope.isHr)
       throw new Error("That upload isn't yours.");
@@ -437,10 +446,12 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
             redirectTo: data.redirectTo,
             actorUserId: userId,
           });
-        await supabaseAdmin
+        const { error: markErr } = await supabaseAdmin
           .from("bulk_upload_rows")
           .update({ committed_employee_id: employeeId })
           .eq("id", row.id);
+        if (markErr)
+          throw dbError(markErr, "Could not record this row as added.");
         existing.byEmail.set(resolved.email, {
           id: employeeId,
           name: resolved.name,
@@ -461,19 +472,29 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       }
     }
 
-    const { count: remaining } = await supabaseAdmin
+    const { count: remaining, error: remainingErr } = await supabaseAdmin
       .from("bulk_upload_rows")
       .select("id", { count: "exact", head: true })
       .eq("batch_id", data.batchId)
       .is("committed_employee_id", null);
 
-    await supabaseAdmin
-      .from("bulk_upload_batches")
-      .update({
-        status:
-          remaining && remaining > 0 ? "partially_committed" : "committed",
-      })
-      .eq("id", data.batchId);
+    // The people are already created, so a failed count leaves the batch status as it was.
+    if (remainingErr) {
+      console.error(
+        "Could not count the rows left in the upload batch",
+        remainingErr,
+      );
+    } else {
+      const { error: statusErr } = await supabaseAdmin
+        .from("bulk_upload_batches")
+        .update({
+          status:
+            remaining && remaining > 0 ? "partially_committed" : "committed",
+        })
+        .eq("id", data.batchId);
+      if (statusErr)
+        console.error("Could not update the upload batch status", statusErr);
+    }
 
     const { recordRoutineAudit } = await import("@/lib/audit-events.server");
     await recordRoutineAudit(supabaseAdmin, {

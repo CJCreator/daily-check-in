@@ -36,7 +36,10 @@ async function admin(fallback?: Db): Promise<Db> {
 }
 
 async function myContext(supabase: Db, userId: string) {
-  const [{ data: roleRows }, { data: employee }] = await Promise.all([
+  const [
+    { data: roleRows, error: roleErr },
+    { data: employee, error: employeeErr },
+  ] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
     supabase
       .from("employees")
@@ -46,6 +49,9 @@ async function myContext(supabase: Db, userId: string) {
       .eq("user_id", userId)
       .maybeSingle(),
   ]);
+  if (roleErr) throw dbError(roleErr, "Could not load user roles.");
+  if (employeeErr)
+    throw dbError(employeeErr, "Could not load employee details.");
   const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
   return {
     roles,
@@ -64,12 +70,13 @@ async function myContext(supabase: Db, userId: string) {
 
 /** The employee's one session for a day (unique per employee and date, migration 0079). */
 async function findSessionOnDay(db: Db, employeeId: string, date: string) {
-  const { data } = await db
+  const { data, error } = await db
     .from("work_sessions")
     .select("*")
     .eq("employee_id", employeeId)
     .eq("date", date)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load work sessions.");
   return data ?? null;
 }
 
@@ -78,7 +85,7 @@ async function findSessionOnDay(db: Db, employeeId: string, date: string) {
  * that started yesterday. Null when nothing is open.
  */
 async function findOpenSession(db: Db, employeeId: string, today: string) {
-  const { data } = await db
+  const { data, error } = await db
     .from("work_sessions")
     .select("*")
     .eq("employee_id", employeeId)
@@ -86,6 +93,7 @@ async function findOpenSession(db: Db, employeeId: string, today: string) {
     .is("check_out_at", null)
     .order("date", { ascending: false })
     .limit(1);
+  if (error) throw dbError(error, "Could not load work sessions.");
   return data?.[0] ?? null;
 }
 
@@ -153,22 +161,25 @@ export async function checkInWorkSessionCore(
 
   // A day can hold two half-day rows, so read a list: one row via
   // maybeSingle() errors on two and would look like "no entry".
-  const { data: existingEntries } = await db
+  const { data: existingEntries, error: entriesErr } = await db
     .from("attendance_entries")
     .select("id, code_id, slot")
     .eq("employee_id", employee.id)
     .eq("date", today)
     .limit(2);
+  if (entriesErr)
+    throw dbError(entriesErr, "Could not load attendance entries.");
 
   if (!existingEntries || existingEntries.length === 0) {
     const targetShortCode = mode === "wfh" ? "WFH" : "P";
-    const { data: code } = await db
+    const { data: code, error: codeErr } = await db
       .from("attendance_codes")
       .select("id")
       .eq("short_code", targetShortCode)
       .eq("self_punchable", true)
       .eq("archived", false)
       .maybeSingle();
+    if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
 
     if (code) {
       const { punchAttendance } = await import("@/lib/approvals.functions");
@@ -229,12 +240,13 @@ export async function startWorkBreakCore(
     throw new Error("Log in before starting a break.");
   }
 
-  const { data: openBreak } = await db
+  const { data: openBreak, error: openErr } = await db
     .from("work_breaks")
     .select("id")
     .eq("session_id", session.id)
     .is("ended_at", null)
     .maybeSingle();
+  if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
   if (openBreak) {
     throw new Error("A break is already running.");
@@ -271,12 +283,13 @@ export async function endWorkBreakCore(
     throw new Error("No session found for today.");
   }
 
-  const { data: openBreak } = await db
+  const { data: openBreak, error: openErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id)
     .is("ended_at", null)
     .maybeSingle();
+  if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
   if (!openBreak) {
     throw new Error("No break is running.");
@@ -290,16 +303,18 @@ export async function endWorkBreakCore(
 
   if (updateErr) throw dbError(updateErr, "Could not update work breaks.");
 
-  const { data: allBreaks } = await db
+  const { data: allBreaks, error: allErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id);
+  if (allErr) throw dbError(allErr, "Could not load work breaks.");
 
   const total = totalBreakMinutes(allBreaks ?? []);
-  await db
+  const { error: totalErr } = await db
     .from("work_sessions")
     .update({ break_minutes: total })
     .eq("id", session.id);
+  if (totalErr) throw dbError(totalErr, "Could not update work sessions.");
 
   return { ok: true as const, minutes, breakTotal: total };
 }
@@ -319,31 +334,37 @@ export async function checkOutWorkSessionCore(
     throw new Error("You have not logged in today.");
   }
 
-  const { data: openBreak } = await db
+  const { data: openBreak, error: openErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id)
     .is("ended_at", null)
     .maybeSingle();
+  if (openErr) throw dbError(openErr, "Could not load work breaks.");
 
   if (openBreak) {
     const breakMins = grossMinutes(openBreak.started_at, nowIso);
-    await db
+    const { error: closeBreakErr } = await db
       .from("work_breaks")
       .update({ ended_at: nowIso, minutes: breakMins })
       .eq("id", openBreak.id);
+    if (closeBreakErr)
+      throw dbError(closeBreakErr, "Could not update work breaks.");
   }
 
-  const { data: allBreaks } = await db
+  const { data: allBreaks, error: allErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id);
+  if (allErr) throw dbError(allErr, "Could not load work breaks.");
 
-  const { data: settingsRow } = await db
+  const { data: settingsRow, error: settingsErr } = await db
     .from("work_shift_settings")
     .select("max_daily_hours")
     .eq("id", 1)
     .maybeSingle();
+  if (settingsErr)
+    throw dbError(settingsErr, "Could not load the shift settings.");
 
   const maxHours = Number(
     settingsRow?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours,

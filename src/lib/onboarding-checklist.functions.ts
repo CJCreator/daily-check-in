@@ -110,11 +110,12 @@ export const listOnboardingTasks = createServerFn({ method: "GET" })
 export const listMyOnboardingTasks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<OnboardingTaskRow[]> => {
-    const { data: me } = await context.supabase
+    const { data: me, error: meErr } = await context.supabase
       .from("employees")
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not load employee details.");
     if (!me) return [];
     const { data, error } = await context.supabase
       .from("onboarding_tasks")
@@ -145,22 +146,24 @@ export const updateOnboardingTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: task } = await db
+    const { data: task, error: taskErr } = await db
       .from("onboarding_tasks")
       .select("id, employee_id, owner, status, title")
       .eq("id", data.taskId)
       .maybeSingle();
+    if (taskErr) throw dbError(taskErr, "Could not load onboarding tasks.");
     if (!task) throw new Error("Task not found.");
 
     const isHr = await hasOrgPermission(context.supabase, "people.edit");
     if (!isHr) {
       if (data.status !== "done")
         throw new Error("Only HR can waive or reopen a task.");
-      const { data: me } = await context.supabase
+      const { data: me, error: meErr } = await context.supabase
         .from("employees")
         .select("id")
         .eq("user_id", context.userId)
         .maybeSingle();
+      if (meErr) throw dbError(meErr, "Could not load employee details.");
       const isSelf = !!me && me.id === task.employee_id;
       const allowed =
         task.owner === "employee"
@@ -245,11 +248,12 @@ export const decideProbation = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireOrgPermission(context.supabase, "people.edit", MANAGE_DENIED);
     const db = await admin();
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("id, name, probation_end_date, probation_status")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!emp) throw new Error("Employee not found.");
     const current = {
       probation_end_date: emp.probation_end_date as string | null,

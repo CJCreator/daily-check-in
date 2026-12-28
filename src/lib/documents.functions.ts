@@ -157,11 +157,12 @@ export const listDocumentTypes = createServerFn({ method: "GET" })
 export const listMyDocuments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<EmployeeDocumentRow[]> => {
-    const { data: me } = await context.supabase
+    const { data: me, error: meErr } = await context.supabase
       .from("employees")
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not load your employee record.");
     if (!me) return [];
     const { data, error } = await context.supabase
       .from("employee_documents")
@@ -255,11 +256,12 @@ export const replaceEmployeeDocument = createServerFn({ method: "POST" })
       MANAGE_DENIED,
     );
     const db = await admin();
-    const { data: old } = await db
+    const { data: old, error: oldErr } = await db
       .from("employee_documents")
       .select("id, employee_id, archived_at, type:document_types(key)")
       .eq("id", data.documentId)
       .maybeSingle();
+    if (oldErr) throw dbError(oldErr, "Could not load the document.");
     if (!old) throw new Error("Document not found.");
     if (old.archived_at) throw new Error("This document is already archived.");
     const typeKey = (old.type as unknown as { key: string } | null)?.key;
@@ -319,18 +321,20 @@ export const documentDownloadUrl = createServerFn({ method: "POST" })
     documentId: text(input?.documentId, "Document"),
   }))
   .handler(async ({ data, context }) => {
-    const { data: doc } = await context.supabase
+    const { data: doc, error: docErr } = await context.supabase
       .from("employee_documents")
       .select("id, employee_id, storage_path, file_name, title")
       .eq("id", data.documentId)
       .maybeSingle();
+    if (docErr) throw dbError(docErr, "Could not open the document.");
     if (!doc) throw new Error("You can't open this document.");
 
-    const { data: me } = await context.supabase
+    const { data: me, error: meErr } = await context.supabase
       .from("employees")
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not open the document.");
     const isOwner = me?.id === doc.employee_id;
 
     const db = await admin();

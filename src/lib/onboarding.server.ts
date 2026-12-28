@@ -77,18 +77,21 @@ export async function loadScope(
   let managedTeamIds: string[] = [];
 
   if (!isHr) {
-    const { data: self } = await supabase
+    const { data: self, error: selfErr } = await supabase
       .from("employees")
       .select("id")
       .eq("user_id", userId)
       .maybeSingle();
+    if (selfErr) throw dbError(selfErr, "Could not load employee details.");
     if (!self) throw new Error("Your own employee record is missing.");
     employeeId = self.id as string;
 
-    const { data: links } = await supabase
+    const { data: links, error: linksErr } = await supabase
       .from("manager_teams")
       .select("team_id")
       .eq("manager_employee_id", employeeId);
+    if (linksErr)
+      throw dbError(linksErr, "Could not load the manager's teams.");
     managedTeamIds = ((links ?? []) as { team_id: string }[]).map(
       (l) => l.team_id,
     );
@@ -239,11 +242,13 @@ export async function createPendingAccount(
 ): Promise<string> {
   const joinDate = normalizeJoinDate(input.joinDate);
 
-  const { data: existing } = await admin
+  const { data: existing, error: existingErr } = await admin
     .from("employees")
     .select("id, offboarding_status")
     .ilike("email", input.email)
     .maybeSingle();
+  if (existingErr)
+    throw dbError(existingErr, "Could not check for an existing employee.");
   if (existing && isArchivedStatus(existing.offboarding_status))
     throw new Error(
       "This person is a former employee. Use Rehire on their existing record instead of onboarding them again.",
@@ -251,11 +256,12 @@ export async function createPendingAccount(
   if (existing) throw new Error("Someone with that email already exists.");
 
   if (input.employeeCode) {
-    const { data: dupCode } = await admin
+    const { data: dupCode, error: dupErr } = await admin
       .from("employees")
       .select("id")
       .ilike("employee_code", input.employeeCode)
       .maybeSingle();
+    if (dupErr) throw dbError(dupErr, "Could not check the employee ID.");
     if (dupCode) throw new Error("That employee ID is already used.");
   }
 
@@ -307,7 +313,12 @@ export async function createPendingAccount(
         { critical: true },
       );
     } catch (err) {
-      await admin.from("employees").delete().eq("id", created.id);
+      const { error: cleanupErr } = await admin
+        .from("employees")
+        .delete()
+        .eq("id", created.id);
+      if (cleanupErr)
+        console.error("Rollback: could not delete employee row", cleanupErr);
       throw err;
     }
   }
@@ -318,7 +329,12 @@ export async function createPendingAccount(
   });
 
   if (invite.error || !invite.data?.user) {
-    await admin.from("employees").delete().eq("id", created.id);
+    const { error: cleanupErr } = await admin
+      .from("employees")
+      .delete()
+      .eq("id", created.id);
+    if (cleanupErr)
+      console.error("Rollback: could not delete employee row", cleanupErr);
     throw new Error(invite.error?.message ?? "Could not send the invitation.");
   }
 
