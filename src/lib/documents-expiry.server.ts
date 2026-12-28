@@ -23,7 +23,7 @@ type ExpiryRunResult = { reminders: number; documents: number };
 
 /** The two collaborators the job calls, injectable so tests need no module mocks. */
 export type ExpiryDeps = {
-  notify: typeof notify;
+  notify: (...args: Parameters<typeof notify>) => Promise<boolean | void>;
   userIdsWithOrgPermission: typeof userIdsWithOrgPermission;
 };
 
@@ -108,16 +108,21 @@ export async function sendDocumentExpiryReminders(
             ),
           })),
       ];
-      await deps.notify(db, rows);
+      if ((await deps.notify(db, rows)) === false) {
+        throw new Error("Could not save the reminder.");
+      }
       reminders += 1;
     } catch (err) {
       // Release the claim so the next run retries.
-      await db
+      const { error: releaseErr } = await db
         .from("document_expiry_notices")
         .delete()
         .eq("document_id", doc.id)
         .eq("window_days", window)
         .eq("expires_on", doc.expires_on);
+      if (releaseErr) {
+        console.error("Could not release a document expiry claim:", releaseErr);
+      }
       throw err;
     }
   }

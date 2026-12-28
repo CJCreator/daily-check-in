@@ -13,6 +13,7 @@ import {
   type VisibleStatus,
 } from "@/lib/approval";
 import type { Role } from "@/lib/roles";
+import { fetchAll } from "@/lib/fetch-all";
 import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
@@ -34,11 +35,12 @@ export async function loadStages(
   db: Db,
   chainId: string,
 ): Promise<ChainStage[]> {
-  const { data } = await db
+  const { data, error } = await db
     .from("approval_chain_stages")
     .select("id, stage_order, approver_role, timeout_days")
     .eq("chain_id", chainId)
     .order("stage_order");
+  if (error) throw dbError(error, "Could not load the approval stages.");
   return ((data ?? []) as ChainStage[])
     .slice()
     .sort((a, b) => a.stage_order - b.stage_order);
@@ -70,32 +72,37 @@ export async function syncRequest(
   requestId: string,
   status: RequestStatus,
 ) {
-  const { data: events } = await db
+  const { data: events, error: eventsError } = await db
     .from("leave_request_events")
     .select("action, actor_role")
     .eq("request_id", requestId);
+  if (eventsError)
+    throw dbError(eventsError, "Could not load the request history.");
   const visible = resolveVisibleStatus(
     status,
     (events ?? []) as { action: string; actor_role: Role | null }[],
   );
-  await db
+  const { error: updateError } = await db
     .from("leave_requests")
     .update({ visible_status: visible, status })
     .eq("id", requestId);
+  if (updateError) throw dbError(updateError, "Could not update the request.");
 
   if (status === "rejected" || status === "withdrawn") {
     // F88: Clean up pending/applied attendance entry on reject or withdraw
-    await db
+    const { error: deleteError } = await db
       .from("attendance_entries")
       .delete()
       .eq("leave_request_id", requestId);
+    if (deleteError) throw dbError(deleteError, "Could not update attendance.");
   } else if (status === "approved" || visible === "approved") {
     // F88: When approved, upsert attendance entry with approval_state = 'approved'
-    const { data: req } = await db
+    const { data: req, error: reqError } = await db
       .from("leave_requests")
       .select("employee_id, date, slot, code_id, note")
       .eq("id", requestId)
       .maybeSingle();
+    if (reqError) throw dbError(reqError, "Could not load the request.");
     if (req) {
       // attendance_entries is unique per (employee_id, date, slot) since 0110;
       // a full-day leave uses the "full_day" slot.
@@ -114,10 +121,11 @@ export async function syncRequest(
       if (error) throw dbError(error, "Could not save attendance entry.");
     }
   } else {
-    await db
+    const { error: stateError } = await db
       .from("attendance_entries")
       .update({ approval_state: visible })
       .eq("leave_request_id", requestId);
+    if (stateError) throw dbError(stateError, "Could not update attendance.");
   }
   return visible;
 }
@@ -169,7 +177,7 @@ export async function recordSkips(
   skipped: ChainStage[],
 ) {
   if (skipped.length === 0) return;
-  await db.from("leave_request_events").insert(
+  const { error } = await db.from("leave_request_events").insert(
     skipped.map((stage) => ({
       request_id: requestId,
       stage_order: stage.stage_order,
@@ -178,6 +186,7 @@ export async function recordSkips(
       comment: "No active approver for this stage — skipped.",
     })),
   );
+  if (error) throw dbError(error, "Could not record the skipped steps.");
 }
 
 /**
@@ -335,22 +344,25 @@ async function escalateStuckHrStage(
   const approvers = await activeApproverUserIds(db, stage, request.employee_id);
   if (approvers.length > 0) return false;
 
-  const { data: existing } = await db
+  const { data: existing, error: existingError } = await db
     .from("leave_request_events")
     .select("id")
     .eq("request_id", request.id)
     .eq("action", "needs_review")
     .eq("stage_order", stage.stage_order)
     .limit(1);
+  if (existingError)
+    throw dbError(existingError, "Could not load the request history.");
   if (existing && existing.length > 0) return false;
 
-  await db.from("leave_request_events").insert({
+  const { error: insertError } = await db.from("leave_request_events").insert({
     request_id: request.id,
     stage_order: stage.stage_order,
     action: "needs_review",
     actor_role: "hr_admin",
     comment: "No eligible HR / Admin approver is available for this step.",
   });
+  if (insertError) throw dbError(insertError, "Could not record the review.");
 
   const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
   const noun =
@@ -456,13 +468,15 @@ async function escalateStalledStage(
   stage: ChainStage,
   reason: StallReason,
 ): Promise<boolean> {
-  const { data: existing } = await db
+  const { data: existing, error: existingError } = await db
     .from("leave_request_events")
     .select("id")
     .eq("request_id", request.id)
     .eq("action", "escalated_to_admin")
     .eq("stage_order", stage.stage_order)
     .limit(1);
+  if (existingError)
+    throw dbError(existingError, "Could not load the request history.");
   if (existing && existing.length > 0) return false;
 
   const { error } = await db.from("leave_request_events").insert({
@@ -641,55 +655,70 @@ async function handleStalledStage(
 export async function sweepApprovalTimeouts(db: Db): Promise<number> {
   const { notify, hrEscalationUserIds } = await import("@/lib/notify.server");
 
-  const { data: pending } = await db
-    .from("leave_requests")
-    .select(
-      "id, employee_id, date, code_id, chain_id, current_stage, stage_entered_at, request_kind",
-    )
-    .eq("status", "pending");
+  const pending = await fetchAll<any>((from, to) =>
+    db
+      .from("leave_requests")
+      .select(
+        "id, employee_id, date, code_id, chain_id, current_stage, stage_entered_at, request_kind",
+      )
+      .eq("status", "pending")
+      .order("id")
+      .range(from, to),
+  );
 
   let advanced = 0;
-  for (const request of pending ?? []) {
-    if (!request.chain_id) {
-      const { data: existingEvents } = await db
-        .from("leave_request_events")
-        .select("id")
-        .eq("request_id", request.id)
-        .eq("action", "escalated_to_admin")
-        .limit(1);
-
-      if (!existingEvents || existingEvents.length === 0) {
-        await db.from("leave_request_events").insert({
-          request_id: request.id,
-          stage_order: null,
-          action: "escalated_to_admin",
-          actor_role: "hr_admin",
-          comment:
-            "Request has no approval route configured; escalated to HR / Admin for decision.",
-        });
-
-        // HR and Admin users, never the requester (spec §5.1, ISS-15).
-        const hrUserIds = await hrEscalationUserIds(
-          db,
-          request.employee_id as string,
-        );
-        if (hrUserIds.length > 0) {
-          await notify(
-            db,
-            hrUserIds.map((uid: string) => ({
-              userId: uid,
-              type: "approval_waiting",
-              entityType: "leave_request",
-              entityId: request.id as string,
-              message: `A leave request for ${request.date} has no approval chain assigned and was escalated to HR / Admin.`,
-            })),
-          );
-        }
-        advanced += 1;
-      }
-      continue;
-    }
+  let failed = 0;
+  let firstError: unknown = null;
+  for (const request of pending) {
     try {
+      if (!request.chain_id) {
+        const { data: existingEvents, error: eventsError } = await db
+          .from("leave_request_events")
+          .select("id")
+          .eq("request_id", request.id)
+          .eq("action", "escalated_to_admin")
+          .limit(1);
+        if (eventsError) {
+          throw dbError(eventsError, "Could not load the request history.");
+        }
+
+        if (!existingEvents || existingEvents.length === 0) {
+          const { error: insertError } = await db
+            .from("leave_request_events")
+            .insert({
+              request_id: request.id,
+              stage_order: null,
+              action: "escalated_to_admin",
+              actor_role: "hr_admin",
+              comment:
+                "Request has no approval route configured; escalated to HR / Admin for decision.",
+            });
+          if (insertError) {
+            throw dbError(insertError, "Could not record the escalation.");
+          }
+
+          // HR and Admin users, never the requester (spec §5.1, ISS-15).
+          const hrUserIds = await hrEscalationUserIds(
+            db,
+            request.employee_id as string,
+          );
+          if (hrUserIds.length > 0) {
+            await notify(
+              db,
+              hrUserIds.map((uid: string) => ({
+                userId: uid,
+                type: "approval_waiting",
+                entityType: "leave_request",
+                entityId: request.id as string,
+                message: `A leave request for ${request.date} has no approval chain assigned and was escalated to HR / Admin.`,
+              })),
+            );
+          }
+          advanced += 1;
+        }
+        continue;
+      }
+
       const stages = await loadStages(db, request.chain_id);
       const current = stages.find(
         (s) => s.stage_order === request.current_stage,
@@ -741,6 +770,9 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
         if (result.status !== "pending") break;
       }
     } catch (err) {
+      // Keep going: one bad request must not stop the others. The failure is raised below.
+      failed += 1;
+      firstError ??= err;
       console.error(
         `Failed to process timed-out request ${request.id} in sweep:`,
         err,
@@ -748,5 +780,12 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
     }
   }
 
+  if (failed > 0) {
+    const detail =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(
+      `Approval sweep: ${failed} of ${pending.length} requests failed (${advanced} moved on). First error: ${detail}`,
+    );
+  }
   return advanced;
 }

@@ -142,7 +142,7 @@ export async function createOnboardingChecklist(
 // ------------------------------------------------------------------ reminders
 
 type ReminderDeps = {
-  notify: typeof notify;
+  notify: (...args: Parameters<typeof notify>) => Promise<boolean | void>;
   userIdsWithOrgPermission: typeof userIdsWithOrgPermission;
 };
 const DEFAULT_DEPS: ReminderDeps = { notify, userIdsWithOrgPermission };
@@ -171,18 +171,20 @@ async function reviewerUserIds(
 
   const managerUser = new Map<string, string | null>();
   if (managerIds.length > 0) {
-    const { data } = await db
+    const { data, error } = await db
       .from("employees")
       .select("id, user_id")
       .in("id", managerIds);
+    if (error) throw dbError(error, "Could not load reporting managers.");
     for (const m of data ?? []) managerUser.set(m.id, m.user_id);
   }
   const teamLead = new Map<string, string | null>();
   if (teamIds.length > 0) {
-    const { data: teams } = await db
+    const { data: teams, error: teamsError } = await db
       .from("teams")
       .select("id, lead_employee_id")
       .in("id", teamIds);
+    if (teamsError) throw dbError(teamsError, "Could not load teams.");
     const leadIds = [
       ...new Set(
         (teams ?? []).map((t: any) => t.lead_employee_id).filter(Boolean),
@@ -190,10 +192,11 @@ async function reviewerUserIds(
     ] as string[];
     const leadUser = new Map<string, string | null>();
     if (leadIds.length > 0) {
-      const { data: leads } = await db
+      const { data: leads, error: leadsError } = await db
         .from("employees")
         .select("id, user_id")
         .in("id", leadIds);
+      if (leadsError) throw dbError(leadsError, "Could not load team leads.");
       for (const l of leads ?? []) leadUser.set(l.id, l.user_id);
     }
     for (const t of teams ?? [])
@@ -293,24 +296,34 @@ export async function sendProbationReviewReminders(
         person.probation_end_date,
         person.name,
       );
-      await deps.notify(
-        db,
-        [...recipients].map((userId) => ({
-          userId,
-          type: "probation_review",
-          entityType: "employees",
-          entityId: person.id,
-          message,
-        })),
-      );
+      if (
+        (await deps.notify(
+          db,
+          [...recipients].map((userId) => ({
+            userId,
+            type: "probation_review",
+            entityType: "employees",
+            entityId: person.id,
+            message,
+          })),
+        )) === false
+      ) {
+        throw new Error("Could not save the reminder.");
+      }
       reminders += 1;
     } catch (err) {
-      await db
+      const { error: releaseErr } = await db
         .from("probation_review_notices")
         .delete()
         .eq("employee_id", person.id)
         .eq("window_days", window)
         .eq("probation_end_date", person.probation_end_date);
+      if (releaseErr) {
+        console.error(
+          "Could not release a probation reminder claim:",
+          releaseErr,
+        );
+      }
       throw err;
     }
   }
@@ -384,26 +397,37 @@ export async function sendOverdueTaskReminders(
   }
 
   try {
-    await deps.notify(
-      db,
-      [...perRecipient].map(([userId, count]) => ({
-        userId,
-        type: "onboarding_task_overdue",
-        entityType: "onboarding_tasks",
-        entityId: null,
-        message:
-          count === 1
-            ? "You have 1 overdue onboarding task."
-            : `You have ${count} overdue onboarding tasks.`,
-      })),
-    );
+    if (
+      (await deps.notify(
+        db,
+        [...perRecipient].map(([userId, count]) => ({
+          userId,
+          type: "onboarding_task_overdue",
+          entityType: "onboarding_tasks",
+          entityId: null,
+          message:
+            count === 1
+              ? "You have 1 overdue onboarding task."
+              : `You have ${count} overdue onboarding tasks.`,
+        })),
+      )) === false
+    ) {
+      throw new Error("Could not save the reminder.");
+    }
   } catch (err) {
-    if (claimedIds.length > 0)
-      await db
+    if (claimedIds.length > 0) {
+      const { error: releaseErr } = await db
         .from("onboarding_task_reminders")
         .delete()
         .in("task_id", claimedIds)
         .eq("reminded_on", today);
+      if (releaseErr) {
+        console.error(
+          "Could not release onboarding reminder claims:",
+          releaseErr,
+        );
+      }
+    }
     throw err;
   }
   return { recipients: perRecipient.size, tasks: claimedIds.length };

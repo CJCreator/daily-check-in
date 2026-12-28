@@ -22,6 +22,7 @@ import {
   shortTime,
 } from "@/lib/worktime";
 import { dbError } from "@/lib/server-utils.server";
+import { fetchAll } from "@/lib/fetch-all";
 
 export { shiftEndFor, getMajorityDateForSession };
 
@@ -54,7 +55,7 @@ export async function creditCompOffForSession(
   if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
   if (!code?.short_code) return;
 
-  const { data: session } = await db
+  const { data: session, error: sessionErr } = await db
     .from("work_sessions")
     .select("check_in_at, check_out_at")
     .eq("employee_id", employeeId)
@@ -62,6 +63,7 @@ export async function creditCompOffForSession(
     .order("punch_sequence", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (sessionErr) throw dbError(sessionErr, "Could not load the work session.");
 
   const { creditCompOffIfEligible } =
     await import("@/lib/leave-balance.server");
@@ -111,10 +113,11 @@ async function autoCheckOutSession(
     Math.max(shiftEndTime.getTime(), new Date(session.check_in_at).getTime()),
   );
 
-  const { data: breakRows } = await db
+  const { data: breakRows, error: breakReadErr } = await db
     .from("work_breaks")
     .select("*")
     .eq("session_id", session.id);
+  if (breakReadErr) throw dbError(breakReadErr, "Could not load the breaks.");
   const allBreaks = ((breakRows ?? []) as any[]).map((b) => {
     if (b.ended_at) return b;
     const ended = new Date(
@@ -132,10 +135,11 @@ async function autoCheckOutSession(
   for (const b of allBreaks) {
     const original = ((breakRows ?? []) as any[]).find((r) => r.id === b.id);
     if (original && !original.ended_at) {
-      await db
+      const { error: breakErr } = await db
         .from("work_breaks")
         .update({ ended_at: b.ended_at, minutes: b.minutes })
         .eq("id", b.id);
+      if (breakErr) throw dbError(breakErr, "Could not close a break.");
     }
   }
   const derived = deriveWorkSession(
@@ -151,7 +155,7 @@ async function autoCheckOutSession(
   // it. It is no longer downgraded to INC (a silent half-day). The attendance
   // entry is left as it is; payroll refuses to finalize while the flag is still set.
   // `is_missing_punch` exists since migration 0049, so this works before and after 0132.
-  await db
+  const { error: closeErr } = await db
     .from("work_sessions")
     .update({
       check_out_at: checkOutAt.toISOString(),
@@ -161,6 +165,7 @@ async function autoCheckOutSession(
       worked_minutes: workedMinutes,
     })
     .eq("id", session.id);
+  if (closeErr) throw dbError(closeErr, "Could not close the work session.");
 
   // No comp-off credit here: the day is not confirmed yet. Confirming it as worked credits it.
   return { checkOutAt, breakTotal, workedMinutes };
@@ -351,7 +356,7 @@ async function managerUserIds(
   }
   let managerEmployeeIds: string[] = [];
   if (person.team_id) {
-    const [{ data: team }, { data: links }] = await Promise.all([
+    const [teamRes, linksRes] = await Promise.all([
       db
         .from("teams")
         .select("lead_employee_id")
@@ -362,9 +367,18 @@ async function managerUserIds(
         .select("manager_employee_id")
         .eq("team_id", person.team_id),
     ]);
+    if (teamRes.error || linksRes.error) {
+      throw dbError(
+        (teamRes.error ?? linksRes.error) as { message: string },
+        "Could not load the managers.",
+      );
+    }
+    const team = teamRes.data;
     managerEmployeeIds = [
       ...(team?.lead_employee_id ? [team.lead_employee_id as string] : []),
-      ...((links ?? []) as any[]).map((l) => l.manager_employee_id as string),
+      ...((linksRes.data ?? []) as any[]).map(
+        (l) => l.manager_employee_id as string,
+      ),
     ];
   }
   managerEmployeeIds = [...new Set(managerEmployeeIds)].filter(
@@ -375,11 +389,12 @@ async function managerUserIds(
 }
 
 async function shiftMaxDailyHours(db: Db): Promise<number> {
-  const { data } = await db
+  const { data, error } = await db
     .from("work_shift_settings")
     .select("max_daily_hours")
     .eq("id", 1)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load the shift settings.");
   return Number(data?.max_daily_hours ?? DEFAULT_SHIFT.max_daily_hours);
 }
 
@@ -404,11 +419,12 @@ async function callerEmployeeId(
   supabase: UserClient,
   userId: string,
 ): Promise<string | null> {
-  const { data } = await (supabase as any)
+  const { data, error } = await (supabase as any)
     .from("employees")
     .select("id")
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load your employee record.");
   return (data?.id as string | undefined) ?? null;
 }
 
@@ -443,10 +459,11 @@ export async function listUnconfirmedDaysCore(
   );
   if (allowed.size === 0) return { items: [] };
 
-  const { data: people } = await db
+  const { data: people, error: peopleError } = await db
     .from("employees")
     .select("id, name")
     .in("id", [...allowed]);
+  if (peopleError) throw dbError(peopleError, "Could not load the employees.");
   const names = new Map<string, string>(
     ((people ?? []) as any[]).map((p) => [
       p.id as string,
@@ -533,10 +550,11 @@ export async function confirmUnconfirmedDayCore(
     });
     if ("error" in result) throw new Error(result.error);
     times = result;
-    const { data: breakRows } = await db
+    const { data: breakRows, error: breakErr } = await db
       .from("work_breaks")
       .select("*")
       .eq("session_id", session.id);
+    if (breakErr) throw dbError(breakErr, "Could not load the breaks.");
     const derived = deriveWorkSession(
       {
         ...session,
@@ -776,7 +794,8 @@ export async function applyAttendancePlan(
 
 /**
  * Closes every open session, on any day, whose shift ended more than the checkout grace
- * period ago. Returns how many were closed.
+ * period ago. A session that cannot be closed is counted and skipped, so the others still close.
+ * Returns how many were closed, how many failed, and how many were open.
  */
 async function closeStaleWorkSessions(
   db: Db,
@@ -788,27 +807,33 @@ async function closeStaleWorkSessions(
   },
   date: string,
   now: Date,
-): Promise<number> {
-  const { data: openSessions } = await db
-    .from("work_sessions")
-    .select("*")
-    .is("check_out_at", null)
-    .lte("date", date);
-  const open = (openSessions ?? []) as any[];
-  if (open.length === 0) return 0;
+): Promise<{ closed: number; failed: number; total: number }> {
+  const openSessions = await fetchAll<any>((from, to) =>
+    db
+      .from("work_sessions")
+      .select("*")
+      .is("check_out_at", null)
+      .lte("date", date)
+      .order("id")
+      .range(from, to),
+  );
+  const open = openSessions as any[];
+  if (open.length === 0) return { closed: 0, failed: 0, total: 0 };
 
-  const { data: owners } = await db
+  const { data: owners, error: ownersError } = await db
     .from("employees")
     .select(
       "id, name, user_id, team_id, reporting_manager_id, shift_start_time, shift_end_time",
     )
     .in("id", [...new Set(open.map((s) => s.employee_id as string))]);
+  if (ownersError) throw dbError(ownersError, "Could not load the employees.");
   const ownerById = new Map(
     ((owners ?? []) as any[]).map((e) => [e.id as string, e]),
   );
 
   const notices: any[] = [];
   let closed = 0;
+  let failed = 0;
   for (const session of open) {
     const person = ownerById.get(session.employee_id);
     if (!person) continue;
@@ -828,14 +853,23 @@ async function closeStaleWorkSessions(
       shift.start_time,
       shift.end_time,
     );
-    await autoCheckOutSession(
-      db,
-      session,
-      person,
-      shiftEnd,
-      settings.max_daily_hours,
-      now,
-    );
+    try {
+      await autoCheckOutSession(
+        db,
+        session,
+        person,
+        shiftEnd,
+        settings.max_daily_hours,
+        now,
+      );
+    } catch (err) {
+      failed += 1;
+      console.error(
+        `Could not close the open work session ${session.id} for ${person.id}:`,
+        err,
+      );
+      continue;
+    }
     closed += 1;
     const day = formatIstDay(session.date);
     if (person.user_id) {
@@ -867,8 +901,12 @@ async function closeStaleWorkSessions(
     }
   }
 
-  if (notices.length > 0) await notify(db, notices);
-  return closed;
+  if (notices.length > 0) {
+    if ((await notify(db, notices)) === false) {
+      console.error("Could not save the notices for auto-closed sessions.");
+    }
+  }
+  return { closed, failed, total: open.length };
 }
 
 export async function sweepWorkSessions(
@@ -882,12 +920,30 @@ export async function sweepWorkSessions(
     checkoutReminders: 0,
     autoCheckouts: 0,
   };
+  let sessionsFailed = 0;
+  let sessionsTotal = 0;
+  let remindersUnsaved = false;
 
-  const { data: settingsRow } = await db
+  // Every exit goes through here, so a run that skipped reminders still reports a failure.
+  const finish = (): WorkSweepResult => {
+    if (sessionsFailed > 0) {
+      throw new Error(
+        `Work-session sweep: ${sessionsFailed} of ${sessionsTotal} open sessions could not be closed (${result.autoCheckouts} closed).`,
+      );
+    }
+    if (remindersUnsaved) {
+      throw new Error("Could not save the work-session reminders.");
+    }
+    return result;
+  };
+
+  const { data: settingsRow, error: settingsError } = await db
     .from("work_shift_settings")
     .select("*")
     .eq("id", 1)
     .maybeSingle();
+  if (settingsError)
+    throw dbError(settingsError, "Could not load the shift settings.");
   const settings = {
     start_time: String(settingsRow?.start_time ?? DEFAULT_SHIFT.start_time),
     end_time: String(settingsRow?.end_time ?? DEFAULT_SHIFT.end_time),
@@ -904,62 +960,83 @@ export async function sweepWorkSessions(
   };
 
   // Runs before the holiday check so stale sessions are closed on company holidays too.
-  result.autoCheckouts = await closeStaleWorkSessions(db, settings, date, now);
+  const closing = await closeStaleWorkSessions(db, settings, date, now);
+  result.autoCheckouts = closing.closed;
+  sessionsFailed = closing.failed;
+  sessionsTotal = closing.total;
 
   // WP 6.8: a holiday for every location ends the run here; a location's own holiday
   // skips only the people at that location (below).
-  const { data: holidayRows } = await db
+  const { data: holidayRows, error: holidayError } = await db
     .from("company_holidays")
     .select("id, is_optional, location_id")
     .eq("date", date)
     .eq("is_optional", false);
+  if (holidayError) throw dbError(holidayError, "Could not load the holidays.");
   const dayHolidays = (holidayRows ?? []) as any[];
-  if (dayHolidays.some((h) => !h.location_id)) return result;
+  if (dayHolidays.some((h) => !h.location_id)) return finish();
 
-  const { data: employees } = await db
-    .from("employees")
-    .select(
-      "id, name, user_id, team_id, location_id, active, status, offboarding_status, shift_start_time, shift_end_time",
-    )
-    .eq("active", true);
+  const employees = await fetchAll<any>((from, to) =>
+    db
+      .from("employees")
+      .select(
+        "id, name, user_id, team_id, location_id, active, status, offboarding_status, shift_start_time, shift_end_time",
+      )
+      .eq("active", true)
+      .order("id")
+      .range(from, to),
+  );
 
-  const people = ((employees ?? []) as any[]).filter(
+  const people = (employees as any[]).filter(
     (e) =>
       e.user_id &&
       e.status === "active" &&
       !isArchivedStatus(e.offboarding_status) &&
       holidaysForEmployee(dayHolidays, e.location_id ?? null).length === 0,
   );
-  if (people.length === 0) return result;
+  if (people.length === 0) return finish();
 
   const ids = people.map((p) => p.id as string);
 
   const yesterday = addDaysIso(date, -1);
 
-  const [
-    { data: entries },
-    { data: codes },
-    { data: sessions },
-    { data: sentToday },
-    { data: rules },
-  ] = await Promise.all([
-    db
-      .from("attendance_entries")
-      .select("employee_id, code_id, approval_state")
-      .eq("date", date),
-    db.from("attendance_codes").select("id, short_code"),
-    db
-      .from("work_sessions")
-      .select("*")
-      .in("date", [yesterday, date])
-      .in("employee_id", ids),
-    db
-      .from("notifications")
-      .select("type, related_entity_id")
-      .in("type", ["work_checkin_reminder", "work_checkout_reminder"])
-      .like("related_entity_id", `%:${date}`),
-    db.from("salary_rules").select("*"),
-  ]);
+  const [entriesRes, codesRes, sessionsRes, sentRes, rulesRes] =
+    await Promise.all([
+      db
+        .from("attendance_entries")
+        .select("employee_id, code_id, approval_state")
+        .eq("date", date),
+      db.from("attendance_codes").select("id, short_code"),
+      db
+        .from("work_sessions")
+        .select("*")
+        .in("date", [yesterday, date])
+        .in("employee_id", ids),
+      db
+        .from("notifications")
+        .select("type, related_entity_id")
+        .in("type", ["work_checkin_reminder", "work_checkout_reminder"])
+        .like("related_entity_id", `%:${date}`),
+      db.from("salary_rules").select("*"),
+    ]);
+  const readFailed = [
+    entriesRes,
+    codesRes,
+    sessionsRes,
+    sentRes,
+    rulesRes,
+  ].find((r) => r.error);
+  if (readFailed?.error) {
+    throw dbError(
+      readFailed.error,
+      "Could not load the work-session reminders.",
+    );
+  }
+  const entries = entriesRes.data;
+  const codes = codesRes.data;
+  const sessions = sessionsRes.data;
+  const sentToday = sentRes.data;
+  const rules = rulesRes.data;
 
   const { buildSnapshot, ruleFor, isWeekOff } = await import("@/lib/payroll");
   const snapshot = buildSnapshot(
@@ -1090,8 +1167,12 @@ export async function sweepWorkSessions(
     }
   }
 
-  if (checkinRows.length > 0) await notify(db, checkinRows);
-  if (checkoutRows.length > 0) await notify(db, checkoutRows);
+  if (checkinRows.length > 0 && (await notify(db, checkinRows)) === false) {
+    remindersUnsaved = true;
+  }
+  if (checkoutRows.length > 0 && (await notify(db, checkoutRows)) === false) {
+    remindersUnsaved = true;
+  }
 
-  return result;
+  return finish();
 }

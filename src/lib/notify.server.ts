@@ -6,6 +6,7 @@
 import type { ChainStage } from "@/lib/approval";
 import { approverRoleForStage } from "@/lib/approval-authority";
 import type { Role } from "@/lib/roles";
+import { dbError } from "@/lib/server-utils.server";
 
 type Db = any;
 
@@ -160,7 +161,12 @@ export async function sendZohoCliqNotification(
   return sendZohoCliqEvent(event, title, db);
 }
 
-export async function notify(db: Db, rows: NotifyRow[]) {
+/**
+ * Saves the notification rows and forwards approval and payroll alerts to Cliq.
+ * Returns false when the rows could not be saved, so a job can retry. Never throws.
+ */
+export async function notify(db: Db, rows: NotifyRow[]): Promise<boolean> {
+  let saved = true;
   const payload = rows
     .filter((r) => !!r.userId)
     .map((r) => ({
@@ -174,6 +180,7 @@ export async function notify(db: Db, rows: NotifyRow[]) {
   if (payload.length > 0) {
     const { error } = await db.from("notifications").insert(payload);
     if (error) {
+      saved = false;
       console.error(
         "[Notifications] Failed to insert notification rows:",
         error,
@@ -218,6 +225,7 @@ export async function notify(db: Db, rows: NotifyRow[]) {
       return sendZohoCliqEvent(event, title, db);
     }),
   );
+  return saved;
 }
 
 /** Only accounts that have actually signed in can act — pending ones can't. */
@@ -226,10 +234,11 @@ export async function userIdsForEmployees(
   employeeIds: string[],
 ): Promise<string[]> {
   if (employeeIds.length === 0) return [];
-  const { data } = await db
+  const { data, error } = await db
     .from("employees")
     .select("user_id, status, active")
     .in("id", employeeIds);
+  if (error) throw dbError(error, "Could not load the approvers.");
   return (
     (data ?? []) as {
       user_id: string | null;
@@ -245,19 +254,38 @@ export async function employeeUserId(
   db: Db,
   employeeId: string,
 ): Promise<string | null> {
-  const { data } = await db
+  const { data, error } = await db
     .from("employees")
     .select("user_id")
     .eq("id", employeeId)
     .maybeSingle();
+  if (error) {
+    console.error("Could not load the employee's sign-in:", error);
+    return null;
+  }
+  return (data?.user_id as string | null) ?? null;
+}
+
+/** Like employeeUserId, but a failed read throws: a missing id must not look like "no requester". */
+async function requesterUserId(
+  db: Db,
+  employeeId: string,
+): Promise<string | null> {
+  const { data, error } = await db
+    .from("employees")
+    .select("user_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load the requester.");
   return (data?.user_id as string | null) ?? null;
 }
 
 export async function usersWithRole(db: Db, role: Role): Promise<string[]> {
-  const { data } = await db
+  const { data, error } = await db
     .from("user_roles")
     .select("user_id")
     .eq("role", role);
+  if (error) throw dbError(error, "Could not load the approvers.");
   return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id);
 }
 
@@ -267,22 +295,23 @@ export async function stageApproverUserIds(
   stage: ChainStage,
   targetEmployeeId: string,
 ): Promise<string[]> {
-  const targetUserId = await employeeUserId(db, targetEmployeeId);
+  const targetUserId = await requesterUserId(db, targetEmployeeId);
   const approverRole = approverRoleForStage(stage);
 
   let approverIds: string[] = [];
   if (approverRole === "hr_admin") {
     approverIds = await usersWithRole(db, "hr_admin");
   } else {
-    const { data: target } = await db
+    const { data: target, error: targetError } = await db
       .from("employees")
       .select("team_id")
       .eq("id", targetEmployeeId)
       .maybeSingle();
+    if (targetError) throw dbError(targetError, "Could not load the employee.");
     if (!target?.team_id) return [];
 
     if (approverRole === "team_lead") {
-      const [{ data: team }, { data: links }] = await Promise.all([
+      const [teamRes, linksRes] = await Promise.all([
         db
           .from("teams")
           .select("lead_employee_id")
@@ -293,6 +322,14 @@ export async function stageApproverUserIds(
           .select("manager_employee_id")
           .eq("team_id", target.team_id),
       ]);
+      if (teamRes.error || linksRes.error) {
+        throw dbError(
+          (teamRes.error ?? linksRes.error) as { message: string },
+          "Could not load the approvers.",
+        );
+      }
+      const team = teamRes.data;
+      const links = linksRes.data;
       const managerIds = (
         (links ?? []) as { manager_employee_id: string }[]
       ).map((link) => link.manager_employee_id);
@@ -301,10 +338,12 @@ export async function stageApproverUserIds(
         ...managerIds,
       ]);
     } else {
-      const { data: links } = await db
+      const { data: links, error: linksError } = await db
         .from("manager_teams")
         .select("manager_employee_id")
         .eq("team_id", target.team_id);
+      if (linksError)
+        throw dbError(linksError, "Could not load the approvers.");
       approverIds = await userIdsForEmployees(
         db,
         ((links ?? []) as { manager_employee_id: string }[]).map(
@@ -328,11 +367,11 @@ export async function hrEscalationUserIds(
   db: Db,
   requesterEmployeeId: string,
 ): Promise<string[]> {
-  const requesterUserId = await employeeUserId(db, requesterEmployeeId);
+  const requester = await requesterUserId(db, requesterEmployeeId);
   const hr = await usersWithRole(db, "hr_admin");
   const admins = await usersWithRole(db, "admin");
   return [...new Set([...hr, ...admins])].filter(
-    (id) => !!id && id !== requesterUserId,
+    (id) => !!id && id !== requester,
   );
 }
 
@@ -345,53 +384,65 @@ export async function notifyRunsReady(
   db: Db,
   request: { employee_id: string; date: string },
 ) {
-  const { data: employee } = await db
-    .from("employees")
-    .select("team_id")
-    .eq("id", request.employee_id)
-    .maybeSingle();
-
-  const { data: runs } = await db
-    .from("payroll_runs")
-    .select("*")
-    .eq("status", "draft")
-    .lte("period_start", request.date)
-    .gte("period_end", request.date);
-
-  const { runBlockers } = await import("@/lib/blockers.server");
-  const { monthLabel } = await import("@/lib/month");
-  const hr = await usersWithRole(db, "hr_admin");
-
-  const now = Date.now();
-
-  for (const run of (runs ?? []) as any[]) {
-    if (run.team_id && run.team_id !== employee?.team_id) continue;
-
-    // F51: debounce scan per run
-    const lastScan = lastBlockerScanByRun.get(run.id) ?? 0;
-    if (now - lastScan < 60_000) {
-      continue;
+  // Runs after the leave change is saved: a failure here is logged, never thrown to the caller.
+  try {
+    const { data: employee, error: employeeError } = await db
+      .from("employees")
+      .select("team_id")
+      .eq("id", request.employee_id)
+      .maybeSingle();
+    if (employeeError) {
+      throw dbError(employeeError, "Could not load the employee.");
     }
-    lastBlockerScanByRun.set(run.id, now);
 
-    const blockers = await runBlockers(db, run);
-    if (blockers.length > 0) continue;
-    const { data: existing } = await db
-      .from("notifications")
-      .select("id")
-      .eq("type", "payroll_ready")
-      .eq("related_entity_id", run.id)
-      .limit(1);
-    if (existing && existing.length > 0) continue;
-    await notify(
-      db,
-      hr.map((userId) => ({
-        userId,
-        type: "payroll_ready",
-        entityType: "payroll_run",
-        entityId: run.id as string,
-        message: `Payroll for ${monthLabel(String(run.period_start).slice(0, 7))} has no pending leaves left — ready to calculate.`,
-      })),
-    );
+    const { data: runs, error: runsError } = await db
+      .from("payroll_runs")
+      .select("*")
+      .eq("status", "draft")
+      .lte("period_start", request.date)
+      .gte("period_end", request.date);
+    if (runsError) throw dbError(runsError, "Could not load payroll runs.");
+
+    const { runBlockers } = await import("@/lib/blockers.server");
+    const { monthLabel } = await import("@/lib/month");
+    const hr = await usersWithRole(db, "hr_admin");
+
+    const now = Date.now();
+
+    for (const run of (runs ?? []) as any[]) {
+      if (run.team_id && run.team_id !== employee?.team_id) continue;
+
+      // F51: debounce scan per run
+      const lastScan = lastBlockerScanByRun.get(run.id) ?? 0;
+      if (now - lastScan < 60_000) {
+        continue;
+      }
+
+      const blockers = await runBlockers(db, run);
+      lastBlockerScanByRun.set(run.id, now);
+      if (blockers.length > 0) continue;
+      const { data: existing, error: existingError } = await db
+        .from("notifications")
+        .select("id")
+        .eq("type", "payroll_ready")
+        .eq("related_entity_id", run.id)
+        .limit(1);
+      if (existingError) {
+        throw dbError(existingError, "Could not load notifications.");
+      }
+      if (existing && existing.length > 0) continue;
+      await notify(
+        db,
+        hr.map((userId) => ({
+          userId,
+          type: "payroll_ready",
+          entityType: "payroll_run",
+          entityId: run.id as string,
+          message: `Payroll for ${monthLabel(String(run.period_start).slice(0, 7))} has no pending leaves left — ready to calculate.`,
+        })),
+      );
+    }
+  } catch (err) {
+    console.error("Could not check whether a payroll run is ready:", err);
   }
 }

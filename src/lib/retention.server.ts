@@ -38,19 +38,23 @@ export async function runRetention(
 
 /** Everyone whose roles grant settings.manage at company scope. */
 export async function retentionAdminUserIds(db: Db): Promise<string[]> {
-  const { data: grants } = await db
+  const { data: grants, error: grantsError } = await db
     .from("role_permissions")
     .select("role_key")
     .eq("permission_key", "settings.manage")
     .eq("scope", "org");
+  if (grantsError)
+    throw dbError(grantsError, "Could not load retention access.");
   const roleKeys = [
     ...new Set(((grants ?? []) as { role_key: Role }[]).map((g) => g.role_key)),
   ];
   if (roleKeys.length === 0) return [];
-  const { data: holders } = await db
+  const { data: holders, error: holdersError } = await db
     .from("user_roles")
     .select("user_id")
     .in("role", roleKeys);
+  if (holdersError)
+    throw dbError(holdersError, "Could not load retention access.");
   return [
     ...new Set(
       ((holders ?? []) as { user_id: string }[]).map((h) => h.user_id),

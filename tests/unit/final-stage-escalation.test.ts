@@ -26,6 +26,7 @@ type FakeQuery = {
   eq: (column: string, value: unknown) => FakeQuery;
   in: (column: string, values: unknown[]) => FakeQuery;
   order: () => FakeQuery;
+  range: (from: number, to: number) => FakeQuery;
   limit: (n: number) => FakeQuery;
   update: (values: Row) => FakeQuery;
   maybeSingle: () => Promise<{ data: Row | null; error: null }>;
@@ -99,6 +100,7 @@ function fakeDb(seed: Partial<Record<string, Row[]>>) {
         return query;
       },
       order: () => query,
+      range: () => query,
       limit: (n: number) => {
         max = n;
         return query;

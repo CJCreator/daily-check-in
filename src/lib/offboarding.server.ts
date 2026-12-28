@@ -145,10 +145,11 @@ export async function expireAlumniAccess(
 
 async function notifyHr(db: Db, moved: { id: string; name: string }[]) {
   const { notify } = await import("@/lib/notify.server");
-  const { data: hr } = await db
+  const { data: hr, error } = await db
     .from("user_roles")
     .select("user_id")
     .eq("role", "hr_admin");
+  if (error) throw dbError(error, "Could not notify HR of the offboarding.");
   const hrUserIds = ((hr ?? []) as { user_id: string }[]).map((r) => r.user_id);
   if (hrUserIds.length === 0) return;
 

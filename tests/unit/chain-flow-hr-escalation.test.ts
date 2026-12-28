@@ -27,6 +27,7 @@ type QueryDouble = {
   eq: (column: string, value: unknown) => QueryDouble;
   in: (column: string, values: unknown[]) => QueryDouble;
   order: () => QueryDouble;
+  range: (from: number, to: number) => QueryDouble;
   limit: (n: number) => QueryDouble;
   maybeSingle: () => Promise<{ data: Row | null; error: null }>;
   insert: (payload: Row | Row[]) => Promise<{ data: null; error: null }>;
@@ -98,6 +99,7 @@ function fakeDb(seed: {
         return query;
       },
       order: () => query,
+      range: () => query,
       limit: (n: number) => {
         max = n;
         return query;
