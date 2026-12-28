@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -14,7 +13,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDayShortIst } from "@/lib/format";
-import { employeesQuery, scopedRequestsQuery } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 import type { Setter, WaitingItem } from "../helpers";
@@ -48,46 +46,9 @@ export function BatchApproveDialog({
   batchAct,
   checkCoverageConflict,
 }: BatchApproveDialogProps) {
-  const { data: employees = [] } = useQuery(employeesQuery);
-  const { data: requests = [] } = useQuery(scopedRequestsQuery);
-
-  const employeeTeamMap = useMemo(
-    () => new Map(employees.map((e) => [e.id, e.team_id])),
-    [employees],
-  );
-
-  const teamDateLeavesMap = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const r of requests) {
-      if (r.status !== "pending" && r.status !== "approved") continue;
-      const teamId = employeeTeamMap.get(r.employee_id);
-      if (!teamId) continue;
-      const key = `${teamId}|${r.date}`;
-      let set = map.get(key);
-      if (!set) {
-        set = new Set<string>();
-        map.set(key, set);
-      }
-      set.add(r.employee_id);
-    }
-    return map;
-  }, [requests, employeeTeamMap]);
-
   const isConflict = useCallback(
     (req: { employee_id: string; date: string; id?: string }) => {
-      if (checkCoverageConflict) {
-        return checkCoverageConflict(req);
-      }
-      const teamId = employeeTeamMap.get(req.employee_id);
-      if (teamId) {
-        const key = `${teamId}|${req.date}`;
-        const emps = teamDateLeavesMap.get(key);
-        if (emps && emps.size > 1) {
-          for (const empId of emps) {
-            if (empId !== req.employee_id) return true;
-          }
-        }
-      }
+      if (checkCoverageConflict?.(req)) return true;
       // Fallback: check within selectedList if multiple employees share the same date
       return selectedList.some(
         (other) =>
@@ -96,7 +57,7 @@ export function BatchApproveDialog({
           other.request.employee_id !== req.employee_id,
       );
     },
-    [checkCoverageConflict, employeeTeamMap, teamDateLeavesMap, selectedList],
+    [checkCoverageConflict, selectedList],
   );
 
   const [checkedIds, setCheckedIds] = useState<Set<string>>(

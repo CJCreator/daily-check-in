@@ -53,7 +53,10 @@ export const queryKeys = {
     all: () => ["requests"] as const,
     mine: (employeeId?: string | null) =>
       ["requests", "mine", employeeId ?? "none"] as const,
-    scoped: () => ["requests", "scope"] as const,
+    queue: () => ["requests", "queue"] as const,
+    months: (months: string[]) =>
+      ["requests", "months", months.join(",")] as const,
+    day: (date: string) => ["requests", "day", date] as const,
     details: (requestId: string) => ["requests", "detail", requestId] as const,
   },
 
@@ -179,11 +182,11 @@ export const queryKeys = {
  *
  * 2. Submitting / Withdrawing Leave Request:
  *    - Invalidate `queryKeys.requests.mine(employeeId)`
- *    - Invalidate `queryKeys.requests.scoped()`
+ *    - Invalidate `queryKeys.requests.queue()`
  *    - Invalidate `queryKeys.entries.month(month, employeeId)`
  *
  * 3. Approving / Rejecting Request:
- *    - Invalidate `queryKeys.requests.scoped()`
+ *    - Invalidate `queryKeys.requests.queue()`
  *    - Invalidate `queryKeys.requests.mine(employeeId)`
  *    - Invalidate `queryKeys.entries.month(...)` for target employee
  *    - Invalidate `queryKeys.leaveBalances()`

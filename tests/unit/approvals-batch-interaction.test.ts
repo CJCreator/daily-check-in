@@ -94,6 +94,8 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
     queryClient.setQueryData(["manager-links"], []);
     queryClient.setQueryData(["employees"], mockEmployees);
     queryClient.setQueryData(["chains"], mockChains);
+    // The queue's month ("2026-10") has its month query loaded, with no other requests in it.
+    queryClient.setQueryData(["requests", "months", "2026-10"], []);
     queryClient.setQueryData(
       ["roles"],
       [{ user_id: "u-lead-1", role: "team_lead" }],
@@ -128,7 +130,7 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
 
   it("displays keyboard navigation hints and focus indicators", async () => {
     queryClient.setQueryData(
-      ["requests", "scope"],
+      ["requests", "queue"],
       [
         {
           id: "req-1",
@@ -153,7 +155,7 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
 
   it("renders guarded Approve All summary with conflict and note count indications", async () => {
     queryClient.setQueryData(
-      ["requests", "scope"],
+      ["requests", "queue"],
       [
         {
           id: "req-1",
@@ -178,6 +180,26 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
         },
       ],
     );
+    // Coverage needs the same two requests from the month query, not only the decision queue.
+    queryClient.setQueryData(
+      ["requests", "months", "2026-10"],
+      [
+        {
+          id: "req-1",
+          employee_id: "emp-dev-1",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+        },
+        {
+          id: "req-2",
+          employee_id: "emp-dev-2",
+          code_id: "c-cl",
+          date: today,
+          status: "pending",
+        },
+      ],
+    );
 
     const html = await renderApprovals();
     expect(html).toContain("Approve all (2)");
@@ -186,7 +208,7 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
 
   it("renders reasoned rejection options with preset reasons", async () => {
     queryClient.setQueryData(
-      ["requests", "scope"],
+      ["requests", "queue"],
       [
         {
           id: "req-1",
@@ -207,7 +229,7 @@ describe("Approvals Batch-First Interaction (Ticket 16)", () => {
 
   it("prohibits mass rejection in bulk edit toolbar", async () => {
     queryClient.setQueryData(
-      ["requests", "scope"],
+      ["requests", "queue"],
       [
         {
           id: "req-1",
@@ -430,11 +452,11 @@ describe("Deferred approval and withdrawal commits survive a page close (FE-11 /
     expect(store.list()).toEqual([]);
   });
 
-  it("the approval hook standardizes on TanStack Query useMutation with scopedRequestsQuery optimistic updates (Ticket 30 / ARCH-04)", () => {
+  it("the approval hook standardizes on TanStack Query useMutation with requestQueueQuery optimistic updates (Ticket 30 / ARCH-04)", () => {
     const source = readSource(
       "src/features/approvals/hooks/useApprovalsActions.ts",
     );
-    expect(source).toContain("scopedRequestsQuery.queryKey");
+    expect(source).toContain("requestQueueQuery.queryKey");
     expect(source).toContain("queryClient.setQueryData(");
     expect(source).not.toContain("pendingApprovalStores");
   });

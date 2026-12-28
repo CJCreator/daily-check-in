@@ -41,7 +41,7 @@ import {
   myPayslipsQuery,
   myRequestsQuery,
   resolveRoleLabel,
-  scopedRequestsQuery,
+  requestQueueQuery,
 } from "@/lib/data";
 import {
   ACCESS_DENIED_NOTICE,
@@ -270,7 +270,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         }
         break;
       case "/approvals":
-        void queryClient.prefetchQuery(scopedRequestsQuery);
+        void queryClient.prefetchQuery(requestQueueQuery);
         break;
       case "/my-payslips":
         if (employeeId) {

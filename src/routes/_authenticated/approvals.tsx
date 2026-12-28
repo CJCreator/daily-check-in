@@ -265,6 +265,7 @@ function ApprovalsPage() {
         batchApproveComment={batchApproveComment}
         setBatchApproveComment={setBatchApproveComment}
         batchAct={batchAct}
+        checkCoverageConflict={checkCoverageConflict}
       />
 
       <CancellationSection

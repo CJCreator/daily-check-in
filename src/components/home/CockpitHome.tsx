@@ -43,7 +43,7 @@ import {
   myRequestsQuery,
   ownCompOffCreditsQuery,
   ownLeaveBalancesQuery,
-  scopedRequestsQuery,
+  requestQueueQuery,
 } from "@/lib/data";
 import { toUserMessage } from "@/lib/user-message";
 import { currentMonthKey } from "@/lib/month";
@@ -171,7 +171,7 @@ export function CockpitHome() {
   const roles = useMemo(() => me?.roles ?? [], [me?.roles]);
   const isApprover = holdsAtLeast(roles, "request.approve", "team");
   const { data: scopedRequests = [] } = useQuery({
-    ...scopedRequestsQuery,
+    ...requestQueueQuery,
     enabled: isApprover,
   });
   const { data: chains = [] } = useQuery({

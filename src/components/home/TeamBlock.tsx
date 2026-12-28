@@ -39,7 +39,7 @@ import {
   managerLinksQuery,
   meQuery,
   salaryRulesQuery,
-  scopedRequestsQuery,
+  requestQueueQuery,
   teamsQuery,
 } from "@/lib/data";
 import {
@@ -89,7 +89,7 @@ export function TeamBlock() {
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
   const { data: managerLinks = [] } = useQuery(managerLinksQuery);
-  const requestsResult = useQuery(scopedRequestsQuery);
+  const requestsResult = useQuery(requestQueueQuery);
   const { data: requests = [] } = requestsResult;
   const chainsResult = useQuery(chainsQuery);
   const { data: chains = [] } = chainsResult;

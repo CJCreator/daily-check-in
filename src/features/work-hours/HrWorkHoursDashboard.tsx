@@ -34,7 +34,7 @@ import {
   holidaysQuery,
   meQuery,
   salaryRulesQuery,
-  scopedRequestsQuery,
+  requestsOnDateQuery,
   teamsQuery,
 } from "@/lib/data";
 import { addDaysIso, getTodayInIst } from "@/lib/timezone";
@@ -86,7 +86,7 @@ export function HrWorkHoursDashboard() {
   const { data: breaks = [], isFetching: isFetchingBreaks } = breaksQ;
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
-  const { data: leaveRequests = [] } = useQuery(scopedRequestsQuery);
+  const { data: leaveRequests = [] } = useQuery(requestsOnDateQuery(date));
 
   const isHr = holdsAtLeast(me?.roles ?? [], "worktime.view", "org");
   const isManager = roleGrantsAtLeast(

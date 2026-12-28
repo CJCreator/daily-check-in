@@ -9,7 +9,7 @@ import {
   decideLeaveRequest,
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
-import { scopedRequestsQuery, type RequestWithEvents } from "@/lib/data";
+import { requestQueueQuery, type RequestWithEvents } from "@/lib/data";
 import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 import { approveCompOffCredit } from "@/lib/leave-balance.functions";
@@ -72,14 +72,14 @@ export function useApprovalsActions({
       }),
     onMutate: async (input) => {
       await queryClient.cancelQueries({
-        queryKey: scopedRequestsQuery.queryKey,
+        queryKey: requestQueueQuery.queryKey,
       });
       const previous = queryClient.getQueryData<RequestWithEvents[]>(
-        scopedRequestsQuery.queryKey,
+        requestQueueQuery.queryKey,
       );
       if (previous) {
         queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
+          requestQueueQuery.queryKey,
           previous.filter((r) => r.id !== input.requestId),
         );
       }
@@ -88,10 +88,7 @@ export function useApprovalsActions({
     },
     onError: (e: Error, _, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
-          context.previous,
-        );
+        queryClient.setQueryData(requestQueueQuery.queryKey, context.previous);
       }
       toastError(e);
     },
@@ -124,14 +121,14 @@ export function useApprovalsActions({
       }),
     onMutate: async (input) => {
       await queryClient.cancelQueries({
-        queryKey: scopedRequestsQuery.queryKey,
+        queryKey: requestQueueQuery.queryKey,
       });
       const previous = queryClient.getQueryData<RequestWithEvents[]>(
-        scopedRequestsQuery.queryKey,
+        requestQueueQuery.queryKey,
       );
       if (previous) {
         queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
+          requestQueueQuery.queryKey,
           previous.filter((r) => r.id !== input.requestId),
         );
       }
@@ -140,10 +137,7 @@ export function useApprovalsActions({
     },
     onError: (e: Error, _, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
-          context.previous,
-        );
+        queryClient.setQueryData(requestQueueQuery.queryKey, context.previous);
       }
       toastError(e);
     },
@@ -178,15 +172,15 @@ export function useApprovalsActions({
       }),
     onMutate: async (input) => {
       await queryClient.cancelQueries({
-        queryKey: scopedRequestsQuery.queryKey,
+        queryKey: requestQueueQuery.queryKey,
       });
       const previous = queryClient.getQueryData<RequestWithEvents[]>(
-        scopedRequestsQuery.queryKey,
+        requestQueueQuery.queryKey,
       );
       if (previous) {
         const idSet = new Set(input.requestIds);
         queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
+          requestQueueQuery.queryKey,
           previous.filter((r) => !idSet.has(r.id)),
         );
       }
@@ -197,10 +191,7 @@ export function useApprovalsActions({
     },
     onError: (e: Error, _, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(
-          scopedRequestsQuery.queryKey,
-          context.previous,
-        );
+        queryClient.setQueryData(requestQueueQuery.queryKey, context.previous);
       }
       toastError(e);
     },
