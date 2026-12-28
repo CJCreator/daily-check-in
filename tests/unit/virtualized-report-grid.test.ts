@@ -26,6 +26,10 @@ const GRID_SOURCE_PATH = path.resolve(
   process.cwd(),
   "src/features/reports/ReportGrid.tsx",
 );
+const HOOK_SOURCE_PATH = path.resolve(
+  process.cwd(),
+  "src/hooks/useWindowedRows.ts",
+);
 
 describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
   let queryClient: QueryClient;
@@ -142,6 +146,7 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
 
   describe("FE-36 grid rendering (REM-072)", () => {
     const gridSource = () => fs.readFileSync(GRID_SOURCE_PATH, "utf8");
+    const hookSource = () => fs.readFileSync(HOOK_SOURCE_PATH, "utf8");
 
     function buildRows(count: number): ReportRow[] {
       return Array.from({ length: count }, (_, i) => ({
@@ -232,14 +237,14 @@ describe("Virtualized Report Grid and URL State (Ticket 19)", () => {
     });
 
     it("coalesces scroll-driven state updates through requestAnimationFrame", () => {
-      const src = gridSource();
+      const src = hookSource();
 
       expect(src).toContain("requestAnimationFrame(");
       expect(src).toContain("cancelAnimationFrame(");
     });
 
     it("re-measures the viewport with a ResizeObserver and cleans it up", () => {
-      const src = gridSource();
+      const src = hookSource();
 
       expect(src).toContain("new ResizeObserver(");
       expect(src).toContain(".disconnect()");

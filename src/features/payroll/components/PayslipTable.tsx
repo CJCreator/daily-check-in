@@ -1,5 +1,6 @@
+import { useWindowedRows } from "@/hooks/useWindowedRows";
 import { formatDayShortIst, formatRupees, plural } from "@/lib/format";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Check, ChevronLeft, ChevronRight, ListPlus } from "lucide-react";
 
@@ -231,63 +232,8 @@ export function PayslipTable({
 }: Props) {
   const PAGE_SIZE = pageSize;
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(600);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    setViewportHeight(el.clientHeight || 600);
-
-    let frameId: number | null = null;
-    const onScroll = () => {
-      if (frameId !== null) return;
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        setScrollTop(el.scrollTop);
-      });
-    };
-
-    const onResize = () => {
-      setViewportHeight(el.clientHeight || 600);
-    };
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(onResize)
-        : null;
-    if (observer) {
-      observer.observe(el);
-    } else {
-      window.addEventListener("resize", onResize);
-    }
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener("resize", onResize);
-      }
-      if (frameId !== null) cancelAnimationFrame(frameId);
-    };
-  }, []);
-
-  const ROW_HEIGHT = 40;
-  const OVERSCAN = 10;
-  const totalRows = pagedPayslips.length;
-  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endIndex = Math.min(
-    totalRows,
-    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
-  );
-  const topSpacerHeight = startIndex * ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
-
-  const visibleRows = useMemo(() => {
-    return pagedPayslips.slice(startIndex, endIndex);
-  }, [pagedPayslips, startIndex, endIndex]);
+  const { containerRef, visibleRows, topSpacerHeight, bottomSpacerHeight } =
+    useWindowedRows(pagedPayslips, 40);
 
   const totalColumns =
     PAYSLIP_DAY_COLUMNS.length +

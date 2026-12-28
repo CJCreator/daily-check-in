@@ -5,6 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { History, Plus, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 
+import { useWindowedRows } from "@/hooks/useWindowedRows";
+
 import { AppShell } from "@/components/AppShell";
 import { QueryState } from "@/components/QueryState";
 import { getTodayInIst } from "@/lib/timezone";
@@ -143,66 +145,12 @@ function RequestsPage() {
   );
   const groups = useMemo(() => groupLeaveRequests(requests), [requests]);
 
-  const tableContainerRef = useRef<HTMLDivElement>(null);
-  const [tableScrollTop, setTableScrollTop] = useState(0);
-  const [tableViewportHeight, setTableViewportHeight] = useState(600);
-
-  useEffect(() => {
-    const el = tableContainerRef.current;
-    if (!el) return;
-    setTableViewportHeight(el.clientHeight || 600);
-
-    let frameId: number | null = null;
-    const onScroll = () => {
-      if (frameId !== null) return;
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        setTableScrollTop(el.scrollTop);
-      });
-    };
-
-    const onResize = () => {
-      setTableViewportHeight(el.clientHeight || 600);
-    };
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(onResize)
-        : null;
-    if (observer) {
-      observer.observe(el);
-    } else {
-      window.addEventListener("resize", onResize);
-    }
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener("resize", onResize);
-      }
-      if (frameId !== null) cancelAnimationFrame(frameId);
-    };
-  }, []);
-
-  const ROW_HEIGHT = 56;
-  const OVERSCAN = 10;
-  const totalRows = groups.length;
-  const startIndex = Math.max(
-    0,
-    Math.floor(tableScrollTop / ROW_HEIGHT) - OVERSCAN,
-  );
-  const endIndex = Math.min(
-    totalRows,
-    Math.ceil((tableScrollTop + tableViewportHeight) / ROW_HEIGHT) + OVERSCAN,
-  );
-  const topSpacerHeight = startIndex * ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
-
-  const visibleRows = useMemo(() => {
-    return groups.slice(startIndex, endIndex);
-  }, [groups, startIndex, endIndex]);
+  const {
+    containerRef: tableContainerRef,
+    visibleRows,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useWindowedRows(groups, 56);
 
   // Withdrawals inside their undo window (timeoutId set) or running (timeoutId null).
   const activeWithdrawalsRef = useRef<

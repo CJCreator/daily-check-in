@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Eye } from "lucide-react";
 
+import { useWindowedRows } from "@/hooks/useWindowedRows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusChip } from "@/components/StatusChip";
@@ -29,68 +30,18 @@ export function EmployeeTable({
   onViewTimeline: (emp: EmployeeDayRecord) => void;
   onSaveShift: (empId: string, start: string, end: string) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(600);
   // Rows grow when they show a "gross" line or wrap, so measure a real row.
   const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    setViewportHeight(el.clientHeight || 600);
-
-    let frameId: number | null = null;
-    const onScroll = () => {
-      if (frameId !== null) return;
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        setScrollTop(el.scrollTop);
-      });
-    };
-
-    const onResize = () => {
-      setViewportHeight(el.clientHeight || 600);
-    };
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(onResize)
-        : null;
-    if (observer) {
-      observer.observe(el);
-    } else {
-      window.addEventListener("resize", onResize);
-    }
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener("resize", onResize);
-      }
-      if (frameId !== null) cancelAnimationFrame(frameId);
-    };
-  }, []);
-
-  const ROW_HEIGHT = rowHeight;
-  const OVERSCAN = 10;
-  const totalRows = employees.length;
-  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endIndex = Math.min(
-    totalRows,
-    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
-  );
-  const topSpacerHeight = startIndex * ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
-
-  const visibleRows = useMemo(() => {
-    return employees.slice(startIndex, endIndex);
-  }, [employees, startIndex, endIndex]);
+  const {
+    containerRef,
+    container,
+    visibleRows,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useWindowedRows(employees, rowHeight);
 
   useLayoutEffect(() => {
-    const rows = containerRef.current?.querySelectorAll<HTMLElement>(
+    const rows = container?.querySelectorAll<HTMLElement>(
       "tr[data-employee-row]",
     );
     if (!rows || rows.length === 0) return;
@@ -100,7 +51,7 @@ export function EmployeeTable({
     });
     const avg = Math.round(total / rows.length);
     if (avg > 0 && Math.abs(avg - rowHeight) >= 2) setRowHeight(avg);
-  }, [visibleRows, rowHeight, showTeamCol, isHr]);
+  }, [container, visibleRows, rowHeight, showTeamCol, isHr]);
 
   const totalColumns = 8 + (showTeamCol ? 1 : 0) + (isHr ? 1 : 0);
 

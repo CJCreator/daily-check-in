@@ -1,11 +1,7 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Table as TableIcon } from "lucide-react";
+
+import { useWindowedRows } from "@/hooks/useWindowedRows";
 
 import { QueryState, type QueryLike } from "@/components/QueryState";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -77,73 +73,27 @@ export function ReportGrid({
     col: 0,
   });
 
-  // Virtualization container ref and scroll state
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(600);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    setViewportHeight(el.clientHeight || 600);
-
-    // Coalesce scroll events to at most one state update per animation frame.
-    let frameId: number | null = null;
-    const onScroll = () => {
-      if (frameId !== null) return;
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        setScrollTop(el.scrollTop);
-      });
-    };
-
-    // Track the viewport height as the grid resizes, not only at mount.
-    const onResize = () => {
-      setViewportHeight(el.clientHeight || 600);
-    };
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(onResize)
-        : null;
-    if (observer) {
-      observer.observe(el);
-    } else {
-      window.addEventListener("resize", onResize);
-    }
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener("resize", onResize);
-      }
-      if (frameId !== null) cancelAnimationFrame(frameId);
-    };
-  }, []);
-
   // Stable across renders so memoised ReportCell instances skip re-rendering on scroll.
   const handleFocusCell = useCallback((row: number, col: number) => {
     setFocusedCell({ row, col });
   }, []);
 
-  // Virtualization windowing calculations
-  const totalRows = rows.length;
-  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endIndex = Math.min(
-    totalRows,
-    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
-  );
-  const topSpacerHeight = startIndex * ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+  // Virtualization: only the rows near the visible part of the grid are drawn.
+  const {
+    containerRef,
+    container,
+    startIndex,
+    visibleRows: windowRows,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useWindowedRows(rows, ROW_HEIGHT, OVERSCAN);
 
   const visibleRows = useMemo(() => {
-    return rows.slice(startIndex, endIndex).map((r, i) => ({
+    return windowRows.map((r, i) => ({
       ...r,
       actualRowIndex: startIndex + i,
     }));
-  }, [rows, startIndex, endIndex]);
+  }, [windowRows, startIndex]);
 
   const totalColumns = 1 + days.length + SUMMARY_COLUMNS.length;
 
@@ -188,18 +138,17 @@ export function ReportGrid({
         e.preventDefault();
         setFocusedCell({ row: nextRow, col: nextCol });
 
-        if (containerRef.current) {
+        if (container) {
           const targetTop = nextRow * ROW_HEIGHT;
-          const currentScrollTop = containerRef.current.scrollTop;
-          const viewHeight = containerRef.current.clientHeight;
+          const currentScrollTop = container.scrollTop;
+          const viewHeight = container.clientHeight;
           if (targetTop < currentScrollTop) {
-            containerRef.current.scrollTop = targetTop;
+            container.scrollTop = targetTop;
           } else if (
             targetTop + ROW_HEIGHT >
             currentScrollTop + viewHeight - 40
           ) {
-            containerRef.current.scrollTop =
-              targetTop - viewHeight + ROW_HEIGHT + 40;
+            container.scrollTop = targetTop - viewHeight + ROW_HEIGHT + 40;
           }
         }
 
@@ -211,7 +160,7 @@ export function ReportGrid({
         }, 0);
       }
     },
-    [rows.length, days.length, focusedCell],
+    [rows.length, days.length, focusedCell, container],
   );
 
   return (
