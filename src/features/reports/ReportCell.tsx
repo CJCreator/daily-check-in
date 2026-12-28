@@ -106,7 +106,10 @@ export const ReportCell = memo(function ReportCell({
         style={code ? cellStyle(state, code.color, contrastText) : undefined}
         className={cn(
           "relative flex min-h-[44px] sm:min-h-0 sm:h-7 w-8 items-center justify-center font-semibold tabular-nums transition-opacity after:absolute after:-inset-2 after:content-['']",
-          halfDay ? "text-xs tracking-tighter" : "text-xs",
+          // Two halves are stacked: "WFH/CL" is wider than the cell.
+          halfDay
+            ? "flex-col text-xs leading-none tracking-tighter"
+            : "text-xs",
           canEditCell ? "hover:opacity-80 cursor-pointer" : "cursor-default",
           code && neutralCellClass(state),
           !code && future && "bg-muted/30",
@@ -124,7 +127,9 @@ export const ReportCell = memo(function ReportCell({
             className="absolute right-0 top-0 size-0 border-t-[5px] border-l-[5px] border-t-primary border-l-transparent"
           />
         )}
-        {text ||
+        {(halfDay && text
+          ? text.split("/").map((half, i) => <span key={i}>{half}</span>)
+          : text) ||
           (!future ? (
             <span className="text-muted-foreground/40 text-xs font-bold leading-none select-none">
               ·
