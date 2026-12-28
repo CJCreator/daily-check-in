@@ -96,18 +96,118 @@ function initialsOf(name: string): string {
   return (first + last).toUpperCase();
 }
 
-export function AppShell({
-  title,
-  actions,
-  children,
-  wide,
-}: {
+type AppShellProps = {
   title?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   wide?: boolean;
-}) {
+};
+
+/** True below a mounted AppFrame, so a page's AppShell does not draw the menu a second time. */
+const InsideFrame = React.createContext(false);
+
+/**
+ * What a page renders: its heading, actions and content. The menu around it is AppFrame, which the
+ * signed-in layout keeps mounted between pages. Outside that layout (the 404) it brings its own.
+ */
+export function AppShell(props: AppShellProps) {
+  const insideFrame = React.useContext(InsideFrame);
+  const page = <ShellPage {...props} />;
+  return insideFrame ? page : <AppFrame>{page}</AppFrame>;
+}
+
+/** The menu lists this person can see; the same for the frame and the page inside it. */
+function useNavOptions() {
   const { data: me } = useQuery(meQuery);
+  const { data: skipLevelOverride = false } = useQuery(
+    isSkipLevelOverriderQuery(me?.employee?.id),
+  );
+  const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
+  return { me, navOpts: { skipLevelOverride, isSettledAlumni } };
+}
+
+function ShellPage({ title, actions, children, wide }: AppShellProps) {
+  const queryClient = useQueryClient();
+  const { me, navOpts } = useNavOptions();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [accessNotice, setAccessNotice] = useState(false);
+
+  // The menu decides the heading and the width; a page the menu does not list keeps what it passed.
+  const pageTitle = getPageTitle(pathname, navOpts) ?? title;
+  const isWide = findNavRoute(pathname)
+    ? getContentLayout(pathname) === "wide"
+    : Boolean(wide);
+  const parentHub = getManageHubs(me?.roles ?? [], navOpts).find((hub) =>
+    hub.links.some((link) => link.to === pathname),
+  );
+
+  // A page that was closed to this person sends them here with a one-time flag; keep the notice
+  // on screen until they dismiss it (a toast disappears before it can be read).
+  useEffect(() => {
+    if (takeAccessDeniedNotice()) setAccessNotice(true);
+  }, []);
+
+  // Narrow pages stay on the same left edge as wide ones, so the title never jumps.
+  return (
+    <div className={cn(!isWide && "max-w-3xl")}>
+      {accessNotice && (
+        <div
+          role="status"
+          className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
+        >
+          <ShieldAlert
+            className="mt-0.5 size-4 shrink-0 text-warning-text"
+            aria-hidden="true"
+          />
+          <p className="flex-1">
+            <span className="font-medium">{ACCESS_DENIED_NOTICE}.</span> Your
+            role doesn&apos;t include that page. Ask your HR admin if you think
+            you should have access.
+          </p>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Dismiss notice"
+            onClick={() => setAccessNotice(false)}
+          >
+            <X />
+          </Button>
+        </div>
+      )}
+      {(pageTitle || actions) && (
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          {pageTitle && (
+            <div className="min-w-0">
+              {/* Where this page lives in the menu; left out when it would only repeat the title. */}
+              {parentHub && parentHub.label !== pageTitle && (
+                <p className="mb-1 text-xs text-muted-foreground">
+                  {parentHub.label}
+                </p>
+              )}
+              <h1 className="text-page-title">{pageTitle}</h1>
+            </div>
+          )}
+          {actions}
+        </div>
+      )}
+      <ErrorBoundary
+        boundaryName="AppShellContentBoundary"
+        onReset={() => {
+          queryClient.invalidateQueries();
+        }}
+      >
+        {children}
+      </ErrorBoundary>
+    </div>
+  );
+}
+
+/**
+ * The sidebar, header, mobile bar, dialogs and idle sign-out. Mounted once by the signed-in layout
+ * (routes/_authenticated/route.tsx) and kept while the page inside it changes.
+ */
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  const { me, navOpts } = useNavOptions();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const roles = me?.roles ?? [];
@@ -115,27 +215,13 @@ export function AppShell({
   const aliases =
     (profile?.display_aliases as Record<string, string> | undefined) ?? null;
 
-  const isSettledAlumni = isArchivedStatus(me?.employee?.offboarding_status);
-  const { data: skipLevelOverride = false } = useQuery(
-    isSkipLevelOverriderQuery(me?.employee?.id),
-  );
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   // One menu list drives the header, the mobile bar, the headings and the page width.
-  const navOpts = { skipLevelOverride, isSettledAlumni };
   const primaryNav = getPrimaryNav(roles, navOpts);
   const mobileBarNav = getMobileBarNav(roles, navOpts);
   const manageHubs = getManageHubs(roles, navOpts);
   const launcherLabel = getLauncherLabel(manageHubs);
-  // The menu decides the heading and the width; a page the menu does not list keeps what it passed.
-  const pageTitle = getPageTitle(pathname, navOpts) ?? title;
-  const isWide = findNavRoute(pathname)
-    ? getContentLayout(pathname) === "wide"
-    : Boolean(wide);
-
-  const parentHub = manageHubs.find((hub) =>
-    hub.links.some((link) => link.to === pathname),
-  );
   const personName = me?.employee?.name ?? me?.email ?? "";
   const roleNames =
     roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") || "—";
@@ -205,7 +291,6 @@ export function AppShell({
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
-  const [accessNotice, setAccessNotice] = useState(false);
   // "Ctrl K" until we know the person is on a Mac.
   const [isMac, setIsMac] = useState(false);
   const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
@@ -221,11 +306,13 @@ export function AppShell({
     );
   }, []);
 
-  // A page that was closed to this person sends them here with a one-time flag; keep the notice
-  // on screen until they dismiss it (a toast disappears before it can be read).
+  // The frame outlives the page, so close whatever was open over the page that was left.
   useEffect(() => {
-    if (takeAccessDeniedNotice()) setAccessNotice(true);
-  }, []);
+    setMobileOpen(false);
+    setProfileOpen(false);
+    setPaletteOpen(false);
+    setSelectedPersonId(null);
+  }, [pathname]);
 
   // Global Cmd+K / Ctrl+K keyboard shortcut
   useEffect(() => {
@@ -517,57 +604,7 @@ export function AppShell({
         tabIndex={-1}
         className="mx-auto max-w-[1600px] px-4 pt-6 pb-20 outline-none md:px-8 md:pt-8 md:pb-6"
       >
-        {/* Narrow pages stay on the same left edge as wide ones, so the title never jumps. */}
-        <div className={cn(!isWide && "max-w-3xl")}>
-          {accessNotice && (
-            <div
-              role="status"
-              className="mb-4 flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground"
-            >
-              <ShieldAlert
-                className="mt-0.5 size-4 shrink-0 text-warning-text"
-                aria-hidden="true"
-              />
-              <p className="flex-1">
-                <span className="font-medium">{ACCESS_DENIED_NOTICE}.</span>{" "}
-                Your role doesn&apos;t include that page. Ask your HR admin if
-                you think you should have access.
-              </p>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Dismiss notice"
-                onClick={() => setAccessNotice(false)}
-              >
-                <X />
-              </Button>
-            </div>
-          )}
-          {(pageTitle || actions) && (
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-              {pageTitle && (
-                <div className="min-w-0">
-                  {/* Where this page lives in the menu; left out when it would only repeat the title. */}
-                  {parentHub && parentHub.label !== pageTitle && (
-                    <p className="mb-1 text-xs text-muted-foreground">
-                      {parentHub.label}
-                    </p>
-                  )}
-                  <h1 className="text-page-title">{pageTitle}</h1>
-                </div>
-              )}
-              {actions}
-            </div>
-          )}
-          <ErrorBoundary
-            boundaryName="AppShellContentBoundary"
-            onReset={() => {
-              queryClient.invalidateQueries();
-            }}
-          >
-            {children}
-          </ErrorBoundary>
-        </div>
+        <InsideFrame.Provider value={true}>{children}</InsideFrame.Provider>
       </main>
 
       {/* Mobile bottom bar: the role-aware tabs from getMobileBarNav, then Manage or More */}
