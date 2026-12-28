@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Activity, Database, Play, RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Database, Play, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
@@ -13,19 +13,12 @@ import {
   DbHealthTab,
   type DbStatusFilter,
 } from "@/features/system-health/DbHealthTab";
-import { PerformanceTab } from "@/features/system-health/PerformanceTab";
 import { SweepsTab } from "@/features/system-health/SweepsTab";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import { cronRunsQuery, latestCronRunQuery, meQuery } from "@/lib/data";
 import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getDatabaseHealthReport } from "@/lib/database-health.functions";
-import {
-  aggregateRouteMetrics,
-  loadTelemetryStore,
-  type RouteSummary,
-  type TelemetryStore,
-} from "@/lib/telemetry";
 
 export const Route = createFileRoute("/_authenticated/system-health")({
   head: () => ({
@@ -41,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/system-health")({
   component: SystemHealthPage,
 });
 
-type HealthTab = "sweeps" | "db-health" | "performance";
+type HealthTab = "sweeps" | "db-health";
 
 function SystemHealthPage() {
   const queryClient = useQueryClient();
@@ -50,25 +43,6 @@ function SystemHealthPage() {
   const canSeeInternals = holdsAtLeast(me?.roles ?? [], "system.health", "org");
 
   const [activeTab, setActiveTab] = useState<HealthTab>("sweeps");
-  const [perfDateRange, setPerfDateRange] = useState<"24h" | "7d" | "30d">(
-    "7d",
-  );
-  const [telemetryStore, setTelemetryStore] = useState<TelemetryStore>(() =>
-    loadTelemetryStore(),
-  );
-
-  const routeSummaries: RouteSummary[] = useMemo(() => {
-    const now = Date.now();
-    const duration =
-      perfDateRange === "24h"
-        ? 24 * 60 * 60 * 1000
-        : perfDateRange === "7d"
-          ? 7 * 24 * 60 * 60 * 1000
-          : 30 * 24 * 60 * 60 * 1000;
-    return aggregateRouteMetrics(telemetryStore.transitions, {
-      fromTimestamp: now - duration,
-    });
-  }, [telemetryStore, perfDateRange]);
   const [dbCategoryFilter, setDbCategoryFilter] = useState<string>("all");
   const [dbStatusFilter, setDbStatusFilter] = useState<DbStatusFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -157,10 +131,6 @@ function SystemHealthPage() {
                   </span>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="performance" className="gap-1.5 text-xs">
-                <Activity className="size-3.5" aria-hidden="true" />
-                Page speed
-              </TabsTrigger>
             </TabsList>
 
             {activeTab === "sweeps" && (
@@ -212,15 +182,6 @@ function SystemHealthPage() {
               setDbStatusFilter={setDbStatusFilter}
               copiedId={copiedId}
               copyToClipboard={copyToClipboard}
-            />
-          </TabsContent>
-
-          <TabsContent value="performance" className="mt-4">
-            <PerformanceTab
-              perfDateRange={perfDateRange}
-              setPerfDateRange={setPerfDateRange}
-              setTelemetryStore={setTelemetryStore}
-              routeSummaries={routeSummaries}
             />
           </TabsContent>
         </Tabs>
