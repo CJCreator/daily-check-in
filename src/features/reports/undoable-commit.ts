@@ -44,3 +44,13 @@ export function createUndoableCommit({
 
   return { commit, undo: () => (undoing ??= runUndo()) };
 }
+
+/**
+ * Undo after a save may write the old value back only when the save is known to have withdrawn
+ * no leave requests. A missing count means the server did not say, so it is not safe.
+ */
+export function restoreAllowedAfterSave(
+  withdrawnRequests: number | undefined,
+): boolean {
+  return withdrawnRequests === 0;
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { createUndoableCommit } from "@/features/reports/undoable-commit";
+import {
+  createUndoableCommit,
+  restoreAllowedAfterSave,
+} from "@/features/reports/undoable-commit";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -83,5 +86,16 @@ describe("createUndoableCommit", () => {
     await wait(15); // the delayed save has started
     expect(await item.undo()).toBe("restored");
     expect(order).toEqual(["save-start", "save-end", "restore"]);
+  });
+});
+
+describe("restoreAllowedAfterSave", () => {
+  it("allows a restore only when the save is known to have withdrawn nothing", () => {
+    expect(restoreAllowedAfterSave(0)).toBe(true);
+    expect(restoreAllowedAfterSave(1)).toBe(false);
+  });
+
+  it("refuses when the server did not say how many requests were withdrawn", () => {
+    expect(restoreAllowedAfterSave(undefined)).toBe(false);
   });
 });

@@ -29,6 +29,11 @@ import {
   type AttendanceSlot,
 } from "@/lib/attendance";
 import { requestsAwaiting } from "@/lib/approval";
+import {
+  cellsByDate,
+  dayState,
+  dayText,
+} from "@/features/reports/cell-display";
 import { punchAttendance } from "@/lib/approvals.functions";
 import {
   chainsQuery,
@@ -441,26 +446,27 @@ export function CockpitHome() {
 
   // Rolling 10-day strip ending today (India time), not the device clock.
   const rollingDays = useMemo(() => {
+    const byDate = cellsByDate(monthEntries);
     const list = [];
     for (let i = 9; i >= 0; i--) {
       const iso = addDaysIso(today, -i);
       const d = new Date(`${iso}T12:00:00Z`);
-      const entry = monthEntries.find((e) => e.date === iso);
-      const code = entry ? codeById.get(entry.code_id) : null;
+      const cells = byDate.get(iso);
       const displayCode = formatRollingDayCode(
         d,
         iso,
         today,
-        code?.short_code,
+        cells?.length ? dayText(cells, codeById) : null,
         isWeekOffDay,
       );
+      const firstCode = cells?.[0] ? codeById.get(cells[0].codeId) : null;
       list.push({
         date: iso,
         label: formatWeekdayDayIst(iso),
         isToday: iso === today,
         code: displayCode,
-        color: code?.color,
-        state: entry?.approval_state,
+        color: firstCode?.color,
+        state: cells?.length ? dayState(cells) : undefined,
       });
     }
     return list;

@@ -11,7 +11,11 @@ import {
   overrideAttendanceEntry,
 } from "@/lib/approvals.functions";
 
-import { createUndoableCommit } from "./undoable-commit";
+import { createCellEditLedger } from "./cell-edit-ledger";
+import {
+  createUndoableCommit,
+  restoreAllowedAfterSave,
+} from "./undoable-commit";
 import type { Cell } from "./types";
 
 const CANNOT_UNDO_MESSAGE =
@@ -100,7 +104,7 @@ export function useReportEdits({
     new Map(),
   );
   // The latest edit per day. Only that edit's Undo may run.
-  const latestCellEditRef = useRef<Map<string, UndoableCellEdit>>(new Map());
+  const latestCellEditRef = useRef(createCellEditLedger<UndoableCellEdit>());
 
   const flushAllPendingCellCommits = useCallback(async () => {
     const commits = Array.from(pendingCellCommitsRef.current.values());
@@ -180,7 +184,10 @@ export function useReportEdits({
           queryClient.invalidateQueries({ queryKey: ["requests"] });
           return true;
         } catch (err) {
-          patchEntriesCache(employeeId, date, previousRows);
+          // A later edit of this day is already on screen, so only the latest edit may roll back.
+          if (latestCellEditRef.current.isLatest(dayKey, item)) {
+            patchEntriesCache(employeeId, date, previousRows);
+          }
           toastError(err, `Couldn't update attendance for ${name}.`);
           return false;
         }
@@ -188,7 +195,9 @@ export function useReportEdits({
 
       const restore = reversible
         ? async () => {
-            if ((withdrawnRequests ?? 0) > 0) throw new CannotRestoreError();
+            if (!restoreAllowedAfterSave(withdrawnRequests)) {
+              throw new CannotRestoreError();
+            }
             await overrideFn({
               data: {
                 employeeId,
@@ -208,10 +217,10 @@ export function useReportEdits({
         restore,
       });
       pendingCellCommitsRef.current.set(dayKey, item);
-      latestCellEditRef.current.set(dayKey, item);
+      latestCellEditRef.current.record(dayKey, item);
 
       const undo = async () => {
-        if (latestCellEditRef.current.get(dayKey) !== item) {
+        if (!latestCellEditRef.current.isLatest(dayKey, item)) {
           toast.info(
             "This day was changed again. Undo the later change first.",
           );
@@ -270,6 +279,8 @@ export function useReportEdits({
     const reason = bulkReason.trim();
     if (keys.length === 0 || !reason) return;
     setBulkProgress({ done: 0, total: keys.length });
+    // The bulk edit replaces these days, so a pending single-cell Undo must not restore them.
+    latestCellEditRef.current.forget(keys);
 
     // Save pending single-cell edits first, so the bulk write does not race them.
     await flushAllPendingCellCommits();

@@ -11,7 +11,11 @@ import {
   parseSaveEmployeeInput,
   type SaveEmployeeInput,
 } from "../../src/lib/employee.functions";
-import { buildEmployeeDraft } from "../../src/features/employees/employee-draft";
+import {
+  buildEmployeeDraft,
+  statutoryLockReason,
+  withStatutoryDetails,
+} from "../../src/features/employees/employee-draft";
 
 const base: SaveEmployeeInput = {
   id: "e1",
@@ -98,14 +102,14 @@ describe("a create keeps its defaults", () => {
   });
 });
 
-describe("the edit form draft", () => {
-  const employee = {
-    id: "e1",
-    name: "A",
-    email: "a@x.test",
-    join_date: "2024-01-01",
-  } as unknown as Employee;
+const employee = {
+  id: "e1",
+  name: "A",
+  email: "a@x.test",
+  join_date: "2024-01-01",
+} as unknown as Employee;
 
+describe("the edit form draft", () => {
   test("statutory_loaded is false when the statutory details have not loaded", () => {
     const draft = buildEmployeeDraft({
       employee,
@@ -133,5 +137,67 @@ describe("the edit form draft", () => {
       } as never,
     });
     expect(draft.statutory_loaded).toBe(true);
+  });
+});
+
+describe("statutory fields are locked until their details load", () => {
+  const edit = {
+    ...buildEmployeeDraft({
+      employee,
+      roles: [],
+      canEditTeam: false,
+      statutory: undefined,
+    }),
+  };
+  const row = {
+    pan: "ABCDE1234F",
+    uan: "100200300400",
+    esi_number: null,
+    monthly_tds: 500,
+    bank_name: "HDFC Bank",
+    bank_account_number: "1234567890",
+    bank_ifsc: "HDFC0001234",
+    bank_account_holder_name: "A",
+  } as never;
+
+  test("loading shows the loading reason", () => {
+    expect(statutoryLockReason({ draft: edit, status: "loading" })).toBe(
+      "Loading tax and bank details",
+    );
+  });
+
+  test("a failed load shows the retry reason", () => {
+    expect(statutoryLockReason({ draft: edit, status: "error" })).toBe(
+      "Tax and bank details could not be loaded. Close and open this form to try again.",
+    );
+  });
+
+  test("a viewer without salary permission is not locked (the server reports the drop)", () => {
+    expect(
+      statutoryLockReason({ draft: edit, status: "not_permitted" }),
+    ).toBeNull();
+  });
+
+  test("a new employee has nothing to lock", () => {
+    const fresh = { ...edit, id: undefined } as never;
+    expect(statutoryLockReason({ draft: fresh, status: "loading" })).toBeNull();
+  });
+
+  test("once loaded, the fields are unlocked", () => {
+    const loaded = withStatutoryDetails(edit, row);
+    expect(statutoryLockReason({ draft: loaded, status: "ready" })).toBeNull();
+    expect(loaded.pan).toBe("ABCDE1234F");
+    expect(loaded.monthly_tds).toBe("500");
+    expect(loaded.statutory_loaded).toBe(true);
+  });
+
+  test("the loaded draft is the same as one built with the details present", () => {
+    const built = buildEmployeeDraft({
+      employee,
+      roles: [],
+      canEditTeam: false,
+      statutory: row,
+    });
+    expect(withStatutoryDetails(edit, row)).toEqual(built);
   });
 });

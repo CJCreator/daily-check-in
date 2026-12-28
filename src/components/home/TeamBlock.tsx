@@ -416,7 +416,7 @@ export function TeamBlock() {
                     ({
                       employee: person,
                       kind,
-                      entry,
+                      allApproved,
                       code,
                       codes: dayCodes,
                     }) => {
@@ -454,15 +454,9 @@ export function TeamBlock() {
                             {kind === "marked" && code ? (
                               <StatusChip
                                 code={code.short_code}
-                                status={
-                                  entry?.approval_state === "approved"
-                                    ? short
-                                    : "applied"
-                                }
+                                status={allApproved ? short : "applied"}
                                 label={
-                                  entry?.approval_state === "approved"
-                                    ? short
-                                    : `${short} (Applied)`
+                                  allApproved ? short : `${short} (Applied)`
                                 }
                               />
                             ) : kind === "week_off" ? (

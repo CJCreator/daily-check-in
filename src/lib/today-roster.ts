@@ -65,6 +65,8 @@ export interface TodayPersonStatus {
   code?: AttendanceCodeRef | undefined;
   /** Every code marked for the day, first half before second half. */
   codes?: AttendanceCodeRef[] | undefined;
+  /** True only when every row of the day is approved; one applied half makes it false. */
+  allApproved?: boolean | undefined;
   isOnLeave: boolean;
 }
 
@@ -158,6 +160,7 @@ export function filterTodayRoster({
         codes: rows
           .map((r) => codeById.get(r.code_id))
           .filter((c): c is AttendanceCodeRef => c !== undefined),
+        allApproved: rows.every((r) => r.approval_state === "approved"),
         isOnLeave,
       });
       continue;

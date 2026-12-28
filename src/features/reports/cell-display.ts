@@ -1,8 +1,32 @@
-import type { AttendanceCode } from "@/lib/attendance";
+import type { VisibleStatus } from "@/lib/approval";
+import type { AttendanceCode, AttendanceEntry } from "@/lib/attendance";
 
 import type { Cell } from "./types";
 
 const EMPTY_HALF = "–";
+
+/** Each day's rows as cells, first half before second half. */
+export function cellsByDate(
+  entries: readonly AttendanceEntry[],
+): Map<string, Cell[]> {
+  const byDate = new Map<string, Cell[]>();
+  for (const e of entries) {
+    const cells = byDate.get(e.date) ?? [];
+    cells.push({
+      codeId: e.code_id,
+      slot: e.slot ?? "full_day",
+      state: (e.approval_state ?? "approved") as VisibleStatus,
+      leaveRequestId: e.leave_request_id ?? null,
+      createdBy: e.created_by ?? null,
+    });
+    byDate.set(e.date, cells);
+  }
+  const rank = (cell: Cell) => (cell.slot === "second_half" ? 1 : 0);
+  for (const cells of byDate.values()) {
+    cells.sort((a, b) => rank(a) - rank(b));
+  }
+  return byDate;
+}
 
 /**
  * Short text for one day: "P" for a full day, "P/CL" for two halves (first, second), and
