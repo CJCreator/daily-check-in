@@ -213,33 +213,42 @@ export function checkRow(
   const currentSalary = person
     ? (person.latestRevision?.baseSalary ?? person.baseSalary)
     : null;
-  const unchanged =
+  const sameAmount =
     currentSalary !== null &&
     !errors["base_salary"] &&
     baseSalary === currentSalary;
 
-  // A blank date means today, or the joining date if that is later.
+  // A blank date means today, or the joining date if that is later. Someone with no salary
+  // on file starts from the joining date, since days before the first revision are priced
+  // at the current salary.
   let effectiveFrom = "";
   const rawDate = (row["effective_from"] ?? "").trim();
   if (!rawDate) {
+    const noSalaryOnFile =
+      !!person &&
+      !person.latestRevision &&
+      !(person.baseSalary && person.baseSalary > 0);
     effectiveFrom =
-      person?.joinDate && person.joinDate > today ? person.joinDate : today;
+      person?.joinDate && (noSalaryOnFile || person.joinDate > today)
+        ? person.joinDate
+        : today;
   } else if (!isRealDate(rawDate)) {
     errors["effective_from"] = "Use the format YYYY-MM-DD";
   } else {
     effectiveFrom = rawDate;
   }
   if (person && effectiveFrom && !errors["effective_from"]) {
+    const latestDate = person.latestRevision?.effectiveFrom;
+    // The same amount is only a no-op when it is dated on or after the latest revision.
     if (person.joinDate && effectiveFrom < person.joinDate)
       errors["effective_from"] =
         `Can't be before the joining date (${person.joinDate})`;
     else if (
-      !unchanged &&
-      person.latestRevision &&
-      effectiveFrom <= person.latestRevision.effectiveFrom
+      latestDate &&
+      (sameAmount ? effectiveFrom < latestDate : effectiveFrom <= latestDate)
     )
       errors["effective_from"] =
-        `Must be after the last salary revision (${person.latestRevision.effectiveFrom})`;
+        `Must be after the last salary revision (${latestDate})`;
   }
 
   if (Object.keys(errors).length || !person)
@@ -467,7 +476,11 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         recordSalaryRevisionCore(
           args,
           { supabase, userId },
-          { ...revisionDeps, requireSalaryEdit: async () => {} },
+          {
+            ...revisionDeps,
+            requireSalaryEdit: async () => {},
+            refuseArrearsWithoutAtomic: true,
+          },
         ),
       setBaseSalary: async (employeeId, baseSalary) => {
         const { error: updateError } = await supabaseAdmin

@@ -24,7 +24,7 @@ export const SALARY_TEMPLATE_NOTES = [
   "Fill in Employee ID or Email — either one identifies the person. Fill in both and they must match.",
   "Base Salary is the full monthly amount, a plain number like 60000 (no currency symbol).",
   "Excel (.xlsx) and CSV files both work.",
-  "Each new amount is saved as a dated salary revision from the Effective From date (today if left blank). A date inside a month already paid adds arrears to the next payroll run.",
+  "Each new amount is saved as a dated salary revision from the Effective From date (today if left blank; the joining date for someone with no salary yet). A date inside a month already paid adds arrears to the next payroll run.",
   "Only HR / Admin can see or change base salary.",
   "Delete the example row before uploading.",
 ];

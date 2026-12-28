@@ -130,6 +130,184 @@ describe("bulk salary rows: effective date", () => {
   });
 });
 
+describe("bulk salary rows: an unchanged amount still needs a valid date", () => {
+  const later = person({
+    baseSalary: 60000,
+    latestRevision: { effectiveFrom: "2027-02-01", baseSalary: 60000 },
+  });
+
+  it("the same amount dated before the latest revision is refused, not skipped", () => {
+    const res = check(
+      row({ base_salary: "60000", effective_from: "2026-10-01" }),
+      peopleOf(later),
+    );
+    expect(res.errors["effective_from"]).toBe(
+      "Must be after the last salary revision (2027-02-01)",
+    );
+    expect(res.resolved).toBeNull();
+  });
+
+  it("a blank date that resolves to today is checked the same way", () => {
+    const res = check(row({ effective_from: "" }), peopleOf(later));
+    expect(res.errors["effective_from"]).toContain(
+      "Must be after the last salary revision",
+    );
+    expect(res.resolved).toBeNull();
+  });
+
+  it("the same amount dated on or after the latest revision is unchanged", () => {
+    const res = check(
+      row({ base_salary: "60000", effective_from: "2027-02-01" }),
+      peopleOf(later),
+    );
+    expect(res.errors).toEqual({});
+    expect(res.resolved).not.toBeNull();
+  });
+});
+
+describe("bulk salary rows: a blank date for someone with no salary on file", () => {
+  it("defaults to the joining date, not today", () => {
+    const people = peopleOf(
+      person({
+        baseSalary: null,
+        latestRevision: null,
+        joinDate: "2026-04-01",
+      }),
+    );
+    const res = check(row({ effective_from: "" }), people);
+    expect(res.errors).toEqual({});
+    expect(res.resolved?.effectiveFrom).toBe("2026-04-01");
+  });
+
+  it("a zero salary counts as no salary on file", () => {
+    const people = peopleOf(
+      person({ baseSalary: 0, latestRevision: null, joinDate: "2026-04-01" }),
+    );
+    expect(
+      check(row({ effective_from: "" }), people).resolved?.effectiveFrom,
+    ).toBe("2026-04-01");
+  });
+
+  it("someone with a salary on file still defaults to today", () => {
+    const res = check(row({ effective_from: "" }));
+    expect(res.resolved?.effectiveFrom).toBe(TODAY);
+  });
+});
+
+describe("bulk upload never leaves arrears behind without the atomic save", () => {
+  const arrearsRow = {
+    employeeId: "emp-1",
+    name: "Asha Rao",
+    baseSalary: 60000,
+    currentSalary: 50000,
+    storedBaseSalary: 50000,
+    effectiveFrom: "2026-11-01",
+  };
+
+  function bulkDeps(over: Partial<SalaryRevisionDeps> = {}) {
+    const writes: string[] = [];
+    const deps: SalaryRevisionDeps = {
+      requireSalaryEdit: async () => {},
+      today: () => TODAY,
+      loadEmployee: async (id) => ({
+        id,
+        name: "Asha Rao",
+        join_date: "2026-04-01",
+        base_salary: 50000,
+      }),
+      loadHistory: async () => [
+        { effective_from: "2026-04-01", base_salary: 50000 },
+      ],
+      loadPaidRuns: async () => [
+        {
+          id: "run-nov",
+          status: "published",
+          period_start: "2026-11-01",
+          period_end: "2026-11-30",
+        },
+      ],
+      oneTimeAvailable: async () => true,
+      actorEmployeeId: async () => "emp-hr",
+      insertArrears: async () => {
+        writes.push("arrears");
+        return "line-1";
+      },
+      removeArrears: async () => {
+        writes.push("remove-arrears");
+      },
+      writeSalary: async () => {
+        writes.push("salary");
+      },
+      recordCriticalAudit: async () => {
+        writes.push("audit");
+      },
+      writeAtomic: async () => null,
+      refuseArrearsWithoutAtomic: true,
+      ...over,
+    };
+    return { deps, writes };
+  }
+
+  const ctx = { supabase: {}, userId: "user-hr" };
+
+  it("without the atomic save, a row with arrears is refused before anything is written", async () => {
+    const { deps, writes } = bulkDeps();
+    await expect(
+      commitSalaryRow(arrearsRow, {
+        recordRevision: (args) => recordSalaryRevisionCore(args, ctx, deps),
+        setBaseSalary: async () => {
+          throw new Error("must not run");
+        },
+      }),
+    ).rejects.toThrow(
+      "This date is inside a month that has already been paid. Record this change on the employee's page instead.",
+    );
+    expect(writes).toEqual([]);
+  });
+
+  it("with the atomic save available, the same row succeeds", async () => {
+    const atomicCalls: unknown[] = [];
+    const { deps, writes } = bulkDeps({
+      writeAtomic: async (args) => {
+        atomicCalls.push(args);
+        return { arrearsLineIds: ["line-1"] };
+      },
+    });
+    await commitSalaryRow(arrearsRow, {
+      recordRevision: (args) => recordSalaryRevisionCore(args, ctx, deps),
+      setBaseSalary: async () => {
+        throw new Error("must not run");
+      },
+    });
+    expect(atomicCalls.length).toBe(1);
+    expect(writes).toEqual([]);
+  });
+
+  it("a retry after a failed employee update still corrects the salary when there are no arrears", async () => {
+    // The first attempt saved the history row, then failed at employees.base_salary.
+    const stored = { base: 50000 };
+    const retryPerson = person({
+      baseSalary: stored.base,
+      latestRevision: { effectiveFrom: "2026-10-01", baseSalary: 60000 },
+    });
+    const { errors, resolved } = check(
+      row({ effective_from: "2026-10-01" }),
+      peopleOf(retryPerson),
+    );
+    expect(errors).toEqual({});
+    expect(resolved?.currentSalary).toBe(60000);
+    await commitSalaryRow(resolved!, {
+      recordRevision: async () => {
+        throw new Error("must not run: the amount is unchanged");
+      },
+      setBaseSalary: async (_id, value) => {
+        stored.base = value;
+      },
+    });
+    expect(stored.base).toBe(60000);
+  });
+});
+
 describe("commitSalaryRow", () => {
   const resolved: Resolved = {
     employeeId: "emp-1",

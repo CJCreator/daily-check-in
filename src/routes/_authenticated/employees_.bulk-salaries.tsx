@@ -74,8 +74,9 @@ function BulkSalariesPage() {
         their new base salary, then upload it. Nothing changes until you review
         the rows and choose to apply them. Rows with problems can be fixed here
         and re-checked. Each new amount is saved as a dated salary revision from
-        the Effective From date (today if left blank). A date inside a month
-        already paid adds arrears to the next payroll run.
+        the Effective From date (today if left blank; the joining date for
+        someone with no salary yet). A date inside a month already paid adds
+        arrears to the next payroll run.
       </p>
 
       <BulkUploadFlow
@@ -123,7 +124,7 @@ function BulkSalariesPage() {
             title: `Update ${plural(ready.length, "salary", "salaries")}?`,
             confirmLabel: `Update ${plural(ready.length, "salary", "salaries")}`,
             description:
-              "This replaces each person's base salary. It does not change payroll runs that already exist. The old and new amounts are saved in the audit log.",
+              "This replaces each person's base salary from the date given. A date inside a month already paid adds arrears to the next payroll run; it does not change that run. The old and new amounts are saved in the audit log.",
             body: (
               <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm">
                 <p>

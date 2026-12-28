@@ -1522,6 +1522,11 @@ export type SalaryRevisionDeps = {
     plan: SalaryRevisionPlan;
     audit: Record<string, unknown>;
   }) => Promise<{ arrearsLineIds: string[] } | null>;
+  /**
+   * Bulk uploads only. Without the atomic save, a failed step can leave arrears removed but the
+   * revision saved, and a retry then skips the row. So a back-dated row is refused up front.
+   */
+  refuseArrearsWithoutAtomic?: boolean;
 };
 
 /**
@@ -1614,6 +1619,11 @@ export async function recordSalaryRevisionCore(
         audit: auditMetadata,
       })
     : null;
+
+  if (!atomic && deps.refuseArrearsWithoutAtomic && plan.arrears.length > 0)
+    throw new Error(
+      "This date is inside a month that has already been paid. Record this change on the employee's page instead.",
+    );
 
   if (atomic) {
     const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
