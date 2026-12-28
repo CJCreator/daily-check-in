@@ -1860,11 +1860,20 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       for (const entry of toUpsert) {
         const c = codeMap.get(entry.code_id);
         if (c?.short_code) {
-          await creditCompOffIfEligible(db, {
-            employeeId: entry.employee_id,
-            date: entry.date,
-            codeShortCode: c.short_code,
-          });
+          // The attendance is saved. Stopping here would skip the leave balance
+          // changes below, and a retry would see these cells as unchanged.
+          try {
+            await creditCompOffIfEligible(db, {
+              employeeId: entry.employee_id,
+              date: entry.date,
+              codeShortCode: c.short_code,
+            });
+          } catch (err) {
+            console.error(
+              `Comp-off credit failed after saving ${entry.employee_id} on ${entry.date}:`,
+              err,
+            );
+          }
         }
       }
     }

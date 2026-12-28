@@ -159,6 +159,47 @@ describe("leave balance: a failed read never becomes a silent wrong result", () 
     expect(result.processed).toBe(2);
   });
 
+  it("names the employees whose credit failed", async () => {
+    const db = seed(["e1", "e2"]);
+    const client = rpcFailing(db, (args) => args.p_employee_id === "e1");
+    await expect(accrueMonthlyLeaveBalances(client, 2027, 1)).rejects.toThrow(
+      "Employees: e1.",
+    );
+  });
+
+  it("gives up in a long outage, so the failure can still be recorded", async () => {
+    const people = Array.from({ length: 30 }, (_, i) => `e${i + 1}`);
+    const db = seed(people);
+    let calls = 0;
+    const client = rpcFailing(db, () => {
+      calls += 1;
+      return true;
+    });
+    const realNow = Date.now;
+    let clock = realNow();
+    // Every look at the clock is 14 seconds later, like a read that times out.
+    Date.now = () => (clock += 14_000);
+    try {
+      await expect(accrueMonthlyLeaveBalances(client, 2027, 1)).rejects.toThrow(
+        "30 of 30",
+      );
+    } finally {
+      Date.now = realNow;
+    }
+    expect(calls).toBeLessThan(15);
+  });
+
+  it("many quick failures do not stop the people after them", async () => {
+    const people = Array.from({ length: 12 }, (_, i) => `e${i + 1}`);
+    const db = seed(people);
+    const client = rpcFailing(db, (args) => args.p_employee_id !== "e12");
+    await expect(accrueMonthlyLeaveBalances(client, 2027, 1)).rejects.toThrow(
+      "11 of 12",
+    );
+    const last = rowsFor(db, 2027).find((b) => b.employee_id === "e12");
+    expect(last?.accrued_days).toBe(1.5);
+  });
+
   it("control: a clean run carries 5 days and credits 1.5, and a second run credits nothing", async () => {
     const db = seed();
     const first = await accrueMonthlyLeaveBalances(asDb(db), 2027, 1);
