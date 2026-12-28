@@ -58,3 +58,31 @@ describe("in-flight saves per day", () => {
     await saves.settled("emp|2026-03-06");
   });
 });
+
+describe("bulk edit waits for in-flight saves", () => {
+  it("settles only after every selected day with a running save has finished", async () => {
+    const { createInFlightSaves } =
+      await import("@/features/reports/cell-edit-ledger");
+    const saves = createInFlightSaves();
+    let finishA!: (ok: boolean) => void;
+    saves.track(
+      "e1|2026-03-05",
+      new Promise<boolean>((resolve) => {
+        finishA = resolve;
+      }),
+    );
+
+    let settled = false;
+    const bulkWait = Promise.all(
+      ["e1|2026-03-05", "e2|2026-03-05"].map((key) => saves.settled(key)),
+    ).then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    finishA(true);
+    await bulkWait;
+    expect(settled).toBe(true);
+  });
+});

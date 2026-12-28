@@ -109,7 +109,7 @@ export async function supersedeLeaveRequest(
 ): Promise<void> {
   const { data: request, error: requestErr } = await db
     .from("leave_requests")
-    .select("id, status, date, code_id, employee_id")
+    .select("id, status, date, code_id, employee_id, request_kind")
     .eq("id", params.requestId)
     .maybeSingle();
   if (requestErr)
@@ -139,7 +139,12 @@ export async function supersedeLeaveRequest(
   if (eventErr) throw dbError(eventErr, "Could not save leave request events.");
   await flowFns.syncRequest(db, params.requestId, "withdrawn");
 
-  if (request?.status !== "approved") return;
+  // An approved regularization never moved a balance (transition_request), so there is none to give back.
+  if (
+    request?.status !== "approved" ||
+    request.request_kind === "regularization"
+  )
+    return;
 
   const { restoreApprovedLeaveBalance } =
     await import("@/lib/leave-approval.server");

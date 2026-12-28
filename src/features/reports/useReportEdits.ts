@@ -182,8 +182,10 @@ export function useReportEdits({
               leaveRequestId,
               reason,
             },
-          })) as { withdrawnRequests?: number } | undefined;
+          })) as
+            { withdrawnRequests?: number; warning?: string | null } | undefined;
           withdrawnRequests = result?.withdrawnRequests;
+          if (result?.warning) toast.warning(result.warning);
           queryClient.invalidateQueries({ queryKey: ["requests"] });
           return true;
         } catch (err) {
@@ -292,6 +294,8 @@ export function useReportEdits({
 
     // Save pending single-cell edits first, so the bulk write does not race them.
     await flushAllPendingCellCommits();
+    // Single-cell saves already running on these days must finish before the bulk write.
+    await Promise.all(keys.map((key) => inFlightSavesRef.current.settled(key)));
 
     await queryClient.cancelQueries({ queryKey: entriesKey });
     const previous = queryClient.getQueryData<AttendanceEntry[]>(entriesKey);
@@ -326,9 +330,13 @@ export function useReportEdits({
     try {
       const CHUNK_SIZE = 50;
       setBulkProgress({ done: 0, total: entriesToUpdate.length });
+      let bulkWarning: string | null = null;
       for (let i = 0; i < entriesToUpdate.length; i += CHUNK_SIZE) {
         const chunk = entriesToUpdate.slice(i, i + CHUNK_SIZE);
-        await batchOverrideFn({ data: { entries: chunk, reason } });
+        const result = await batchOverrideFn({
+          data: { entries: chunk, reason },
+        });
+        bulkWarning ??= result.warning;
         setBulkProgress({
           done: Math.min(i + chunk.length, entriesToUpdate.length),
           total: entriesToUpdate.length,
@@ -337,6 +345,7 @@ export function useReportEdits({
       toast.success(
         `Updated ${keys.length} ${keys.length === 1 ? "day" : "days"}`,
       );
+      if (bulkWarning) toast.warning(bulkWarning);
       setSelected(new Set());
       setBulkProgress(null);
     } catch (e) {

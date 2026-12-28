@@ -259,11 +259,13 @@ export function TeamBlock() {
       // The server refuses more than 200 cells per call, so send the plan in chunks.
       const chunks = chunkForBatch(plan.entries, MARK_BATCH_SIZE);
       let saved = 0;
+      let warning: string | null = null;
       try {
         for (const chunk of chunks) {
-          await batchOverride({
+          const result = await batchOverride({
             data: { entries: chunk, reason: reason.trim() },
           });
+          warning ??= result.warning;
           saved += chunk.length;
         }
       } catch (err) {
@@ -273,12 +275,14 @@ export function TeamBlock() {
           `${err instanceof Error ? err.message : "Could not mark attendance."} ${detail}`,
         );
       }
+      return warning;
     },
-    onSuccess: () => {
+    onSuccess: (warning) => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       toast.success(
         `Marked ${summary.count} ${peopleWord} as ${chosenCode?.short_code ?? "present"}.`,
       );
+      if (warning) toast.warning(warning);
       setConfirmOpen(false);
       setReason("");
       setSelected(emptyBulkSelection());

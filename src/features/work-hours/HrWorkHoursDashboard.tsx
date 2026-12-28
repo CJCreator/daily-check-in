@@ -86,7 +86,8 @@ export function HrWorkHoursDashboard() {
   const { data: breaks = [], isFetching: isFetchingBreaks } = breaksQ;
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
-  const { data: leaveRequests = [] } = useQuery(requestsOnDateQuery(date));
+  const leaveQ = useQuery(requestsOnDateQuery(date));
+  const { data: leaveRequests = [] } = leaveQ;
 
   const isHr = holdsAtLeast(me?.roles ?? [], "worktime.view", "org");
   const isManager = roleGrantsAtLeast(
@@ -260,18 +261,23 @@ export function HrWorkHoursDashboard() {
       ? "Your teams' hours and breaks"
       : "Team hours and breaks";
 
-  // Headcount, sessions and breaks drive every section below the date controls.
+  // Headcount, sessions, breaks and leave drive every section below the date controls.
   // The breaks query stays idle (pending) when nobody has a session, so it only
   // counts toward the error state.
   const dashboardQuery = {
     data: dashboard,
-    isPending: employeesQ.isPending || sessionsQ.isPending,
-    isError: employeesQ.isError || sessionsQ.isError || breaksQ.isError,
-    error: employeesQ.error ?? sessionsQ.error ?? breaksQ.error,
+    isPending: employeesQ.isPending || sessionsQ.isPending || leaveQ.isPending,
+    isError:
+      employeesQ.isError ||
+      sessionsQ.isError ||
+      breaksQ.isError ||
+      leaveQ.isError,
+    error: employeesQ.error ?? sessionsQ.error ?? breaksQ.error ?? leaveQ.error,
     refetch: () => {
       void employeesQ.refetch();
       void sessionsQ.refetch();
       void breaksQ.refetch();
+      void leaveQ.refetch();
     },
   };
 

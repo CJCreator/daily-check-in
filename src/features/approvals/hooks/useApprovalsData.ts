@@ -33,6 +33,18 @@ export interface QueueState {
   refetch: () => unknown;
 }
 
+/**
+ * Whether the months read is still not loaded. keepPreviousData can serve the
+ * earlier months' rows as placeholder data with isPending false, and an empty
+ * placeholder means the real rows are not in yet.
+ */
+export function monthsReadPending(
+  read: { isPending: boolean; isPlaceholderData: boolean },
+  rows: readonly unknown[],
+): boolean {
+  return read.isPending || (read.isPlaceholderData && rows.length === 0);
+}
+
 export function useApprovalsData(hiddenIds: Set<string>) {
   const meResult = useQuery(meQuery);
   const { data: me } = meResult;
@@ -51,7 +63,11 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     () => [...new Set(requests.map((r) => r.date.slice(0, 7)))].sort(),
     [requests],
   );
-  const monthsResult = useQuery(requestsInMonthsQuery(months));
+  // Until the queue has loaded, months is [] and the read must not run (and cache []) for it.
+  const monthsResult = useQuery({
+    ...requestsInMonthsQuery(months),
+    enabled: requestsResult.isSuccess,
+  });
   const { data: monthRequests = [] } = monthsResult;
   const { data: policyThresholds = [] } = useQuery(
     policyWarningThresholdsQuery,
@@ -338,9 +354,14 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     requestsResult,
     monthsResult,
   ];
+  // A failed queue read leaves the months read disabled and pending, so an error is shown first.
+  const queueIsError = queueQueries.some((q) => q.isError);
   const queueState: QueueState = {
-    isPending: queueQueries.some((q) => q.isPending),
-    isError: queueQueries.some((q) => q.isError),
+    isPending:
+      !queueIsError &&
+      (queueQueries.some((q) => q.isPending) ||
+        monthsReadPending(monthsResult, monthRequests)),
+    isError: queueIsError,
     error: queueQueries.find((q) => q.isError)?.error,
     refetch: () => Promise.all(queueQueries.map((q) => q.refetch())),
   };

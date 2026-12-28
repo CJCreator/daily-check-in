@@ -40,7 +40,10 @@ type CodeLookupRow = {
   payroll_treatment?: string | null;
 };
 
-type ReqStatusRow = Pick<Tables<"leave_requests">, "status" | "code_id">;
+type ReqStatusRow = Pick<
+  Tables<"leave_requests">,
+  "id" | "status" | "code_id" | "request_kind"
+>;
 
 type RequestEventView = Pick<
   Tables<"leave_request_events">,
@@ -1276,7 +1279,8 @@ type PriorDayRow = {
  * rows. Each prior leave row gives back its own slot's weight (0.5 for a
  * half), unless a superseded approved request already gave it back; the new
  * code is charged once, as a full day. Re-saving a single full-day row with
- * the same code moves nothing.
+ * the same code moves nothing. A request in restoredBySupersede (a restored approved request, or a
+ * regularization, which never moved a balance) gives nothing back through its row.
  */
 export function dayOverrideBalanceMoves(
   priorRows: PriorDayRow[],
@@ -1772,7 +1776,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         (priorRows[0]!.slot ?? "full_day") === "full_day" &&
         oldCodeId === data.codeId)
     ) {
-      return { ok: true as const, withdrawnRequests: 0 };
+      return { ok: true as const, withdrawnRequests: 0, warning: null };
     }
 
     // Every leave request on this day (passed in, attached to a row, or open
@@ -1866,7 +1870,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     });
     if (applied) {
       if (applied.changed.length === 0)
-        return { ok: true as const, withdrawnRequests: 0 };
+        return { ok: true as const, withdrawnRequests: 0, warning: null };
       const warning = await settleAppliedOverrides(db, applied);
       await notifySingleOverrideSaved(db, {
         employeeId: data.employeeId,
@@ -1874,10 +1878,10 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
         codeShort: overrideCodeShort,
         actorRoleLabel: actorRoleWording(roles),
       });
-      if (warning) throw new Error(warning);
       return {
         ok: true as const,
         withdrawnRequests: applied.changed[0]?.withdrawnRequests ?? 0,
+        warning,
       };
     }
 
@@ -1890,11 +1894,14 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     for (const targetLeaveReqId of targetLeaveReqIds) {
       const { data: reqRow, error: reqRowErr } = await db
         .from("leave_requests")
-        .select("status, code_id")
+        .select("status, code_id, request_kind")
         .eq("id", targetLeaveReqId)
         .maybeSingle();
       if (reqRowErr) throw dbError(reqRowErr, "Could not load leave requests.");
-      if (reqRow?.status === "approved") {
+      if (reqRow?.request_kind === "regularization") {
+        // Never moved a balance, so its row gives nothing back (as a restored request's does).
+        restoredBySupersede.requestIds.add(targetLeaveReqId);
+      } else if (reqRow?.status === "approved") {
         restoredBySupersede.requestIds.add(targetLeaveReqId);
         if (reqRow.code_id) restoredBySupersede.codeIds.add(reqRow.code_id);
       }
@@ -1999,6 +2006,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     return {
       ok: true as const,
       withdrawnRequests: targetLeaveReqIds.size,
+      warning: null,
     };
   });
 
@@ -2236,7 +2244,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     if (attachedIds.length > 0) {
       const { data: reqRows, error: reqRowsErr } = await db
         .from("leave_requests")
-        .select("id, status, code_id")
+        .select("id, status, code_id, request_kind")
         .in("id", attachedIds);
       if (reqRowsErr)
         throw dbError(reqRowsErr, "Could not load leave requests.");
@@ -2319,8 +2327,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         }),
       ).catch((err) => console.error("Comp-off check skipped:", err));
       await notifyBatchOverrideSaved(db, saved, actorRoleWording(roles));
-      if (warning) throw new Error(warning);
-      return { ok: true as const, count: applied.changed.length };
+      return { ok: true as const, count: applied.changed.length, warning };
     }
 
     const restoredBySupersede = new Map<
@@ -2336,7 +2343,9 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       restoredBySupersede.set(key, restored);
       for (const requestId of cellLeaveIds.get(key) ?? []) {
         const req = reqById.get(requestId);
-        if (req?.status === "approved") {
+        if (req?.request_kind === "regularization") {
+          restored.requestIds.add(requestId);
+        } else if (req?.status === "approved") {
           restored.requestIds.add(requestId);
           if (req.code_id) restored.codeIds.add(req.code_id);
         }
@@ -2564,7 +2573,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
 
     await notifyBatchOverrideSaved(db, changedCells, actorRoleWording(roles));
 
-    return { ok: true as const, count: changedCells.length };
+    return { ok: true as const, count: changedCells.length, warning: null };
   });
 
 /**

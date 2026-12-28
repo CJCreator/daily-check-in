@@ -14,7 +14,8 @@
 -- Same rules as dayOverrideBalanceMoves (src/lib/approvals.functions.ts): an
 -- unchanged day does nothing; a half-day row gives back at most 0.5; a day already
 -- given back by withdrawing its approved request is not given back twice; a row
--- still 'applied' (a pending request) was never deducted, so gives back nothing.
+-- still 'applied' (a pending request) was never deducted, so gives back nothing. An approved
+-- regularization (request_kind 'regularization') never moved a balance either, so gives none back.
 -- Balance rows must exist (the caller creates them, so carry-forward rules apply).
 --
 -- The app uses its old path until this is applied, so either order is safe.
@@ -103,7 +104,7 @@ BEGIN
     WHERE a.employee_id = v_cell.employee_id AND a.date = v_cell.date;
 
     FOR v_req IN
-      SELECT q.id, q.status, q.code_id, q.slot, ac.short_code
+      SELECT q.id, q.status, q.code_id, q.slot, q.request_kind, ac.short_code
       FROM public.leave_requests q
       JOIN public.attendance_codes ac ON ac.id = q.code_id
       WHERE q.employee_id = v_cell.employee_id AND q.date = v_cell.date
@@ -119,13 +120,16 @@ BEGIN
       v_withdrawn := v_withdrawn + 1;
 
       IF v_req.status = 'approved' THEN
+        -- The row is skipped below. A regularization never moved a balance, so it gives none back.
         v_restored_requests := v_restored_requests || v_req.id;
-        v_restored_codes := v_restored_codes || v_req.code_id;
-        IF v_req.short_code <> 'LWP' THEN
-          v_moves := v_moves || jsonb_build_object(
-            'employee_id', v_cell.employee_id, 'code_id', v_req.code_id,
-            'year', EXTRACT(YEAR FROM v_cell.date)::integer,
-            'days', -public.leave_code_weight(v_req.code_id, v_req.slot));
+        IF v_req.request_kind <> 'regularization' THEN
+          v_restored_codes := v_restored_codes || v_req.code_id;
+          IF v_req.short_code <> 'LWP' THEN
+            v_moves := v_moves || jsonb_build_object(
+              'employee_id', v_cell.employee_id, 'code_id', v_req.code_id,
+              'year', EXTRACT(YEAR FROM v_cell.date)::integer,
+              'days', -public.leave_code_weight(v_req.code_id, v_req.slot));
+          END IF;
         END IF;
       END IF;
     END LOOP;

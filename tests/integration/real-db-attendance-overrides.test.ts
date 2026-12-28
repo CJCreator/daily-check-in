@@ -2,7 +2,8 @@
  * Migration 0154: public.apply_attendance_overrides does a whole attendance
  * override in one transaction, or nothing. Covers the day rules (unchanged
  * days are skipped, a half-day row gives back 0.5, a day already given back by
- * withdrawing its request is not given back twice), the refusals (missing
+ * withdrawing its request is not given back twice, an approved regularization
+ * gives nothing back), the refusals (missing
  * balance row, finalized payroll run), and who may run it.
  *
  * Runs against a real Postgres (TEST_DATABASE_URL). Every case rolls back.
@@ -223,6 +224,32 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         const [request] = await tx`
             SELECT status FROM public.leave_requests WHERE id = ${request_id}`;
         expect(request!.status).toBe("withdrawn");
+      });
+    });
+
+    test("overriding an approved regularization gives back no leave day", async () => {
+      await inTx("service_role", seedFixture, async (tx, s) => {
+        // A regularization writes an approved entry on a leave-type code but never moves the balance.
+        const [{ request_id }] = await tx`
+          INSERT INTO public.leave_requests
+            (employee_id, date, code_id, status, visible_status, slot, request_kind)
+          VALUES (${s.employeeId}, '2026-11-14', ${s.leaveCodeId}, 'approved', 'approved', 'full_day', 'regularization')
+          RETURNING id AS request_id`;
+        await tx`
+          INSERT INTO public.attendance_entries
+            (employee_id, date, code_id, slot, leave_request_id, approval_state)
+          VALUES (${s.employeeId}, '2026-11-14', ${s.leaveCodeId}, 'full_day', ${request_id}, 'approved')`;
+
+        const result = await applyOverrides(tx, [
+          {
+            employee_id: s.employeeId,
+            date: "2026-11-14",
+            code_id: s.presentCodeId,
+          },
+        ]);
+
+        expect(result.changed[0]!.withdrawn_requests).toBe(1);
+        expect(await usedDays(tx, s)).toBe(1);
       });
     });
 
