@@ -36,16 +36,17 @@ function failingCarryDb(calls: string[]) {
 }
 
 describe("settleAppliedOverrides", () => {
-  it("flags draft runs before carry-forward, and a carry-forward failure does not throw", async () => {
+  it("flags draft runs before carry-forward, and returns a warning when carry-forward fails", async () => {
     const calls: string[] = [];
     const db = failingCarryDb(calls);
-    await settleAppliedOverrides(db, {
+    const warning = await settleAppliedOverrides(db, {
       changed: [
         { employee_id: "e1", date: "2026-03-05", withdrawn_requests: 0 },
       ],
       balances: [{ employeeId: "e1", codeId: "c1", year: 2026 }],
     } as unknown as Parameters<typeof settleAppliedOverrides>[1]);
 
+    expect(warning).toContain("Check this person's leave balance.");
     const flagAt = calls.findIndex((c) => c.startsWith("payroll_runs."));
     const carryAt = calls.findIndex((c) => c.startsWith("employees."));
     expect(flagAt).toBeGreaterThanOrEqual(0);

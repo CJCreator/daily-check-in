@@ -1408,13 +1408,14 @@ function overrideBalanceNeeds(
 /**
  * After the override function saved: flags draft payroll runs, then updates carried-forward leave.
  * The flag goes first: a retry of a saved override sees it as unchanged and skips this step, so
- * a failed carry-forward must not stop the flag. The attendance is already saved, so a carry-forward
- * failure is logged and does not fail the override.
+ * a failed carry-forward must not stop the flag. Returns a warning when next year's leave could not be
+ * updated. Callers throw it last, once the notices and credits that follow a saved override are done.
  */
 export async function settleAppliedOverrides(
   db: AdminClient,
   applied: OverrideResult,
-): Promise<void> {
+): Promise<string | null> {
+  let warning: string | null = null;
   await flagDraftRunsForRecalc(
     db,
     applied.changed.map((c) => c.date),
@@ -1431,8 +1432,11 @@ export async function settleAppliedOverrides(
       );
     } catch (err) {
       console.error("Carry-forward recalculation failed after override:", err);
+      warning =
+        "Attendance was saved, but next year's carried-forward leave could not be updated. Check this person's leave balance.";
     }
   }
+  return warning;
 }
 
 /**
@@ -1863,13 +1867,14 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     if (applied) {
       if (applied.changed.length === 0)
         return { ok: true as const, withdrawnRequests: 0 };
-      await settleAppliedOverrides(db, applied);
+      const warning = await settleAppliedOverrides(db, applied);
       await notifySingleOverrideSaved(db, {
         employeeId: data.employeeId,
         date: data.date,
         codeShort: overrideCodeShort,
         actorRoleLabel: actorRoleWording(roles),
       });
+      if (warning) throw new Error(warning);
       return {
         ok: true as const,
         withdrawnRequests: applied.changed[0]?.withdrawnRequests ?? 0,
@@ -2290,7 +2295,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       })),
     });
     if (applied) {
-      await settleAppliedOverrides(db, applied);
+      const warning = await settleAppliedOverrides(db, applied);
       const savedKeys = new Set(
         applied.changed.map((c) => `${c.employeeId}|${c.date}`),
       );
@@ -2314,6 +2319,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         }),
       ).catch((err) => console.error("Comp-off check skipped:", err));
       await notifyBatchOverrideSaved(db, saved, actorRoleWording(roles));
+      if (warning) throw new Error(warning);
       return { ok: true as const, count: applied.changed.length };
     }
 
