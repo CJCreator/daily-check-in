@@ -26,8 +26,10 @@ import {
   buildCodeTreatmentsSnapshot,
   buildSnapshot,
   computePayslip,
+  contractualWageOn,
   esiContractualWageFor,
   isWeekOff,
+  resolveSalarySubPeriods,
   ruleFor,
 } from "@/lib/payroll";
 import type { CodeTreatmentMap, PayrollTreatment } from "@/lib/attendance";
@@ -117,17 +119,22 @@ async function finalDuesDeadlineFor(
   employee: { team_id?: string | null; location_id?: string | null },
   exitDate: string,
 ): Promise<string> {
-  const { data: salaryRules } = await db.from("salary_rules").select("*");
+  const { data: salaryRules, error: rulesErr } = await db
+    .from("salary_rules")
+    .select("*");
+  if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
   const rule = ruleFor(
     buildSnapshot(salaryRules ?? []),
     employee.team_id ?? null,
   );
-  const { data: holidays } = await db
+  const { data: holidays, error: holidaysErr } = await db
     .from("company_holidays")
     .select("date, location_id")
     .eq("is_optional", false)
     .gt("date", exitDate)
     .lte("date", addDaysIso(exitDate, 60));
+  if (holidaysErr)
+    throw dbError(holidaysErr, "Could not load company holidays.");
   const holidayDates = holidayDatesForEmployee(
     (holidays ?? []).map((h) => ({
       date: h.date as string,
@@ -165,11 +172,12 @@ export async function upsertOffboardingSettlementCore(
     notice_period_days: number;
   },
 ): Promise<{ id: string }> {
-  const { data: employee } = await db
+  const { data: employee, error: empErr } = await db
     .from("employees")
     .select("id, team_id, location_id")
     .eq("id", input.employee_id)
     .maybeSingle();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
   const deadline = await finalDuesDeadlineFor(
     db,
     employee ?? {},
@@ -273,17 +281,21 @@ export async function calculateFnfDraftCore(
     .single();
   if (empErr) throw dbError(empErr, "Could not load employee details.");
 
-  const { data: fnfSettings } = await db
+  const { data: fnfSettings, error: fnfSettingsErr } = await db
     .from("fnf_settings")
     .select("*")
     .eq("id", 1)
     .maybeSingle();
+  if (fnfSettingsErr)
+    throw dbError(fnfSettingsErr, "Could not load F&F settings.");
   const settings = fnfSettings ?? DEFAULT_FNF_SETTINGS;
 
-  const { data: clearances } = await db
+  const { data: clearances, error: clearancesErr } = await db
     .from("fnf_clearances")
     .select("*")
     .eq("settlement_id", settlement.id);
+  if (clearancesErr)
+    throw dbError(clearancesErr, "Could not load fnf clearances.");
 
   // F38: summing every leave_balances row for the employee double-counted
   // a day carried into the next year (once in that year's closing balance,
@@ -308,11 +320,12 @@ export async function calculateFnfDraftCore(
     ((allCodes ?? []) as AttendanceCodeRow[]).map((c) => [c.id as string, c]),
   );
 
-  const { data: leaveBal } = await db
+  const { data: leaveBal, error: leaveBalErr } = await db
     .from("leave_balances")
     .select("code_id, accrued_days, used_days, carried_forward_days")
     .eq("employee_id", employee.id)
     .eq("year", exitYear);
+  if (leaveBalErr) throw dbError(leaveBalErr, "Could not load leave balances.");
 
   let totalLeaveBalance = 0;
   const excludedLeave: { code: string; days: number }[] = [];
@@ -336,13 +349,36 @@ export async function calculateFnfDraftCore(
   totalLeaveBalance = round2(totalLeaveBalance);
 
   // Fetch salary rules and resolve the employee's team rule (O2)
-  const { data: salaryRules } = await db.from("salary_rules").select("*");
+  const { data: salaryRules, error: rulesErr } = await db
+    .from("salary_rules")
+    .select("*");
+  if (rulesErr) throw dbError(rulesErr, "Could not load salary rules.");
   const ruleSnapshot = buildSnapshot(salaryRules ?? []);
   const employeeRule = ruleFor(ruleSnapshot, employee.team_id);
   const basicPercentage = employeeRule.basic_percentage;
   const standardDays = employeeRule.standard_days_per_period;
 
-  const baseSalary = Number(employee.base_salary || 0);
+  // Dated salary, as in a payroll run: the salary in force on the Last Working Day decides
+  // gratuity, encashment and notice; the exit month is split at a mid-month revision below.
+  // A revision dated after the Last Working Day never counts.
+  const { data: salaryHistoryRows, error: historyErr } = await db
+    .from("employee_salary_history")
+    .select("effective_from, effective_to, base_salary")
+    .eq("employee_id", employee.id)
+    .order("effective_from", { ascending: true });
+  if (historyErr) throw dbError(historyErr, "Could not load salary history.");
+  const salaryHistory = (salaryHistoryRows ?? [])
+    .map((r) => ({
+      effective_from: String(r.effective_from),
+      effective_to: r.effective_to ?? null,
+      base_salary: Number(r.base_salary),
+    }))
+    .filter((r) => r.effective_from <= settlement.last_working_day);
+  const baseSalary = contractualWageOn({
+    dateIso: settlement.last_working_day,
+    defaultBaseSalary: Number(employee.base_salary || 0),
+    salaryHistory,
+  });
   const basicWage = round2((baseSalary * basicPercentage) / 100);
 
   // 1. Notice period calculation
@@ -417,16 +453,18 @@ export async function calculateFnfDraftCore(
 
   // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
   // Check whether an issued payslip in a finalized/published payroll run covers the exit period up to LWD
-  const { data: lockedRuns } = await db
+  const { data: lockedRuns, error: lockedRunsErr } = await db
     .from("payroll_runs")
     .select("id, period_end")
     .lte("period_start", settlement.last_working_day)
     .gte("period_end", settlement.last_working_day)
     .in("status", ["finalized", "published"]);
+  if (lockedRunsErr)
+    throw dbError(lockedRunsErr, "Could not load payroll runs.");
 
   let lockedSlip: LockedSlip | null = null;
   if (lockedRuns && lockedRuns.length > 0) {
-    const { data: slip } = await db
+    const { data: slip, error: slipErr } = await db
       .from("payslips")
       .select(
         "id, payroll_run_id, gross_pay, basic_wage, hra, deduction_pt, deduction_tds",
@@ -438,6 +476,7 @@ export async function calculateFnfDraftCore(
         lockedRuns.map((r) => r.id),
       )
       .maybeSingle();
+    if (slipErr) throw dbError(slipErr, "Could not load payslips.");
     if (slip) {
       const run = lockedRuns.find((r) => r.id === slip.payroll_run_id);
       lockedSlip = { ...slip, run_period_end: run?.period_end ?? null };
@@ -480,9 +519,11 @@ export async function calculateFnfDraftCore(
       scopeStart === exitMonthStart &&
       settlement.last_working_day === exitMonthEndFull;
 
-    const { data: exitMonthCodes } = await db
+    const { data: exitMonthCodes, error: exitCodesErr } = await db
       .from("attendance_codes")
       .select("id, short_code, payroll_treatment, day_weight");
+    if (exitCodesErr)
+      throw dbError(exitCodesErr, "Could not load attendance codes.");
     const codeTreatmentMap: CodeTreatmentMap = {};
     for (const c of buildCodeTreatmentsSnapshot(exitMonthCodes ?? [])) {
       codeTreatmentMap[c.shortCode] = {
@@ -497,12 +538,14 @@ export async function calculateFnfDraftCore(
       ]),
     );
 
-    const { data: exitMonthEntries } = await db
+    const { data: exitMonthEntries, error: exitEntriesErr } = await db
       .from("attendance_entries")
       .select("employee_id, date, code_id, approval_state, slot")
       .eq("employee_id", employee.id)
       .gte("date", scopeStart)
       .lte("date", settlement.last_working_day);
+    if (exitEntriesErr)
+      throw dbError(exitEntriesErr, "Could not load attendance entries.");
     const approvedEntries = (exitMonthEntries ?? []).filter(
       (e) => e.approval_state === "approved",
     );
@@ -520,12 +563,14 @@ export async function calculateFnfDraftCore(
     // SRV-03: payroll adds the implicit PH (holiday) and WO (week-off) codes for
     // unmarked days (calculatePayrollRun, payroll.functions.ts). Without them
     // every unmarked weekend in the exit month was priced as Loss of Pay.
-    const { data: exitMonthHolidays } = await db
+    const { data: exitMonthHolidays, error: exitHolidaysErr } = await db
       .from("company_holidays")
       .select("date, location_id")
       .eq("is_optional", false)
       .gte("date", exitMonthStart)
       .lte("date", exitMonthEndFull);
+    if (exitHolidaysErr)
+      throw dbError(exitHolidaysErr, "Could not load company holidays.");
     const holidayRows = (exitMonthHolidays ?? []).map((h) => ({
       date: h.date as string,
       location_id: (h.location_id ?? null) as string | null,
@@ -629,25 +674,27 @@ export async function calculateFnfDraftCore(
 
     // ESI coverage is decided on the contractual wage at the start of the ESI Contribution Period
     // (or at joining), never on this month's gross, the same as a payroll run.
-    const { data: salaryHistoryRows, error: historyErr } = await db
-      .from("employee_salary_history")
-      .select("effective_from, base_salary")
-      .eq("employee_id", employee.id);
-    if (historyErr) throw dbError(historyErr, "Could not load salary history.");
     const esiContractualWage = esiContractualWageFor({
       periodEnd: exitMonthEndFull,
       joinDate: employee.join_date ?? null,
       defaultBaseSalary: baseSalary,
-      salaryHistory: (salaryHistoryRows ?? []).map((r) => ({
-        effective_from: String(r.effective_from),
-        base_salary: Number(r.base_salary),
-      })),
+      salaryHistory,
+    });
+    const salarySubPeriods = resolveSalarySubPeriods({
+      periodStart: exitMonthStart,
+      periodEnd: exitMonthEndFull,
+      defaultBaseSalary: baseSalary,
+      salaryHistory,
     });
 
     exitMonthSlip = computePayslip({
       approvedCodes: exitMonthCodesAll,
       scopedDays,
-      baseSalary,
+      baseSalary:
+        salarySubPeriods.length === 1 && salarySubPeriods[0]
+          ? salarySubPeriods[0].baseSalary
+          : baseSalary,
+      salarySubPeriods,
       rule: employeeRule,
       leaveAvailableByCode,
       datedAttendance,
@@ -749,11 +796,14 @@ export async function calculateFnfDraftCore(
 
   let preparerName: string | null = null;
   if (settlement.prepared_by_user_id) {
-    const { data: prepEmp } = await db
+    // Only the name on the document: a failed lookup falls back to the user id.
+    const { data: prepEmp, error: prepEmpErr } = await db
       .from("employees")
       .select("name")
       .eq("user_id", settlement.prepared_by_user_id)
       .maybeSingle();
+    if (prepEmpErr)
+      console.error("[fnf] preparer name lookup failed", prepEmpErr);
     preparerName = prepEmp?.name ?? settlement.prepared_by_user_id;
   }
 
@@ -776,6 +826,8 @@ export async function calculateFnfDraftCore(
     prorated_payable_days: proratedPayableDays,
     prorated_salary_amount: proratedSalary,
     exit_month_already_paid: exitMonthAlreadyPaid,
+    /** Monthly salary in force on the Last Working Day. */
+    base_salary: baseSalary,
     basic_percentage: basicPercentage,
     standard_days: standardDays,
     total_leave_balance: totalLeaveBalance,
@@ -1438,14 +1490,15 @@ async function exitMonthPaidInLockedRun(
   employeeId: string,
   lastWorkingDay: string,
 ): Promise<boolean> {
-  const { data: lockedRuns } = await db
+  const { data: lockedRuns, error: runsErr } = await db
     .from("payroll_runs")
     .select("id")
     .lte("period_start", lastWorkingDay)
     .gte("period_end", lastWorkingDay)
     .in("status", ["finalized", "published"]);
+  if (runsErr) throw dbError(runsErr, "Could not load payroll runs.");
   if (!lockedRuns || lockedRuns.length === 0) return false;
-  const { data: slips } = await db
+  const { data: slips, error: slipsErr } = await db
     .from("payslips")
     .select("id")
     .eq("employee_id", employeeId)
@@ -1453,6 +1506,7 @@ async function exitMonthPaidInLockedRun(
       "payroll_run_id",
       lockedRuns.map((r) => r.id),
     );
+  if (slipsErr) throw dbError(slipsErr, "Could not load payslips.");
   return (slips ?? []).length > 0;
 }
 
@@ -1461,12 +1515,13 @@ async function separationSlipExists(
   employeeId: string,
   lastWorkingDay: string,
 ): Promise<boolean> {
-  const { data } = await db
+  const { data, error } = await db
     .from("payslips")
     .select("id")
     .eq("employee_id", employeeId)
     .eq("disbursement_channel", "off_cycle_settlement")
     .eq("period_start", isoDate(monthStart(lastWorkingDay.slice(0, 7))));
+  if (error) throw dbError(error, "Could not load payslips.");
   return (data ?? []).length > 0;
 }
 
@@ -1546,13 +1601,14 @@ export async function finalizeAndSettleFnfCore(
     await import("@/lib/offboarding.server");
   assertNoticeBuyoutApproved(settlement);
 
-  const { data: employee } = await db
+  const { data: employee, error: empErr } = await db
     .from("employees")
     .select(
       "id, name, offboarding_status, user_id, base_salary, pan, uan, esi_number",
     )
     .eq("id", settlement.employee_id)
     .single();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
 
   if (isArchivedStatus(employee?.offboarding_status)) {
     throw new Error(
@@ -1570,10 +1626,12 @@ export async function finalizeAndSettleFnfCore(
   }
 
   // Clearance gate: refuse while any fnf_clearances row is pending
-  const { data: clearances } = await db
+  const { data: clearances, error: clearancesErr } = await db
     .from("fnf_clearances")
     .select("id, checkpoint_name, status")
     .eq("settlement_id", settlement.id);
+  if (clearancesErr)
+    throw dbError(clearancesErr, "Could not load fnf clearances.");
 
   const pendingClearances = (clearances ?? []).filter(
     (c) => c.status === "pending",
@@ -1586,12 +1644,14 @@ export async function finalizeAndSettleFnfCore(
   }
 
   // Block settle with pending leave on or before LWD
-  const { data: pendingPreLwd } = await db
+  const { data: pendingPreLwd, error: pendingPreLwdErr } = await db
     .from("leave_requests")
     .select("id, date")
     .eq("employee_id", settlement.employee_id)
     .lte("date", settlement.last_working_day)
     .eq("status", "pending");
+  if (pendingPreLwdErr)
+    throw dbError(pendingPreLwdErr, "Could not load leave requests.");
 
   if (pendingPreLwd && pendingPreLwd.length > 0) {
     const dates = pendingPreLwd.map((r) => r.date).join(", ");
@@ -1683,7 +1743,7 @@ export async function finalizeAndSettleFnfCore(
     settlementId: settlement.id,
     employeeId: settlement.employee_id,
     employeeName: employee?.name || recomputed.employee_name || "",
-    baseSalary: Number(employee?.base_salary || 0),
+    baseSalary: recomputed.base_salary,
     draft: recomputed,
   });
 
@@ -1757,11 +1817,12 @@ async function completeSettledFnf(
   actorUserId: string,
 ): Promise<FinalizeResult> {
   const settledAt = String(settlement.settled_at ?? new Date().toISOString());
-  const { data: employee } = await db
+  const { data: employee, error: empErr } = await db
     .from("employees")
     .select("id, name, offboarding_status, base_salary")
     .eq("id", settlement.employee_id)
     .single();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
   // Only an exit still in progress or just archived is finished off. Any other status (for
   // example an employee rehired since) means this old settlement must not touch them again.
   if (!SETTLED_COMPLETABLE_STATUSES.includes(employee?.offboarding_status)) {
@@ -1772,12 +1833,13 @@ async function completeSettledFnf(
       alreadySettled: true,
     };
   }
-  const { data: futurePending } = await db
+  const { data: futurePending, error: futureErr } = await db
     .from("leave_requests")
     .select("id")
     .eq("employee_id", settlement.employee_id)
     .gt("date", settlement.last_working_day)
     .eq("status", "pending");
+  if (futureErr) throw dbError(futureErr, "Could not load leave requests.");
   const slipDone =
     (await separationSlipExists(
       db,
@@ -1826,7 +1888,7 @@ async function completeSettledFnf(
       settlementId: settlement.id,
       employeeId: settlement.employee_id,
       employeeName: employee?.name || recomputed.employee_name || "",
-      baseSalary: Number(employee?.base_salary || 0),
+      baseSalary: recomputed.base_salary,
       draft: recomputed,
     });
   }
@@ -1939,11 +2001,12 @@ async function finalizeStepByStep(
       settlement.last_working_day,
     ))
   ) {
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("pan, uan, esi_number")
       .eq("id", settlement.employee_id)
       .single();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     const { error: slipErr } = await db.from("payslips").insert({
       ...(args.payslip as TablesInsert<"payslips">),
       payroll_run_id: draftRuns?.[0]?.id ?? null,
@@ -1956,17 +2019,20 @@ async function finalizeStepByStep(
   }
 
   // 4. Deactivate the employee and open the alumni window
-  const { data: current } = await db
+  const { data: current, error: currentErr } = await db
     .from("employees")
     .select("offboarding_status")
     .eq("id", settlement.employee_id)
     .single();
+  if (currentErr) throw dbError(currentErr, "Could not load employee details.");
   if (!isArchivedStatus(current?.offboarding_status)) {
-    const { data: fnfSettings } = await db
+    const { data: fnfSettings, error: fnfSettingsErr } = await db
       .from("fnf_settings")
       .select("alumni_portal_days")
       .eq("id", 1)
       .maybeSingle();
+    if (fnfSettingsErr)
+      throw dbError(fnfSettingsErr, "Could not load F&F settings.");
     const allowedDays =
       fnfSettings?.alumni_portal_days ??
       DEFAULT_FNF_SETTINGS.alumni_portal_days;
@@ -1984,23 +2050,26 @@ async function finalizeStepByStep(
   }
 
   // 5. Auto-withdraw pending leave requests after LWD
-  const { data: pendingRequests } = await db
+  const { data: pendingRequests, error: pendingErr } = await db
     .from("leave_requests")
     .select("id, employee_id, date")
     .eq("employee_id", settlement.employee_id)
     .gt("date", settlement.last_working_day)
     .eq("status", "pending");
+  if (pendingErr) throw dbError(pendingErr, "Could not load leave requests.");
 
   if (pendingRequests && pendingRequests.length > 0) {
     const { syncRequest } = await import("@/lib/chain-flow.server");
     for (const req of pendingRequests) {
-      await db.from("leave_request_events").insert({
+      const { error: eventErr } = await db.from("leave_request_events").insert({
         request_id: req.id,
         stage_order: null,
         action: "withdrawn",
         actor_employee_id: settlement.employee_id,
         comment: "Auto-withdrawn upon Full & Final settlement",
       });
+      if (eventErr)
+        throw dbError(eventErr, "Could not record the leave withdrawal.");
       await syncRequest(db, req.id, "withdrawn");
     }
     await notifyAfterLeaveWithdrawn(
@@ -2161,11 +2230,12 @@ export async function alertOverdueFnfSettlementsCore(
   if (recipients.length === 0) return 0;
   let alerted = 0;
   for (const s of overdue) {
-    const { data: sent } = await db
+    const { data: sent, error: sentErr } = await db
       .from("notifications")
       .select("id, created_at")
       .eq("type", FNF_OVERDUE_NOTIFICATION)
       .eq("related_entity_id", s.settlementId);
+    if (sentErr) throw dbError(sentErr, "Could not load notifications.");
     const sentToday = (sent ?? []).some(
       (n) => istDateOf(String(n.created_at ?? "")) === todayIst,
     );
