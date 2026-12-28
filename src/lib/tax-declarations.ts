@@ -188,6 +188,8 @@ export type ResolvedTds = {
     regime: TaxRegime;
     ytdGross: number;
     ytdTdsDeducted: number;
+    ytdBasic: number;
+    ytdHra: number;
     monthsCompleted: number;
     declarations: Partial<TaxDeclarations>;
     currentDate?: string;
@@ -223,6 +225,8 @@ export function resolveTds(params: {
       regime: declaration?.regime ?? "new",
       ytdGross: params.ytd.gross,
       ytdTdsDeducted: params.ytd.tds,
+      ytdBasic: params.ytd.basic,
+      ytdHra: params.ytd.hra,
       monthsCompleted: fiscalMonthIndex(params.periodEnd),
       declarations: declaration ?? {},
       currentDate: params.periodEnd,
@@ -233,6 +237,8 @@ export function resolveTds(params: {
     },
   };
 }
+
+const TDS_RULES_VERSION = "tds-2";
 
 /**
  * Text that goes into the run's input fingerprint, so a declaration edited or a year-to-date total
@@ -252,6 +258,7 @@ export function taxInputFingerprint(
   return rows
     .map((r) =>
       [
+        TDS_RULES_VERSION,
         r.employeeId,
         r.source,
         r.regime,

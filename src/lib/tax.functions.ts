@@ -81,11 +81,12 @@ async function myEmployee(
   supabase: UserClient,
   userId: string,
 ): Promise<{ id: string; name: string }> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("employees")
     .select("id, name")
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load your employee profile.");
   if (!data) throw new Error("No employee profile is linked to your account.");
   return data as { id: string; name: string };
 }
@@ -154,16 +155,14 @@ export function cutoffLabel(
 
 /** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
 async function loadTaxCutoff(db: AdminClient): Promise<string> {
-  try {
-    const { data } = await db
-      .from("company_profile")
-      .select("tax_verification_cutoff_date")
-      .eq("id", 1)
-      .maybeSingle();
-    return normalizeCutoff(data?.tax_verification_cutoff_date);
-  } catch {
-    return DEFAULT_TAX_CUTOFF;
-  }
+  const { data, error } = await db
+    .from("company_profile")
+    .select("tax_verification_cutoff_date")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error)
+    throw dbError(error, "Could not load the tax verification cutoff.");
+  return normalizeCutoff(data?.tax_verification_cutoff_date);
 }
 
 /** The current and next financial year, decided on the IST date. */
@@ -254,7 +253,7 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
       );
     }
     const db = await admin();
-    const [{ data: employee }, { data: row }] = await Promise.all([
+    const [employeeRes, declarationRes] = await Promise.all([
       db.from("employees").select("id, name").eq("id", targetId).maybeSingle(),
       db
         .from("employee_tax_declarations")
@@ -263,6 +262,15 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
         .eq("financial_year", data.financialYear)
         .maybeSingle(),
     ]);
+    if (employeeRes.error)
+      throw dbError(employeeRes.error, "Could not load the employee.");
+    if (declarationRes.error)
+      throw dbError(
+        declarationRes.error,
+        "Could not load the tax declaration.",
+      );
+    const employee = employeeRes.data;
+    const row = declarationRes.data;
     if (!employee) throw new Error("Employee not found.");
     const cutoff = await loadTaxCutoff(db);
 
@@ -372,13 +380,14 @@ export const downloadForm16 = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: me } = await db
+    const { data: me, error: meErr } = await db
       .from("employees")
       .select(
         "id, offboarding_status, alumni_access_until, last_working_day, exit_date",
       )
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not load your employee profile.");
     const isHr = await hasOrgPermission(context.supabase, "salary.view");
     const targetId = data.employeeId ?? me?.id ?? null;
     if (!targetId)
@@ -448,12 +457,13 @@ export async function handleUploadTaxProof(
   assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
   assertStoredDocumentRef(data.fileUrl, employeeId);
 
-  const { data: decl } = await db
+  const { data: decl, error: declErr } = await db
     .from("employee_tax_declarations")
     .select("id, proof_documents")
     .eq("employee_id", employeeId)
     .eq("financial_year", data.financialYear)
     .maybeSingle();
+  if (declErr) throw dbError(declErr, "Could not load the tax declaration.");
 
   // proof_documents is a Json column; the rows were written by this module.
   const existingDocs: TaxProofDocument[] = Array.isArray(decl?.proof_documents)

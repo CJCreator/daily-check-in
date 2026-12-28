@@ -394,6 +394,13 @@ export function calculateProjectedMonthlyTds(params: {
   declarations?: Partial<TaxDeclarations> | undefined;
   basicWageMonthly?: number | undefined;
   hraMonthly?: number | undefined;
+  /**
+   * Basic and HRA already paid this financial year (before this month). When given, the year's
+   * basic and HRA are projected like gross: paid so far + this month's x months remaining.
+   * When left out, the month's figure x 12 is used (year-end callers pass the year's total / 12).
+   */
+  ytdBasic?: number | undefined;
+  ytdHra?: number | undefined;
   employerNpsMonthly?: number | undefined;
   /** Professional Tax already deducted this financial year (before this month). */
   ytdPt?: number | undefined;
@@ -412,6 +419,8 @@ export function calculateProjectedMonthlyTds(params: {
     declarations,
     basicWageMonthly,
     hraMonthly,
+    ytdBasic,
+    ytdHra,
     employerNpsMonthly = 0,
     ytdPt = 0,
     ptMonthly = 0,
@@ -472,10 +481,14 @@ export function calculateProjectedMonthlyTds(params: {
 
   const basicMonthly =
     basicWageMonthly !== undefined ? basicWageMonthly : currentMonthGross * 0.5;
-  const annualBasic = basicMonthly * 12;
+  const annualBasic =
+    ytdBasic !== undefined
+      ? ytdBasic + basicMonthly * monthsRemaining
+      : basicMonthly * 12;
 
   const hraM = hraMonthly !== undefined ? hraMonthly : currentMonthGross * 0.2;
-  const annualHra = hraM * 12;
+  const annualHra =
+    ytdHra !== undefined ? ytdHra + hraM * monthsRemaining : hraM * 12;
 
   const annualTaxResult = calculateAnnualIncomeTax({
     grossSalary: projectedAnnualGross,

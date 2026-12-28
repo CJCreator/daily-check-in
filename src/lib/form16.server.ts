@@ -117,27 +117,32 @@ export async function renderForm16(
       `There are no published payslips for ${financialYear}, so there is no Form 16 to download.`,
     );
 
-  const [
-    { data: employee },
-    { data: profile },
-    { data: declaration },
-    previousByEmployee,
-  ] = await Promise.all([
-    db
-      .from("employees")
-      .select("name, pan, employee_code")
-      .eq("id", employeeId)
-      .maybeSingle(),
-    db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
-    db
-      .from("employee_tax_declarations")
-      .select("*")
-      .eq("employee_id", employeeId)
-      .eq("financial_year", financialYear)
-      .maybeSingle(),
-    // Missing table (before migration 0126) means no previous employer income.
-    loadPreviousEmployerIncome(db, [employeeId], financialYear),
-  ]);
+  const [employeeRes, profileRes, declarationRes, previousByEmployee] =
+    await Promise.all([
+      db
+        .from("employees")
+        .select("name, pan, employee_code")
+        .eq("id", employeeId)
+        .maybeSingle(),
+      db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
+      db
+        .from("employee_tax_declarations")
+        .select("*")
+        .eq("employee_id", employeeId)
+        .eq("financial_year", financialYear)
+        .maybeSingle(),
+      // Missing table (before migration 0126) means no previous employer income.
+      loadPreviousEmployerIncome(db, [employeeId], financialYear),
+    ]);
+  if (employeeRes.error)
+    throw dbError(employeeRes.error, "Could not load the employee.");
+  if (profileRes.error)
+    throw dbError(profileRes.error, "Could not load the company profile.");
+  if (declarationRes.error)
+    throw dbError(declarationRes.error, "Could not load the tax declaration.");
+  const employee = employeeRes.data;
+  const profile = profileRes.data;
+  const declaration = declarationRes.data;
   if (!employee) throw new Error("Employee not found.");
 
   const declared = Boolean(declaration);

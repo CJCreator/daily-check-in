@@ -234,11 +234,12 @@ async function productionDeps(context: {
       requireOrgPermission(context.supabase, perm, message),
     actorUserId: context.userId,
     employeeName: async (employeeId) => {
-      const { data } = await db
+      const { data, error } = await db
         .from("employees")
         .select("name")
         .eq("id", employeeId)
         .maybeSingle<{ name: string | null }>();
+      if (error) throw dbError(error, "Could not load the employee.");
       return data ? String(data.name ?? "") : null;
     },
     load: async (employeeId, financialYear) => {
