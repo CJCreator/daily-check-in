@@ -4,6 +4,7 @@ import {
   handleUploadTaxProof,
   handleVerifyTaxDeclaration,
 } from "@/lib/tax.functions";
+import { NOTHING_APPROVED } from "../fixtures/tax-amounts";
 
 describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audited Proofs)", () => {
   describe("calculateProjectedMonthlyTds Cutoff Switching & Deduction Rules", () => {
@@ -370,6 +371,7 @@ describe("Ticket 11: Two-Tier Tax Investment Verification (Provisional vs Audite
           employeeId: "emp-303",
           financialYear: "2026-27",
           verifiedAmounts: {
+            ...NOTHING_APPROVED,
             section_80c: 120000,
             section_80d: 20000,
           },

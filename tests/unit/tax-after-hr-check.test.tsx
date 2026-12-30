@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { NOTHING_APPROVED } from "../fixtures/tax-amounts";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { DeclarationForm } from "@/features/tax/components/DeclarationForm";
 import { calculateProjectedMonthlyTds } from "@/lib/tax";
@@ -52,7 +53,7 @@ const check = (client: unknown) =>
   handleVerifyTaxDeclaration(client, "emp-hr", "user-hr", {
     employeeId: "emp-1",
     financialYear: FY,
-    verifiedAmounts: { annual_rent_paid: 480000 },
+    verifiedAmounts: { ...NOTHING_APPROVED, annual_rent_paid: 480000 },
     verificationStatus: "verified",
   });
 
@@ -154,7 +155,7 @@ describe("HR saving from an older copy of the form", () => {
     handleVerifyTaxDeclaration(client, "emp-hr", "user-hr", {
       employeeId: "emp-1",
       financialYear: FY,
-      verifiedAmounts: { annual_rent_paid: 480000 },
+      verifiedAmounts: { ...NOTHING_APPROVED, annual_rent_paid: 480000 },
       verificationStatus: "verified",
       seenUpdatedAt: updatedAt,
     });

@@ -8,6 +8,7 @@ import {
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import { handleVerifyTaxDeclaration } from "@/lib/tax.functions";
+import { NOTHING_APPROVED } from "../fixtures/tax-amounts";
 
 type Row = Record<string, unknown>;
 
@@ -76,7 +77,7 @@ const verify = (db: unknown, note: string | null = REASON) =>
   handleVerifyTaxDeclaration(db, "emp-hr", "user-hr", {
     employeeId: "emp-1",
     financialYear: "2026-27",
-    verifiedAmounts: { section_80c: 0 },
+    verifiedAmounts: NOTHING_APPROVED,
     verificationStatus: "partially_verified",
     note,
   });

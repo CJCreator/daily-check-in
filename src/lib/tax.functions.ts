@@ -11,6 +11,7 @@ import {
   DEFAULT_DECLARATION,
   financialYearOf,
   isFinancialYear,
+  approvedAmounts,
   normalizeDeclaration,
   proofSizeProblem,
   TAX_PROOF_MAX_BYTES,
@@ -595,6 +596,21 @@ export async function handleUploadTaxProof(
   return { ok: true as const, document: newDoc };
 }
 
+const APPROVED_KEYS = [
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "annual_rent_paid",
+  "other_exemptions",
+] as const;
+const REFUSED_AMOUNTS = Object.fromEntries(
+  APPROVED_KEYS.map((key) => [key, 0]),
+);
+
 export async function handleVerifyTaxDeclaration(
   dbInput: unknown,
   verifierEmployeeId: string,
@@ -624,52 +640,21 @@ export async function handleVerifyTaxDeclaration(
       "You can't verify your own tax declaration. Ask another HR person.",
     );
   }
-  const badAmount = Object.values(data.verifiedAmounts).some(
-    (value) => !Number.isFinite(Number(value)) || Number(value) < 0,
+  // A refusal approves nothing, whatever the screen sent.
+  const approved = approvedAmounts(
+    data.verificationStatus === "rejected"
+      ? REFUSED_AMOUNTS
+      : data.verifiedAmounts,
   );
-  if (badAmount)
-    throw new Error("Approved amounts must be numbers, zero or more.");
   const db = dbInput as AdminClient;
 
   const now = new Date().toISOString();
 
   const patch = {
-    section_80c_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80c ?? 0),
-    ),
-    section_80d_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80d ?? 0),
-    ),
-    section_80ccd_1b_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80ccd_1b ?? 0),
-    ),
-    section_80e_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80e ?? 0),
-    ),
-    section_80g_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80g ?? 0),
-    ),
-    section_80tta_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_80tta ?? 0),
-    ),
-    section_24b_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.section_24b ?? 0),
-    ),
-    annual_rent_paid_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.annual_rent_paid ?? 0),
-    ),
-    other_exemptions_verified: Math.max(
-      0,
-      Number(data.verifiedAmounts.other_exemptions ?? 0),
-    ),
+    ...(approved as Record<
+      `${(typeof APPROVED_KEYS)[number]}_verified`,
+      number
+    >),
     verification_status: data.verificationStatus,
     verified_by: verifierEmployeeId,
     verified_at: now,
