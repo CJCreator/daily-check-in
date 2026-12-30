@@ -101,7 +101,7 @@ export type TaxComputationResult = {
   totalAnnualTax: number;
 };
 
-type ProjectedTdsResult = {
+export type ProjectedTdsResult = {
   monthlyTds: number;
   projectedAnnualGross: number;
   annualTaxResult: TaxComputationResult;
@@ -109,6 +109,8 @@ type ProjectedTdsResult = {
   ytdTdsDeducted: number;
   monthsRemaining: number;
   remainingTaxToDeduct: number;
+  /** The declaration the tax was worked out on: approved amounts where they apply. */
+  declarationsUsed: Partial<TaxDeclarations> | undefined;
 };
 
 /**
@@ -607,6 +609,7 @@ export function calculateProjectedMonthlyTds(params: {
     ytdTdsDeducted,
     monthsRemaining,
     remainingTaxToDeduct,
+    declarationsUsed: effectiveDeclarations,
   };
 }
 

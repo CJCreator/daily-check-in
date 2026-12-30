@@ -10,8 +10,8 @@ import {
   taxTableWarning,
   type Form16Document,
   type Form16EmployerDetails,
-  type TaxComputationResult,
   type TaxDeclarations,
+  type ProjectedTdsResult,
   type TaxRegime,
 } from "@/lib/tax";
 import {
@@ -82,6 +82,18 @@ type Form16Result = {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** The boxes that make up the Chapter VI-A, home loan and other-exemption figures. */
+const CHAPTER_VIA_KEYS = [
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "other_exemptions",
+] as const;
+
 /** The TDS engine's year-end tax on these totals. `isPostCutoff` undefined lets the engine decide. */
 function yearEndTax(params: {
   gross: number;
@@ -97,7 +109,7 @@ function yearEndTax(params: {
   isPostCutoff?: boolean;
   employerNpsForYear?: number;
   financialYear: string;
-}): TaxComputationResult {
+}): ProjectedTdsResult {
   return calculateProjectedMonthlyTds({
     financialYear: params.financialYear,
     ytdGross: params.gross,
@@ -117,7 +129,7 @@ function yearEndTax(params: {
     currentDate: params.lastPeriodEnd,
     cutoffDate: params.cutoffDate,
     isPostCutoff: params.isPostCutoff,
-  }).annualTaxResult;
+  });
 }
 
 export function buildForm16(input: Form16Input): Form16Result {
@@ -179,7 +191,7 @@ export function buildForm16(input: Form16Input): Form16Result {
     cutoffDate: input.cutoffDate || "02-15",
     employerNpsForYear: input.employerNpsForYear ?? 0,
   };
-  const tax = yearEndTax(common);
+  const { annualTaxResult: tax, declarationsUsed } = yearEndTax(common);
   // The figures as claimed, to tell whether HR's check or the cut-off removed anything.
   const asDeclared = yearEndTax({
     ...common,
@@ -188,9 +200,15 @@ export function buildForm16(input: Form16Input): Form16Result {
       verification_status: "pending",
     },
     isPostCutoff: false,
-  });
+  }).annualTaxResult;
+  // Section by section: an amount approved under another box leaves the total unchanged.
   const chapterViaTotalOnly =
-    tax.chapterViADeductions !== asDeclared.chapterViADeductions;
+    input.regime === "old" &&
+    CHAPTER_VIA_KEYS.some(
+      (key) =>
+        Number(declarationsUsed?.[key] ?? 0) !==
+        Number(input.declarations?.[key] ?? 0),
+    );
   const verifiedAmountsOnly =
     chapterViaTotalOnly ||
     tax.hraExemption !== asDeclared.hraExemption ||
