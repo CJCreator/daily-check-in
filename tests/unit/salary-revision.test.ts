@@ -541,3 +541,72 @@ describe("wiring", () => {
     expect(hook).toContain("reviseSalary");
   });
 });
+
+describe("item 4: arrears follow the days actually paid", () => {
+  /** A full month at 60,000 with 10 unpaid days paid 40,000. */
+  const paidSlip = (gross: number, overtime = 0) => ({
+    gross_pay: gross,
+    overtime_allowance: overtime,
+    base_salary: 60000,
+    payable_days: 20,
+  });
+  const base = {
+    employee: { ...EMP, baseSalary: 60000 },
+    effectiveFrom: "2026-09-01",
+  };
+
+  it("a 10,000 raise on a month with 10 unpaid days adds 6,666.67", () => {
+    const p = ok(
+      plan({
+        ...base,
+        newBaseSalary: 70000,
+        paidRuns: [{ ...SEP, payslip: paidSlip(40000) }],
+      }),
+    );
+    expect(p.arrears.map((a) => [a.direction, a.amount])).toEqual([
+      ["credit", 6666.67],
+    ]);
+    expect(p.arrears[0]!.reason).toContain("20 payable days");
+  });
+
+  it("a cut recovers only the paid share, across months, overtime left out", () => {
+    const p = ok(
+      plan({
+        ...base,
+        newBaseSalary: 50000,
+        paidRuns: [
+          { ...SEP, payslip: paidSlip(40000) },
+          { ...OCT, payslip: paidSlip(63000, 3000) },
+        ],
+      }),
+    );
+    expect(p.arrears.map((a) => [a.direction, a.amount])).toEqual([
+      ["deduction", 6666.67],
+      ["deduction", 10000],
+    ]);
+  });
+
+  it("a month paid nothing raises no arrears", () => {
+    const p = ok(
+      plan({
+        ...base,
+        newBaseSalary: 70000,
+        paidRuns: [{ ...SEP, payslip: { ...paidSlip(0), payable_days: 0 } }],
+      }),
+    );
+    expect(p.arrears).toEqual([]);
+  });
+
+  it("a joiner's month is not prorated twice", () => {
+    // Joined 16 September, paid all 15 days: 30,000 of 60,000.
+    const p = ok(
+      plan({
+        employee: { ...EMP, baseSalary: 60000, joinDate: "2026-09-16" },
+        effectiveFrom: "2026-09-16",
+        newBaseSalary: 70000,
+        paidRuns: [{ ...SEP, payslip: paidSlip(30000) }],
+      }),
+    );
+    expect(p.arrears.map((a) => a.amount)).toEqual([5000]);
+  });
+});
