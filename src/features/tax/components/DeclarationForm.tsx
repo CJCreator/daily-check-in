@@ -109,7 +109,7 @@ const MONEY_KEYS = [
   "section_24b",
   "annual_rent_paid",
   "other_exemptions",
-];
+] as const;
 
 function cleanForm(
   form: Record<string, string | boolean | number>,
@@ -215,44 +215,16 @@ export function DeclarationForm({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
-  const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => ({
-    section_80c:
-      Number(initial.section_80c_verified ?? 0) > 0
-        ? Number(initial.section_80c_verified)
-        : Number(initial.section_80c ?? 0),
-    section_80d:
-      Number(initial.section_80d_verified ?? 0) > 0
-        ? Number(initial.section_80d_verified)
-        : Number(initial.section_80d ?? 0),
-    section_80ccd_1b:
-      Number(initial.section_80ccd_1b_verified ?? 0) > 0
-        ? Number(initial.section_80ccd_1b_verified)
-        : Number(initial.section_80ccd_1b ?? 0),
-    section_80e:
-      Number(initial.section_80e_verified ?? 0) > 0
-        ? Number(initial.section_80e_verified)
-        : Number(initial.section_80e ?? 0),
-    section_80g:
-      Number(initial.section_80g_verified ?? 0) > 0
-        ? Number(initial.section_80g_verified)
-        : Number(initial.section_80g ?? 0),
-    section_80tta:
-      Number(initial.section_80tta_verified ?? 0) > 0
-        ? Number(initial.section_80tta_verified)
-        : Number(initial.section_80tta ?? 0),
-    section_24b:
-      Number(initial.section_24b_verified ?? 0) > 0
-        ? Number(initial.section_24b_verified)
-        : Number(initial.section_24b ?? 0),
-    annual_rent_paid:
-      Number(initial.annual_rent_paid_verified ?? 0) > 0
-        ? Number(initial.annual_rent_paid_verified)
-        : Number(initial.annual_rent_paid ?? 0),
-    other_exemptions:
-      Number(initial.other_exemptions_verified ?? 0) > 0
-        ? Number(initial.other_exemptions_verified)
-        : Number(initial.other_exemptions ?? 0),
-  }));
+  const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => {
+    // Once HR has checked, an approved amount of 0 is an answer, not an empty box.
+    const pending = (initial.verification_status ?? "pending") === "pending";
+    return Object.fromEntries(
+      MONEY_KEYS.map((key) => [
+        key,
+        Number(initial[pending ? key : (`${key}_verified` as const)] ?? 0),
+      ]),
+    );
+  });
   const [hrNote, setHrNote] = useState<string>("");
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
