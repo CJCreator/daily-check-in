@@ -38,6 +38,7 @@ import {
   cutoffLabel,
   getTaxProofLink,
   isDeclarationLocked,
+  proofCutoffDate,
   storeTaxProofFile,
   uploadTaxProof,
   verifyTaxDeclaration,
@@ -466,6 +467,11 @@ export function DeclarationForm({
     financialYear,
   });
 
+  // As in pay: from the cut-off day, claims HR never checked count as zero.
+  const pastCutoff =
+    financialYear !== undefined &&
+    getTodayInIst() >= proofCutoffDate(financialYear, cutoff);
+
   const oldRegimeSim = calculateProjectedMonthlyTds({
     ytdGross: 0,
     ytdTdsDeducted: 0,
@@ -474,6 +480,7 @@ export function DeclarationForm({
     regime: "old",
     declarations: currentDeclarations,
     financialYear,
+    isPostCutoff: pastCutoff,
   });
   const tableWarning = financialYear
     ? taxTableWarning(financialYear, isHr)
@@ -588,6 +595,12 @@ export function DeclarationForm({
             {checked && (
               <p className="text-xs text-muted-foreground">
                 Old regime figures use the amounts HR approved.
+              </p>
+            )}
+            {!checked && pastCutoff && (
+              <p className="text-xs text-muted-foreground">
+                The cut-off has passed, so old regime figures count only amounts
+                HR approved.
               </p>
             )}
           </div>
