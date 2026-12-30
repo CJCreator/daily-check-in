@@ -6,7 +6,7 @@ Reference for the CheckInDaily test layout, commands, coverage gate, and CI work
 
 | Directory            | Count                                  | Purpose                                                                                                |
 | -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `tests/unit/`        | 267 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
+| `tests/unit/`        | 268 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
 | `tests/integration/` | 53 files (39 `real-db-*.test.ts`)      | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
 | `tests/perf/`        | 3 files                                | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
 | `tests/e2e/`         | 17 specs (two in `mobile/`)            | Playwright browser journeys against mock Supabase fixtures                                             |
@@ -91,11 +91,11 @@ bun run test:integration
 
 ## Continuous integration (`.github/workflows/ci.yml`)
 
-| Job              | Steps and configuration                                                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `check`          | `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets`                                          |
-| `database-tests` | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                       |
-| `browser-tests`  | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure |
-| `ci-passed`      | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                   |
+| Job              | Steps and configuration                                                                                                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`          | `bun install --frozen-lockfile`, `bun audit` (fails on high and critical notices), `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets` |
+| `database-tests` | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                                |
+| `browser-tests`  | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure          |
+| `ci-passed`      | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                            |
 
 CI does **not** run `test:coverage`, `test:visual`, or the `quarantine` project.
