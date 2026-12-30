@@ -1,7 +1,15 @@
 /**
  * A failed read of the job log must show as a failure, never as jobs that have not run yet (item 62).
  */
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -10,7 +18,12 @@ import { scheduledJobRunsQuery } from "@/lib/data";
 import { gatherSnapshot } from "@/lib/go-live.functions";
 import { GO_LIVE_JOBS } from "@/lib/go-live-types";
 
-spyOn(console, "error").mockImplementation(() => {});
+// The unit files share one process, so the quietened console is handed back afterwards.
+let quiet: { mockRestore: () => void };
+beforeAll(() => {
+  quiet = spyOn(console, "error").mockImplementation(() => {});
+});
+afterAll(() => quiet.mockRestore());
 
 const FAILURE = { code: "08006", message: "db down" };
 

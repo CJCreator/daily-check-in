@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import { callTransition } from "@/lib/chain-flow.server";
 import { asRole, testDbUrl } from "../fixtures/real-db";
@@ -29,7 +29,11 @@ async function whatTheApproverReads(tx: any, id: string, action: string) {
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "refusals an approver reads (item 61)",
   () => {
-    spyOn(console, "error").mockImplementation(() => {});
+    let quiet: { mockRestore: () => void };
+    beforeAll(() => {
+      quiet = spyOn(console, "error").mockImplementation(() => {});
+    });
+    afterAll(() => quiet.mockRestore());
     test("own request", async () => {
       const said = await asRole(
         "authenticated",
