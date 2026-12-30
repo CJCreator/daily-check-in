@@ -6,10 +6,10 @@ Reference for the CheckInDaily test layout, commands, coverage gate, and CI work
 
 | Directory            | Count                                  | Purpose                                                                                                |
 | -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `tests/unit/`        | 268 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
-| `tests/integration/` | 53 files (39 `real-db-*.test.ts`)      | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
+| `tests/unit/`        | 270 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
+| `tests/integration/` | 54 files (40 `real-db-*.test.ts`)      | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
 | `tests/perf/`        | 3 files                                | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
-| `tests/e2e/`         | 17 specs (two in `mobile/`)            | Playwright browser journeys against mock Supabase fixtures                                             |
+| `tests/e2e/`         | 18 specs (two in `mobile/`)            | Playwright browser journeys against mock Supabase fixtures                                             |
 | `tests/a11y/`        | 3 specs                                | `accessibility.spec.ts`, `landing.spec.ts`, and `mobile-core.spec.ts` (axe-core)                       |
 | `tests/quality/`     | 2 specs                                | `design-quality.spec.ts` and `state-coverage.spec.ts`                                                  |
 | `tests/visual/`      | 1 spec, 30 `*-linux.png` baselines     | `screens.spec.ts` and `tests/visual/baselines/*-linux.png`                                             |
@@ -64,7 +64,7 @@ Key fixture files:
 
 ## Real-Postgres tests
 
-The 39 `tests/integration/real-db-*.test.ts` files, `apply-migrations.test.ts`, and `payroll-overlap-db.test.ts` skip locally unless `TEST_DATABASE_URL` is set. When `CI=true`, missing `TEST_DATABASE_URL` causes failure instead of skipping.
+The 40 `tests/integration/real-db-*.test.ts` files, `apply-migrations.test.ts`, and `payroll-overlap-db.test.ts` skip locally unless `TEST_DATABASE_URL` is set. When `CI=true`, missing `TEST_DATABASE_URL` causes failure instead of skipping.
 
 Run them only against a local throwaway Postgres container (never your local Supabase dev database):
 
