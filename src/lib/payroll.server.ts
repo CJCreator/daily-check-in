@@ -947,6 +947,7 @@ async function calculatePayrollRunBody(
     codes: (codes ?? []) as any[],
     codeTreatmentMap,
     year: runYear,
+    from: run.period_start,
     asOf: run.period_end,
   });
 

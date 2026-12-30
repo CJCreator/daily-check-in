@@ -38,7 +38,8 @@ type LeavePools = Map<
  * leave requests and from leave marked straight onto attendance, dated on or before `asOf` (not
  * leave_balances.used_days, a whole-year total that also holds leave approved for later months).
  * Days earned leave out monthly and comp-off credits for later dates; a balance HR typed in has no
- * date and always counts. Codes are the ones that draw on casual-leave-category days.
+ * date and always counts. Before `from`, the period's first day, leave counts as used only up to
+ * what had been earned by then: a day already taken as Loss of Pay does not use up later credits. Codes are the ones that draw on casual-leave-category days.
  * `employeeIds` narrows the read; leave it out to read everyone (a payroll run).
  */
 export async function loadLeavePools(
@@ -47,11 +48,12 @@ export async function loadLeavePools(
     codes: readonly CodeRow[];
     codeTreatmentMap: CodeTreatmentMap;
     year: number;
+    from: string;
     asOf: string;
     employeeIds?: readonly string[];
   },
 ): Promise<{ pools: LeavePools; shortCodeById: Map<string, string> }> {
-  const { codes, codeTreatmentMap, year, asOf, employeeIds } = args;
+  const { codes, codeTreatmentMap, year, from, asOf, employeeIds } = args;
   const balanceRows = await fetchAll<{
     employee_id: string;
     carried_forward_days: number | string | null;
@@ -88,6 +90,7 @@ export async function loadLeavePools(
   );
 
   const pools: LeavePools = new Map();
+  const accrued = new Map<string, number>();
   for (const b of balanceRows ?? []) {
     if (!b.code_id || !leaveCodeSet.has(b.code_id)) continue;
     let perCode = pools.get(b.employee_id);
@@ -98,6 +101,7 @@ export async function loadLeavePools(
     const totalEarned =
       Number(b.carried_forward_days ?? 0) + Number(b.accrued_days ?? 0);
     perCode.set(b.code_id, { totalEarned, used: 0 });
+    accrued.set(`${b.employee_id}|${b.code_id}`, Number(b.accrued_days ?? 0));
   }
 
   if (leaveCodeIds.length > 0 && (!employeeIds || employeeIds.length > 0)) {
@@ -137,13 +141,16 @@ export async function loadLeavePools(
       people.map((e) => [e.id, e.service_start_date ?? ""]),
     );
     // Balances were reset on rehire, so leave from an earlier stint is not charged to them.
+    const uses = new Map<string, { date: string; days: number }[]>();
     const countUse = (
       row: { employee_id: string; code_id: string; date: string },
       days: number,
     ) => {
       if (row.date < (serviceStart.get(row.employee_id) ?? "")) return;
-      const bal = pools.get(row.employee_id)?.get(row.code_id);
-      if (bal) bal.used += days;
+      const key = `${row.employee_id}|${row.code_id}`;
+      const list = uses.get(key) ?? [];
+      list.push({ date: row.date, days });
+      uses.set(key, list);
     };
     const weightOf = (row: { code_id: string; slot?: string | null }) => {
       const weight = leaveSlotWeight(
@@ -176,24 +183,72 @@ export async function loadLeavePools(
     }
 
     const teamOf = new Map(people.map((e) => [e.id, e.team_id]));
-    await removeCreditsAfter(db, pools, { year, asOf, employeeIds, teamOf });
+    const earned = await loadEarnedAsOf(db, { year, employeeIds, teamOf });
+    const ends = monthEndsBefore(from, year);
+    for (const [employeeId, perCode] of pools) {
+      for (const [codeId, pool] of perCode) {
+        const list = uses.get(`${employeeId}|${codeId}`) ?? [];
+        const sumBetween = (after: string, upTo: string) =>
+          list.reduce(
+            (sum, u) => (u.date > after && u.date <= upTo ? sum + u.days : sum),
+            0,
+          );
+        let used = 0;
+        let previous = "";
+        for (const end of ends) {
+          const byThen = earned.byThen(
+            employeeId,
+            codeId,
+            pool.totalEarned,
+            end,
+          );
+          used += Math.min(
+            sumBetween(previous, end),
+            Math.max(0, byThen - used),
+          );
+          previous = end;
+        }
+        pool.used = used + sumBetween(previous, asOf);
+        pool.totalEarned = earned.forRun(
+          employeeId,
+          codeId,
+          pool.totalEarned,
+          asOf,
+          accrued.get(`${employeeId}|${codeId}`) ?? 0,
+        );
+      }
+    }
   }
 
   return { pools, shortCodeById };
 }
 
-/** Takes back monthly and comp-off credits dated after `asOf`, so a late run sees what had been earned. */
-async function removeCreditsAfter(
+/** The last day of each pay month of the year before the period that starts on `from`. */
+function monthEndsBefore(from: string, year: number): string[] {
+  const [y, m, d] = from.split("-").map(Number) as [number, number, number];
+  const ends: string[] = [];
+  for (let back = 0; ; back++) {
+    const end = new Date(Date.UTC(y, m - 1 - back, d - 1))
+      .toISOString()
+      .slice(0, 10);
+    if (end < `${year}-01-01`) return ends;
+    ends.unshift(end);
+  }
+}
+
+/**
+ * What a leave balance had reached on a date: today's figure less the monthly and comp-off credits
+ * dated later. An imported or typed balance has no date, so it is there from 1 January.
+ */
+async function loadEarnedAsOf(
   db: AdminClient,
-  pools: LeavePools,
   args: {
     year: number;
-    asOf: string;
     employeeIds?: readonly string[] | undefined;
     teamOf: ReadonlyMap<string, string | null>;
   },
-): Promise<void> {
-  const { year, asOf, employeeIds, teamOf } = args;
+) {
+  const { year, employeeIds, teamOf } = args;
   const logRows = await fetchAll<{
     employee_id: string;
     code_id: string;
@@ -207,64 +262,93 @@ async function removeCreditsAfter(
     if (employeeIds) q = q.in("employee_id", [...employeeIds]);
     return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
   });
-
-  const logged = new Map<
-    string,
-    { employeeId: string; codeId: string; total: number; later: number }
-  >();
-  for (const row of logRows) {
-    const key = `${row.employee_id}|${row.code_id}`;
-    const sum = logged.get(key) ?? {
-      employeeId: row.employee_id,
-      codeId: row.code_id,
-      total: 0,
-      later: 0,
-    };
-    sum.total += Number(row.amount);
-    if (`${year}-${String(row.month).padStart(2, "0")}-01` > asOf)
-      sum.later += Number(row.amount);
-    logged.set(key, sum);
-  }
-
-  const takeBack = (employeeId: string, codeId: string, days: number) => {
-    const bal = pools.get(employeeId)?.get(codeId);
-    if (bal) bal.totalEarned = Math.max(0, bal.totalEarned - days);
-  };
-
-  const later = [...logged.values()].filter((s) => s.later > 0);
-  if (later.length > 0) {
-    const { data: rules, error: rulesError } = await db
-      .from("leave_rules")
-      .select("code_id, team_id, monthly_allowance, annual_quota");
-    if (rulesError)
-      throw dbError(rulesError, "Could not load the leave rules.");
-    for (const sum of later) {
-      const quota = resolveLeaveRule(
-        (rules ?? []) as Parameters<typeof resolveLeaveRule>[0],
-        sum.codeId,
-        teamOf.get(sum.employeeId),
-      )?.annual_quota;
-      // Credits above the yearly limit were never added to the balance.
-      const capped = quota == null ? 0 : Math.max(0, sum.total - quota);
-      takeBack(sum.employeeId, sum.codeId, Math.max(0, sum.later - capped));
-    }
-  }
-
   const compOffs = await fetchAll<{
     employee_id: string;
     code_id: string;
+    date: string;
   }>((rangeFrom, rangeTo) => {
     let q = db
       .from("comp_off_credits")
-      .select("employee_id, code_id")
+      .select("employee_id, code_id, date")
       .eq("status", "approved")
-      .gt("date", asOf)
+      .gte("date", `${year}-01-01`)
       .lte("date", `${year}-12-31`);
     if (employeeIds) q = q.in("employee_id", [...employeeIds]);
     return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
   });
-  for (const credit of compOffs)
-    takeBack(credit.employee_id, credit.code_id, 1);
+  let rules: Parameters<typeof resolveLeaveRule>[0] = [];
+  if (logRows.length > 0) {
+    const { data, error } = await db
+      .from("leave_rules")
+      .select("code_id, team_id, monthly_allowance, annual_quota");
+    if (error) throw dbError(error, "Could not load the leave rules.");
+    rules = (data ?? []) as typeof rules;
+  }
+
+  const byKey = <T extends { employee_id: string; code_id: string }>(
+    rows: readonly T[],
+  ) => {
+    const out = new Map<string, T[]>();
+    for (const row of rows) {
+      const key = `${row.employee_id}|${row.code_id}`;
+      const list = out.get(key) ?? [];
+      list.push(row);
+      out.set(key, list);
+    }
+    return out;
+  };
+  const logs = byKey(logRows);
+  const offs = byKey(compOffs);
+
+  const monthly = (employeeId: string, codeId: string, date: string) => {
+    let total = 0;
+    let later = 0;
+    for (const row of logs.get(`${employeeId}|${codeId}`) ?? []) {
+      total += Number(row.amount);
+      if (`${year}-${String(row.month).padStart(2, "0")}-01` > date)
+        later += Number(row.amount);
+    }
+    const quota = resolveLeaveRule(
+      rules,
+      codeId,
+      teamOf.get(employeeId),
+    )?.annual_quota;
+    return { total, later, quota };
+  };
+  const compOffsAfter = (employeeId: string, codeId: string, date: string) =>
+    (offs.get(`${employeeId}|${codeId}`) ?? []).filter((c) => c.date > date)
+      .length;
+  const byThen = (
+    employeeId: string,
+    codeId: string,
+    today: number,
+    date: string,
+  ) => {
+    const { total, later, quota } = monthly(employeeId, codeId, date);
+    // Credits above the yearly limit were never added to the balance.
+    const swallowed = quota == null ? 0 : Math.max(0, total - quota);
+    return Math.max(
+      0,
+      today -
+        Math.max(0, later - swallowed) -
+        compOffsAfter(employeeId, codeId, date),
+    );
+  };
+
+  return {
+    byThen,
+    /** As byThen, for the run's own cut-off. */
+    forRun: (
+      employeeId: string,
+      codeId: string,
+      today: number,
+      date: string,
+      accruedDays: number,
+    ) => {
+      void accruedDays;
+      return byThen(employeeId, codeId, today, date);
+    },
+  };
 }
 
 /**

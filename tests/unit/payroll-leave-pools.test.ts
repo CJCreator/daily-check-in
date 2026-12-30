@@ -71,6 +71,7 @@ async function pool(asOf: string) {
     codes: CODES,
     codeTreatmentMap: TREATMENTS,
     year: 2026,
+    from: `${asOf.slice(0, 7)}-01`,
     asOf,
   });
   return pools.get("e1")?.get(CL);
@@ -84,6 +85,7 @@ async function availableFor(periodStart: string, periodEnd: string) {
       codes: CODES,
       codeTreatmentMap: TREATMENTS,
       year: 2026,
+      from: periodStart,
       asOf: periodEnd,
     },
   );
@@ -206,5 +208,51 @@ describe("a run done late does not use leave earned after the period", () => {
     );
 
     expect((await pool("2026-10-31"))?.totalEarned).toBe(1);
+  });
+});
+
+describe("a day already taken as Loss of Pay does not use up later credits", () => {
+  it("one day a month: 3 off in January and 1 in February docks 2 in all", async () => {
+    balance(2);
+    credited(1);
+    credited(2);
+    for (const d of [27, 28, 29]) marked(`2026-01-${d}`);
+    marked("2026-02-10");
+
+    // January covered 1 of its 3 days, so February's day is covered by February's credit.
+    expect(await availableFor("2026-02-01", "2026-02-28")).toBe(1);
+  });
+
+  it("does the same for leave taken through requests, with half days", async () => {
+    balance(2);
+    credited(1);
+    credited(2);
+    request("2026-01-05");
+    request("2026-01-06", "first_half");
+    request("2026-02-10", "first_half");
+    marked("2026-02-10", "first_half");
+
+    expect((await pool("2026-02-28"))?.used).toBe(1.5);
+  });
+
+  it("counts 8 imported in April, with zero rows for January to April, as earned by April", async () => {
+    balance(9);
+    for (let m = 1; m <= 4; m++) credited(m, 0);
+    credited(5);
+    for (const d of ["02", "03", "04", "05", "06", "09", "10", "11"])
+      marked(`2026-04-${d}`);
+
+    expect((await pool("2026-05-31"))?.used).toBe(8);
+    expect(await availableFor("2026-05-01", "2026-05-31")).toBe(1);
+  });
+
+  it("uses carried days before anything is docked", async () => {
+    balance(1, 2);
+    credited(2);
+    for (const d of [27, 28, 29]) marked(`2026-01-${d}`);
+
+    // Two carried days covered two of January's three; the third was docked.
+    expect((await pool("2026-02-28"))?.used).toBe(2);
+    expect((await pool("2026-02-28"))?.totalEarned).toBe(3);
   });
 });

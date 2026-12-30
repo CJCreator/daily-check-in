@@ -557,6 +557,7 @@ export async function calculateFnfDraftCore(
       codes: exitMonthCodes ?? [],
       codeTreatmentMap,
       year: Number(exitMonthStart.slice(0, 4)),
+      from: exitMonthStart,
       // Leave used up to the Last Working Day; leave after it is withdrawn at settlement.
       asOf: settlement.last_working_day,
       employeeIds: [employee.id],
