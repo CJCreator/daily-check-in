@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BULK_UPLOAD_MAX_ROWS } from "@/lib/bulk-upload";
 import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
@@ -26,8 +27,10 @@ type ValidateInput = {
 function cleanRows(input: ValidateInput): ValidateInput {
   const rows = Array.isArray(input?.rows) ? input.rows : [];
   if (!rows.length) throw new Error("There are no rows to check.");
-  if (rows.length > 500)
-    throw new Error("Please upload at most 500 rows at a time.");
+  if (rows.length > BULK_UPLOAD_MAX_ROWS)
+    throw new Error(
+      `Please upload at most ${BULK_UPLOAD_MAX_ROWS} rows at a time.`,
+    );
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of SALARY_BULK_SPEC.columns) {

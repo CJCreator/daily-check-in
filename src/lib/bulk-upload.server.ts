@@ -21,6 +21,7 @@ import {
   BULK_UPLOAD_MAX_ROWS,
   BulkUploadError,
   DEFAULT_LIMITS,
+  dropExampleRow,
   gridToRows,
   readUploadRequest,
   type BulkSpec,
@@ -439,7 +440,8 @@ export async function parseBulkWorkbook(
     );
   }
 
-  if (rows.length > limits.maxRows) throw rowCapError(limits);
+  if (dropExampleRow(spec, rows).length > limits.maxRows)
+    throw rowCapError(limits);
   return rows;
 }
 

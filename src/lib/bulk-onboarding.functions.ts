@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BULK_UPLOAD_MAX_ROWS } from "@/lib/bulk-upload";
 import { EMPLOYEE_BULK_SPEC, GENDERS } from "@/lib/bulk-employees";
 import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import type { BulkRowResult } from "@/lib/bulk-upload";
@@ -22,8 +23,10 @@ type ValidateInput = {
 function validateInput(input: ValidateInput): ValidateInput {
   const rows = Array.isArray(input?.rows) ? input.rows : [];
   if (!rows.length) throw new Error("There are no rows to check.");
-  if (rows.length > 500)
-    throw new Error("Please upload at most 500 rows at a time.");
+  if (rows.length > BULK_UPLOAD_MAX_ROWS)
+    throw new Error(
+      `Please upload at most ${BULK_UPLOAD_MAX_ROWS} rows at a time.`,
+    );
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of EMPLOYEE_BULK_SPEC.columns) {

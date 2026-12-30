@@ -25,7 +25,7 @@ export type BulkRowResult = {
 
 /** Caps shared by the browser pre-check and the server reader. */
 export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
-export const BULK_UPLOAD_MAX_ROWS = 1000;
+export const BULK_UPLOAD_MAX_ROWS = 500;
 
 export class BulkUploadError extends Error {
   constructor(message: string) {
