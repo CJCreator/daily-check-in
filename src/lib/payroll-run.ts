@@ -80,6 +80,9 @@ export type FingerprintEmployee = {
   gender?: string | null;
 };
 
+/** Raise when the same inputs can give a different payslip, so earlier drafts are recalculated. */
+const CALCULATION_VERSION = 2;
+
 export async function computeInputFingerprint(
   entries: {
     employee_id: string;
@@ -155,6 +158,7 @@ export async function computeInputFingerprint(
     .join("\n");
 
   const hash = createHash("sha256");
+  hash.update(`calc:${CALCULATION_VERSION}\u0000`);
   hash.update(entryFingerprint);
   hash.update("\u0000");
   hash.update(employeeFingerprint);
