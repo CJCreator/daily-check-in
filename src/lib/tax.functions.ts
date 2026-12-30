@@ -70,6 +70,9 @@ function rowToDeclaration(
     verification_status:
       (row.verification_status as DeclarationFields["verification_status"]) ??
       "pending",
+    // Not in the generated types until update 0179 is applied.
+    verification_note:
+      (row as { verification_note?: string | null }).verification_note ?? null,
   };
 }
 
@@ -527,54 +530,75 @@ export async function handleVerifyTaxDeclaration(
 
   const now = new Date().toISOString();
 
-  const { error } = await db
-    .from("employee_tax_declarations")
-    .update({
-      section_80c_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80c ?? 0),
-      ),
-      section_80d_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80d ?? 0),
-      ),
-      section_80ccd_1b_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80ccd_1b ?? 0),
-      ),
-      section_80e_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80e ?? 0),
-      ),
-      section_80g_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80g ?? 0),
-      ),
-      section_80tta_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80tta ?? 0),
-      ),
-      section_24b_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_24b ?? 0),
-      ),
-      annual_rent_paid_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.annual_rent_paid ?? 0),
-      ),
-      other_exemptions_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.other_exemptions ?? 0),
-      ),
-      verification_status: data.verificationStatus,
-      verified_by: verifierEmployeeId,
-      verified_at: now,
-      updated_at: now,
-    })
-    .eq("employee_id", data.employeeId)
-    .eq("financial_year", data.financialYear);
+  const patch = {
+    section_80c_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80c ?? 0),
+    ),
+    section_80d_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80d ?? 0),
+    ),
+    section_80ccd_1b_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80ccd_1b ?? 0),
+    ),
+    section_80e_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80e ?? 0),
+    ),
+    section_80g_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80g ?? 0),
+    ),
+    section_80tta_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_80tta ?? 0),
+    ),
+    section_24b_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.section_24b ?? 0),
+    ),
+    annual_rent_paid_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.annual_rent_paid ?? 0),
+    ),
+    other_exemptions_verified: Math.max(
+      0,
+      Number(data.verifiedAmounts.other_exemptions ?? 0),
+    ),
+    verification_status: data.verificationStatus,
+    verified_by: verifierEmployeeId,
+    verified_at: now,
+    updated_at: now,
+  };
+  const note = data.note?.trim() || null;
+  const write = (
+    values: typeof patch & { verification_note?: string | null },
+  ) =>
+    db
+      .from("employee_tax_declarations")
+      .update(values as typeof patch, { count: "exact" })
+      .eq("employee_id", data.employeeId)
+      .eq("financial_year", data.financialYear);
 
+  let { error, count } = await write({ ...patch, verification_note: note });
+  if (
+    error &&
+    (error.code === "PGRST204" || error.code === "42703") &&
+    error.message.includes("verification_note")
+  ) {
+    if (note)
+      throw new Error(
+        "Your note cannot be saved yet, so nothing was changed. Ask your admin to apply update 0179, or clear the note and save again.",
+      );
+    ({ error, count } = await write(patch));
+  }
   if (error) throw dbError(error, "Could not update data.");
+  if (count === 0)
+    throw new Error(
+      "This person has not filed a declaration for that year, so there is nothing to check.",
+    );
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -589,12 +613,47 @@ export async function handleVerifyTaxDeclaration(
         financialYear: data.financialYear,
         status: data.verificationStatus,
         verifiedAmounts: data.verifiedAmounts,
+        hasNote: Boolean(note),
       },
     },
     { critical: true },
   );
 
-  return { ok: true as const };
+  const notified = await tellEmployeeAboutCheck(db, data, note);
+  return { ok: true as const, notified };
+}
+
+const CHECK_OUTCOMES = {
+  verified: "approved them",
+  partially_verified: "approved part of them",
+  rejected: "rejected them",
+} as const;
+
+/** The check is already saved, so a failed notice is reported to HR instead of thrown. */
+async function tellEmployeeAboutCheck(
+  db: AdminClient,
+  data: {
+    employeeId: string;
+    financialYear: string;
+    verificationStatus: keyof typeof CHECK_OUTCOMES;
+  },
+  note: string | null,
+): Promise<boolean> {
+  try {
+    const { notify, employeeUserId } = await import("@/lib/notify.server");
+    const userId = await employeeUserId(db, data.employeeId);
+    if (!userId) return false;
+    return await notify(db, [
+      {
+        userId,
+        type: "tax_proof_checked",
+        message: `HR checked your tax proofs for ${data.financialYear} and ${CHECK_OUTCOMES[data.verificationStatus]}. Open Tax declaration to see the approved amounts${note ? " and HR's note" : ""}.`,
+      },
+    ]);
+  } catch (e) {
+    console.error("Could not notify the employee about the tax check:", e);
+    return false;
+  }
 }
 
 export const uploadTaxProof = createServerFn({ method: "POST" })

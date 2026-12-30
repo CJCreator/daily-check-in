@@ -200,6 +200,7 @@ export function DeclarationForm({
     Boolean(financialYear) &&
     isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
   const frozen = readOnly || locked;
+  const checked = (initial.verification_status ?? "pending") !== "pending";
   const dirty = JSON.stringify(cleanForm(form)) !== baseline;
   const fieldErrors: Record<string, string | null> = {};
   for (const k of MONEY_KEYS) fieldErrors[k] = amountProblem(form[k] ?? 0);
@@ -217,15 +218,14 @@ export function DeclarationForm({
 
   const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => {
     // Once HR has checked, an approved amount of 0 is an answer, not an empty box.
-    const pending = (initial.verification_status ?? "pending") === "pending";
     return Object.fromEntries(
       MONEY_KEYS.map((key) => [
         key,
-        Number(initial[pending ? key : (`${key}_verified` as const)] ?? 0),
+        Number(initial[checked ? (`${key}_verified` as const) : key] ?? 0),
       ]),
     );
   });
-  const [hrNote, setHrNote] = useState<string>("");
+  const [hrNote, setHrNote] = useState<string>(initial.verification_note ?? "");
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
   /** On leaving an amount box, show it grouped the Indian way (1,50,000). */
@@ -359,7 +359,7 @@ export function DeclarationForm({
           : hrVerified;
 
       const trimmedNote = hrNote.trim();
-      await verifyTaxDeclarationFn({
+      const res = await verifyTaxDeclarationFn({
         data: {
           employeeId,
           financialYear,
@@ -371,6 +371,10 @@ export function DeclarationForm({
       toast.success(
         `Tax declaration ${status === "verified" ? "verified" : status === "partially_verified" ? "partially verified" : "rejected"} successfully.`,
       );
+      if (!res.notified)
+        toast.warning(
+          "The employee could not be notified. Please tell them yourself.",
+        );
       queryClient.invalidateQueries({ queryKey: ["tax-declaration"] });
     } catch (err) {
       toastError(err, "Failed to update verification status.");
@@ -462,6 +466,12 @@ export function DeclarationForm({
                   ? "Submitted investment proofs were rejected by HR. Deductions drop to zero."
                   : "This is your planned declaration. HR has not checked your proofs yet."}
           </p>
+          {checked && initial.verification_note && (
+            <p className="text-xs text-foreground">
+              <span className="font-semibold">HR&apos;s note:</span>{" "}
+              {initial.verification_note}
+            </p>
+          )}
         </div>
         <div className="self-start sm:self-auto shrink-0">
           {initial.verification_status === "verified" ? (
@@ -729,7 +739,7 @@ export function DeclarationForm({
                 <div key={key} className="space-y-1">
                   <div className="flex items-center justify-between">
                     <Label htmlFor={key}>{label}</Label>
-                    {verifiedAmount > 0 && (
+                    {checked && (verifiedAmount > 0 || initial[key] > 0) && (
                       <span className="text-xs font-semibold text-success-text">
                         Verified by HR: ₹{formatNumberIn(verifiedAmount)}
                       </span>
@@ -762,10 +772,12 @@ export function DeclarationForm({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
-                {Number(initial.annual_rent_paid_verified ?? 0) > 0 && (
+                {checked && initial.annual_rent_paid > 0 && (
                   <span className="text-xs font-semibold text-success-text">
                     Verified by HR: ₹
-                    {formatNumberIn(Number(initial.annual_rent_paid_verified))}
+                    {formatNumberIn(
+                      Number(initial.annual_rent_paid_verified ?? 0),
+                    )}
                   </span>
                 )}
               </div>

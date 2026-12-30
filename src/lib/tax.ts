@@ -72,6 +72,8 @@ export type TaxDeclarations = {
   proof_documents?: TaxProofDocument[];
   verification_status?:
     "pending" | "verified" | "rejected" | "partially_verified";
+  /** HR's reason from the last proof check (update 0179). */
+  verification_note?: string | null;
 };
 
 export type TaxComputationResult = {
