@@ -11,6 +11,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { escapeLike } from "@/lib/audit-log";
 import { PAYROLL_TREATMENTS } from "@/lib/attendance";
 import { validateChain } from "@/lib/approval";
 import { requirePermission } from "@/lib/authz.server";
@@ -130,7 +131,7 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
       const { data: duplicate, error: duplicateErr } = await db
         .from("attendance_codes")
         .select("id")
-        .ilike("short_code", shortCode)
+        .ilike("short_code", escapeLike(shortCode))
         .maybeSingle();
       if (duplicateErr)
         throw dbError(duplicateErr, "Could not load attendance codes.");
