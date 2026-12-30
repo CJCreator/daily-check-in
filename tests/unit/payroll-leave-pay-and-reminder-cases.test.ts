@@ -284,3 +284,35 @@ describe("item 58: who is reminded of a waiting cancellation", () => {
         .join(),
     ).not.toContain("can't be finalized"));
 });
+
+describe("item 58: a waiting cancellation on a route with no steps", () => {
+  it("goes to the HR users, never to the person who asked", async () => {
+    const db = new InMemoryTestDatabase();
+    db.tables.user_roles.push(
+      { user_id: "usr-e1", role: "hr_admin" },
+      { user_id: "usr-hr", role: "hr_admin" },
+      { user_id: "usr-admin", role: "admin" },
+    );
+    db.tables.employees.push({
+      id: "e1",
+      user_id: "usr-e1",
+      name: "Asha",
+      team_id: null,
+      active: true,
+    } as any);
+    db.tables.leave_requests.push({
+      id: "l-1",
+      employee_id: "e1",
+      date: "2026-01-12",
+      status: "approved",
+      chain_id: null,
+      cancellation_requested_at: "2026-02-01T00:00:00Z",
+    } as any);
+
+    await remindWaitingCancellations(db.createClient() as any);
+
+    expect(db.tables.notifications.map((n: any) => n.user_id)).toEqual([
+      "usr-hr",
+    ]);
+  });
+});

@@ -717,9 +717,21 @@ async function cancellationReminderUserIds(
   db: Db,
   request: WaitingRequest,
 ): Promise<string[]> {
-  const { hrEscalationUserIds } = await import("@/lib/notify.server");
+  const { hrEscalationUserIds, usersWithRole } =
+    await import("@/lib/notify.server");
   const stages = request.chain_id ? await loadStages(db, request.chain_id) : [];
   const userIds = new Set<string>();
+  if (stages.length === 0) {
+    const { data: requester, error } = await db
+      .from("employees")
+      .select("user_id")
+      .eq("id", request.employee_id)
+      .maybeSingle();
+    if (error) throw dbError(error, "Could not load the requester.");
+    for (const id of await usersWithRole(db, "hr_admin")) {
+      if (id !== requester?.user_id) userIds.add(id);
+    }
+  }
   for (const stage of stages) {
     for (const id of await activeApproverUserIds(
       db,
