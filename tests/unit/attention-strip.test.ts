@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   emptyAttention,
   joinerAttention,
+  loadEscalatedRequests,
   payrollAttention,
   settlementAttention,
 } from "@/lib/attention.functions";
@@ -133,5 +134,64 @@ describe("notifications page", () => {
     expect(NOTIFICATION_LINK["unconfirmed_day_confirmed"]).toBe("/approvals");
     expect(NOTIFICATION_LINK["fnf_overdue"]).toBe("/employees/offboarding");
     expect(NOTIFICATION_LINK["leave_carry_forward_changed"]).toBe("/policies");
+  });
+});
+
+describe("escalated approvals start from pending requests (item 114)", () => {
+  type Row = Record<string, string>;
+  const fakeDb = (tables: Record<string, Row[]>) => {
+    const reads: { table: string; restrictedToIds: number | null }[] = [];
+    return {
+      reads,
+      from: (table: string) => {
+        let rows = tables[table] ?? [];
+        const read = { table, restrictedToIds: null as number | null };
+        reads.push(read);
+        const query = {
+          select: () => query,
+          order: () => query,
+          eq: (column: string, value: string) => {
+            rows = rows.filter((r) => r[column] === value);
+            return query;
+          },
+          in: (column: string, values: string[]) => {
+            read.restrictedToIds = values.length;
+            rows = rows.filter((r) => values.includes(r[column]!));
+            return query;
+          },
+          range: (from: number, to: number) =>
+            Promise.resolve({ data: rows.slice(from, to + 1), error: null }),
+          then: (resolve: (v: unknown) => unknown) =>
+            resolve({ data: rows.slice(0, 1000), error: null }),
+        };
+        return query;
+      },
+    };
+  };
+
+  test("lists pending escalated requests once, however long the history", async () => {
+    const decided = Array.from({ length: 1500 }, (_, i) => ({
+      request_id: `old-${i}`,
+      action: "escalated_to_admin",
+    }));
+    const db = fakeDb({
+      leave_requests: [
+        { id: "r1", employee_id: "e1", status: "pending" },
+        { id: "r2", employee_id: "e2", status: "pending" },
+        { id: "old-0", employee_id: "e3", status: "approved" },
+      ],
+      leave_request_events: [
+        ...decided,
+        { request_id: "r1", action: "escalated_to_admin" },
+        { request_id: "r1", action: "escalated_to_admin" },
+        { request_id: "r2", action: "approved" },
+      ],
+    });
+
+    const escalated = await loadEscalatedRequests(db);
+
+    expect(escalated.map((r) => r.id)).toEqual(["r1"]);
+    for (const read of db.reads.filter((r) => r.table !== "leave_requests"))
+      expect(read.restrictedToIds).toBeLessThanOrEqual(200);
   });
 });
