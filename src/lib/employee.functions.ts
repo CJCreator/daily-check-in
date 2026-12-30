@@ -20,6 +20,7 @@ import {
 } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
+import { escapeLike } from "@/lib/audit-log";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
 import { dayCount } from "@/lib/payroll";
 
@@ -951,7 +952,7 @@ export const createTeam = createServerFn({ method: "POST" })
     const { data: existing, error: existingErr } = await db
       .from("teams")
       .select("id")
-      .ilike("name", trimmedName)
+      .ilike("name", escapeLike(trimmedName))
       .maybeSingle();
     if (existingErr) throw dbError(existingErr, "Could not load teams.");
 

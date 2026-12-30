@@ -245,7 +245,7 @@ export async function createPendingAccount(
   const { data: existing, error: existingErr } = await admin
     .from("employees")
     .select("id, offboarding_status")
-    .ilike("email", input.email)
+    .ilike("email", escapeLike(input.email))
     .maybeSingle();
   if (existingErr)
     throw dbError(existingErr, "Could not check for an existing employee.");
@@ -259,7 +259,7 @@ export async function createPendingAccount(
     const { data: dupCode, error: dupErr } = await admin
       .from("employees")
       .select("id")
-      .ilike("employee_code", input.employeeCode)
+      .ilike("employee_code", escapeLike(input.employeeCode))
       .maybeSingle();
     if (dupErr) throw dbError(dupErr, "Could not check the employee ID.");
     if (dupCode) throw new Error("That employee ID is already used.");
