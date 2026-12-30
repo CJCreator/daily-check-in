@@ -1164,6 +1164,14 @@ async function markMonthsCredited(
   }
 }
 
+/** For a balance HR imports that already holds the number: nothing changes, its month counts. */
+export async function markTypedBalance(
+  db: Db,
+  balance: Omit<TypedBalance, "at">,
+): Promise<void> {
+  await markMonthsCredited(db, [{ ...balance, at: new Date() }]);
+}
+
 /**
  * Balances typed since last December, read from the audit log. This covers entries made before
  * months were marked as they were typed, so the first nightly run adds nothing on top of them.
