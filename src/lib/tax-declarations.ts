@@ -57,6 +57,15 @@ export const DEFAULT_DECLARATION: DeclarationFields = {
   other_exemptions: 0,
 };
 
+// An upload travels as base64, a third larger, and the host refuses requests over 4.5 MB.
+export const TAX_PROOF_MAX_BYTES = 3 * 1024 * 1024;
+
+export function proofSizeProblem(bytes: number): string | null {
+  return bytes > TAX_PROOF_MAX_BYTES
+    ? "The file is larger than 3 MB. Upload a smaller scan or photo."
+    : null;
+}
+
 const AMOUNT_LIMITS: {
   key: keyof DeclarationFields;
   label: string;

@@ -22,6 +22,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import {
   normalizeDeclaration,
+  proofSizeProblem,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import {
@@ -274,6 +275,14 @@ export function DeclarationForm({
   function handleFileSelection(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    const tooLarge = proofSizeProblem(file.size);
+    if (tooLarge) {
+      toast.error(tooLarge);
+      e.target.value = "";
+      setUploadFileName("");
+      setUploadFile(null);
+      return;
+    }
     setUploadFileName(file.name);
     setUploadFile(file);
   }
@@ -1044,6 +1053,9 @@ export function DeclarationForm({
                   className="h-8 text-xs cursor-pointer file:cursor-pointer"
                   onChange={handleFileSelection}
                 />
+                <p className="text-xs text-muted-foreground">
+                  PDF, PNG or JPG, up to 3 MB.
+                </p>
               </div>
             </div>
             {uploadFileName && (

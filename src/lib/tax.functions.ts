@@ -12,6 +12,8 @@ import {
   financialYearOf,
   isFinancialYear,
   normalizeDeclaration,
+  proofSizeProblem,
+  TAX_PROOF_MAX_BYTES,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import type { TaxProofDocument } from "@/lib/tax";
@@ -212,7 +214,6 @@ export function assertStoredDocumentRef(ref: string, employeeId: string): void {
   if (!value.startsWith(`${employeeId}/`)) throw bad();
 }
 
-const PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const PROOF_TYPES: Record<string, string> = {
   "application/pdf": ".pdf",
   "image/png": ".png",
@@ -822,8 +823,8 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
         throw new Error("Upload a PDF, PNG or JPG file.");
       const base64 = String(input?.base64 ?? "");
       if (!base64) throw new Error("Proof document file is required.");
-      if (base64.length > Math.ceil((PROOF_MAX_BYTES * 4) / 3) + 8)
-        throw new Error("The file is too large. Keep it under 5 MB.");
+      if (base64.length > Math.ceil((TAX_PROOF_MAX_BYTES * 4) / 3) + 8)
+        throw new Error(proofSizeProblem(Infinity)!);
       return {
         financialYear: validateYear(input),
         fileName: String(input.fileName ?? "proof").slice(0, 120),
@@ -842,8 +843,8 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
       await loadTaxCutoff(db),
     );
     const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
-    if (bytes.byteLength > PROOF_MAX_BYTES)
-      throw new Error("The file is too large. Keep it under 5 MB.");
+    const tooLarge = proofSizeProblem(bytes.byteLength);
+    if (tooLarge) throw new Error(tooLarge);
     const ext = PROOF_TYPES[data.contentType];
     const safeName =
       data.fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_") ||
