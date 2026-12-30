@@ -611,7 +611,7 @@ export async function calculateFnfDraftCore(
     // (or at joining), never on this month's gross, the same as a payroll run.
     const esiContractualWage = esiContractualWageFor({
       periodEnd: exitMonthEndFull,
-      joinDate: employee.join_date ?? null,
+      joinDate: serviceStart,
       defaultBaseSalary: baseSalary,
       salaryHistory,
     });

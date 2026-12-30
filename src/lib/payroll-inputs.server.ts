@@ -122,8 +122,26 @@ export async function loadLeavePools(
         if (employeeIds) q = q.in("employee_id", [...employeeIds]);
         return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
       });
-    const countUse = (employeeId: string, codeId: string, days: number) => {
-      const bal = pools.get(employeeId)?.get(codeId);
+    // Every column, so this also works before 0130 adds service_start_date.
+    const people = await fetchAll<{
+      id: string;
+      team_id: string | null;
+      service_start_date?: string | null;
+    }>((rangeFrom, rangeTo) => {
+      let q = db.from("employees").select("*");
+      if (employeeIds) q = q.in("id", [...employeeIds]);
+      return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+    });
+    const serviceStart = new Map(
+      people.map((e) => [e.id, e.service_start_date ?? ""]),
+    );
+    // Balances were reset on rehire, so leave from an earlier stint is not charged to them.
+    const countUse = (
+      row: { employee_id: string; code_id: string; date: string },
+      days: number,
+    ) => {
+      if (row.date < (serviceStart.get(row.employee_id) ?? "")) return;
+      const bal = pools.get(row.employee_id)?.get(row.code_id);
       if (bal) bal.used += days;
     };
     const weightOf = (row: { code_id: string; slot?: string | null }) => {
@@ -137,7 +155,7 @@ export async function loadLeavePools(
     const requested = new Map<string, { slot: string; weight: number }[]>();
     for (const row of await readDatedLeave("leave_requests")) {
       const weight = weightOf(row);
-      countUse(row.employee_id, row.code_id, weight);
+      countUse(row, weight);
       const day = `${row.employee_id}|${row.date}`;
       const slots = requested.get(day) ?? [];
       slots.push({ slot: row.slot ?? "full_day", weight });
@@ -153,10 +171,11 @@ export async function loadLeavePools(
         weight -= slots.reduce((sum, r) => sum + r.weight, 0);
       else if (slots.some((r) => r.slot === "full_day" || r.slot === slot))
         weight = 0;
-      if (weight > 0) countUse(row.employee_id, row.code_id, weight);
+      if (weight > 0) countUse(row, weight);
     }
 
-    await removeCreditsAfter(db, pools, { year, asOf, employeeIds });
+    const teamOf = new Map(people.map((e) => [e.id, e.team_id]));
+    await removeCreditsAfter(db, pools, { year, asOf, employeeIds, teamOf });
   }
 
   return { pools, shortCodeById };
@@ -170,9 +189,10 @@ async function removeCreditsAfter(
     year: number;
     asOf: string;
     employeeIds?: readonly string[] | undefined;
+    teamOf: ReadonlyMap<string, string | null>;
   },
 ): Promise<void> {
-  const { year, asOf, employeeIds } = args;
+  const { year, asOf, employeeIds, teamOf } = args;
   const logRows = await fetchAll<{
     employee_id: string;
     code_id: string;
@@ -217,15 +237,6 @@ async function removeCreditsAfter(
       .select("code_id, team_id, monthly_allowance, annual_quota");
     if (rulesError)
       throw dbError(rulesError, "Could not load the leave rules.");
-    const people = await fetchAll<{ id: string; team_id: string | null }>(
-      (rangeFrom, rangeTo) =>
-        db
-          .from("employees")
-          .select("id, team_id")
-          .order("id", { ascending: true })
-          .range(rangeFrom, rangeTo),
-    );
-    const teamOf = new Map(people.map((e) => [e.id, e.team_id]));
     for (const sum of later) {
       const quota = resolveLeaveRule(
         (rules ?? []) as Parameters<typeof resolveLeaveRule>[0],

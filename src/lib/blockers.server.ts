@@ -1,4 +1,5 @@
 import { isArchivedStatus } from "@/lib/fnf";
+import { currentServiceStartDate } from "@/lib/onboarding.server";
 import type { Tables } from "@/integrations/supabase/types";
 import { dbError } from "@/lib/server-utils.server";
 
@@ -15,6 +16,8 @@ type ScopedEmployee = {
   team_id: string | null;
   location_id?: string | null;
   join_date: string;
+  /** Set on rehire (0130): pay starts here, not at join_date. */
+  service_start_date?: string | null;
   exit_date: string | null;
   active: boolean;
   base_salary: number | null;
@@ -36,11 +39,8 @@ export async function scopeEmployees(
   periodStart?: string,
   periodEnd?: string,
 ): Promise<ScopedEmployee[]> {
-  let q = db
-    .from("employees")
-    .select(
-      "id, name, team_id, location_id, join_date, exit_date, active, base_salary, pan, uan, esi_number, is_pf_eligible, pf_capped, is_esi_eligible, monthly_tds, offboarding_status, last_working_day, gender",
-    );
+  // Every column, so this also works before 0130 adds service_start_date.
+  let q = db.from("employees").select("*");
 
   if (periodEnd) {
     q = q.lte("join_date", periodEnd);
@@ -82,6 +82,8 @@ export async function scopeEmployees(
       settledExitKeys.has(`${emp.id}|${emp.last_working_day}`)
     )
       return false;
+    const serviceStart = currentServiceStartDate(emp);
+    if (periodEnd && serviceStart && serviceStart > periodEnd) return false;
     if (periodStart) {
       if (emp.last_working_day && emp.last_working_day < periodStart)
         return false;

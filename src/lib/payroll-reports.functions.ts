@@ -108,6 +108,7 @@ export type StatutoryEmployee = {
   is_esi_eligible?: boolean | null;
   team_id?: string | null;
   join_date?: string | null;
+  service_start_date?: string | null;
   base_salary?: number | string | null;
 };
 
@@ -350,7 +351,7 @@ export function buildEsicWorkingPaper(args: {
     if (!covered && emp && emp.is_esi_eligible !== false) {
       const contractualWage = esiContractualWageFor({
         periodEnd: args.periodEnd,
-        joinDate: emp.join_date ?? null,
+        joinDate: emp.service_start_date ?? emp.join_date ?? null,
         defaultBaseSalary: Number(emp.base_salary ?? 0),
         salaryHistory: args.salaryHistory.get(emp.id),
       });
@@ -755,12 +756,7 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select(
-            "id, name, esi_number, is_esi_eligible, team_id, join_date, base_salary",
-          )
-          .in("id", empIds)
+      ? await db.from("employees").select("*").in("id", empIds)
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ESIC working paper.");

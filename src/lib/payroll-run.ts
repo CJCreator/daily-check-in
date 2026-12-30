@@ -73,6 +73,7 @@ export type FingerprintEmployee = {
   is_esi_eligible?: unknown;
   monthly_tds?: unknown;
   join_date?: unknown;
+  service_start_date?: unknown;
   exit_date?: unknown;
   team_id?: unknown;
   location_id?: string | null;
@@ -134,6 +135,8 @@ export async function computeInputFingerprint(
         e.exit_date,
         e.team_id,
         ...(hasLocationHolidays ? [e.location_id ?? ""] : []),
+        // Only rehired people have one, so other runs keep their fingerprint.
+        ...(e.service_start_date ? [`from:${e.service_start_date}`] : []),
       ].join("|"),
     )
     .sort()

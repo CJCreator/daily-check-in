@@ -42,6 +42,7 @@ import {
 } from "@/lib/authz.server";
 import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
+import { currentServiceStartDate } from "@/lib/onboarding.server";
 import {
   holidayDatesForEmployee,
   holidayFingerprintEntries,
@@ -778,7 +779,14 @@ async function calculatePayrollRunBody(
 
   const byEmployee = new Map<string, string[]>();
   const datesMarkedByEmployee = new Map<string, Set<string>>();
-  for (const entry of entries) {
+  const serviceStartById = new Map(
+    employees.map((e) => [e.id as string, currentServiceStartDate(e) ?? ""]),
+  );
+  // Days from an earlier stint were settled then; they must not count towards this one.
+  const serviceEntries = entries.filter(
+    (e) => e.date >= (serviceStartById.get(e.employee_id) ?? ""),
+  );
+  for (const entry of serviceEntries) {
     if (entry.approval_state !== "approved") continue;
     const code = shortById.get(entry.code_id);
     if (!code) continue;
@@ -1000,9 +1008,10 @@ async function calculatePayrollRunBody(
   }
 
   const rows = employees.map((employee) => {
+    const serviceStart = currentServiceStartDate(employee);
     const start =
-      employee.join_date > run.period_start
-        ? employee.join_date
+      serviceStart && serviceStart > run.period_start
+        ? serviceStart
         : run.period_start;
     const effectiveEnd =
       employee.exit_date && employee.exit_date < run.period_end
@@ -1050,7 +1059,7 @@ async function calculatePayrollRunBody(
     // rule's monthly allowance inside computePayslip.
     const empDatedAttendance = datedAttendanceForEmployee({
       employeeId: employee.id,
-      entries: entries as any[],
+      entries: serviceEntries as any[],
       shortById,
       holidayDates,
       markedDates,
@@ -1086,7 +1095,7 @@ async function calculatePayrollRunBody(
     // (or at joining, for someone who joined during it).
     const esiContractualWage = esiContractualWageFor({
       periodEnd: run.period_end,
-      joinDate: employee.join_date ?? null,
+      joinDate: serviceStart,
       defaultBaseSalary: Number(employee.base_salary ?? 0),
       salaryHistory: empHistory,
     });
