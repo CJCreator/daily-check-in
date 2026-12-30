@@ -57,7 +57,8 @@ export const AUTH_FIXTURES: Record<
   | "manager"
   | "skipLevelManager"
   | "hrAdmin"
-  | "dualRole",
+  | "dualRole"
+  | "admin",
   TestUserSession
 > = {
   employee: {
