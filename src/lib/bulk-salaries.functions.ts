@@ -468,12 +468,17 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
           },
         ),
       setBaseSalary: async (employeeId, baseSalary) => {
+        const tellAdmins = await revisionDeps.guardOwnSalary?.(
+          employeeId,
+          userId,
+        );
         const { error: updateError } = await supabaseAdmin
           .from("employees")
           .update({ base_salary: baseSalary })
           .eq("id", employeeId);
         if (updateError)
           throw dbError(updateError, "Could not update this salary.");
+        await tellAdmins?.();
       },
     };
 

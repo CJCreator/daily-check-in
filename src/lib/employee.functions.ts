@@ -1764,6 +1764,11 @@ type SalaryAuditEntry = {
 
 /** What recordSalaryRevisionCore reads and writes. Production wiring is below; tests use doubles. */
 export type SalaryRevisionDeps = {
+  /** Refuses someone changing their own salary when another HR person can do it. */
+  guardOwnSalary?: (
+    employeeId: string,
+    actorUserId: string,
+  ) => Promise<() => Promise<void>>;
   /** Throws a plain message unless the signed-in user holds salary.edit. */
   requireSalaryEdit: (supabase: unknown) => Promise<void>;
   today: () => string;
@@ -1843,6 +1848,10 @@ export async function recordSalaryRevisionCore(
   inForceNow: boolean;
 }> {
   await deps.requireSalaryEdit(context.supabase);
+  const tellAdmins = await deps.guardOwnSalary?.(
+    data.employeeId,
+    context.userId,
+  );
 
   const emp = await deps.loadEmployee(data.employeeId);
   if (!emp) throw new Error("Employee not found.");
@@ -1921,6 +1930,7 @@ export async function recordSalaryRevisionCore(
     );
 
   if (atomic) {
+    await tellAdmins?.();
     const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
     return {
       ok: true as const,
@@ -1974,6 +1984,7 @@ export async function recordSalaryRevisionCore(
     entityId: data.employeeId,
     metadata: { ...auditMetadata, arrearsLineIds: raised },
   });
+  await tellAdmins?.();
 
   const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
   return {
@@ -2061,7 +2072,14 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     await import("@/lib/payroll-lines.server");
   const store = supabaseOneTimeLineStore(db);
   const { getTodayInIst } = await import("@/lib/timezone");
+  const { guardOwnSalaryChange } = await import("@/lib/own-salary.server");
   return {
+    guardOwnSalary: async (employeeId, actorUserId) =>
+      guardOwnSalaryChange(await admin(), {
+        employeeId,
+        actorUserId,
+        action: "recorded",
+      }),
     requireSalaryEdit: (supabase) =>
       requirePermission(
         supabase as Parameters<typeof requirePermission>[0],
@@ -2320,7 +2338,18 @@ export const voidSalaryRevision = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "Could not load the employee.");
     if (!emp) throw new Error("Employee not found.");
     if (isEmployeeArchived(emp)) throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
-    return callVoidSalaryRevision(db, { ...data, actorUserId: userId });
+    const { guardOwnSalaryChange } = await import("@/lib/own-salary.server");
+    const tellAdmins = await guardOwnSalaryChange(db, {
+      employeeId: data.employeeId,
+      actorUserId: userId,
+      action: "withdrew",
+    });
+    const result = await callVoidSalaryRevision(db, {
+      ...data,
+      actorUserId: userId,
+    });
+    await tellAdmins();
+    return result;
   });
 
 export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
