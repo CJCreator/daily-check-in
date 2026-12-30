@@ -394,6 +394,8 @@ type Form24QWorkingRow = {
   salaryPaid: number;
   /** One-Time Earning credits paid in the run (taxable). Recoveries do not reduce it. */
   oneTimeCredits: number;
+  /** Reimbursement claims from taxable categories paid in the run. */
+  taxableClaims: number;
   /** Taxable part of leave encashment and gratuity on a separation payslip (after exemptions). */
   settlementTaxable: number;
   grossSalary: number;
@@ -420,6 +422,8 @@ export function buildForm24QWorkingPaper(args: {
     string,
     { previousGross: number; previousTds: number }
   >;
+  /** Taxable reimbursement claims paid per employee; none when not given. */
+  taxableClaimsByEmployee?: ReadonlyMap<string, number>;
 }): Form24QWorkingRow[] {
   return groupByPerson(args.payslips).map((person) => {
     const id = person.employeeId;
@@ -436,7 +440,12 @@ export function buildForm24QWorkingPaper(args: {
         Number((id && args.settlementTaxableByEmployee?.get(id)) || 0),
       ),
     );
-    const grossSalary = round2(salaryPaid + oneTimeCredits + settlementTaxable);
+    const taxableClaims = round2(
+      Number((id && args.taxableClaimsByEmployee?.get(id)) || 0),
+    );
+    const grossSalary = round2(
+      salaryPaid + oneTimeCredits + settlementTaxable + taxableClaims,
+    );
     const pt = sumOf(person.slips, "deduction_pt");
     const pf = sumOf(person.slips, "deduction_pf");
     const section16Deductions = professionalTaxDeduction(regime, pt);
@@ -449,6 +458,7 @@ export function buildForm24QWorkingPaper(args: {
       salaryPaid,
       oneTimeCredits,
       settlementTaxable,
+      taxableClaims,
       grossSalary,
       section16Deductions,
       chapterViaDeductions,
@@ -477,12 +487,14 @@ export function form24QWorkingPaperCsv(
     "One-time Earnings (INR)",
     "Taxable Leave Encashment and Gratuity (INR)",
     "Gross Salary (INR)",
-    "Deductions u/s 16 (PT, old regime)",
-    "Deductions under Chapter VI-A (PF, old regime)",
+    "Deductions u/s 16 (PT - old regime)",
+    "Deductions under Chapter VI-A (PF - old regime)",
     "Taxable Salary (INR)",
     "TDS Deducted (INR)",
     "Previous Employer Gross for the Year (Form 12B)",
     "Previous Employer TDS for the Year (Form 12B)",
+    // At the end, so the columns already in use keep their places.
+    "Taxable Reimbursements in Gross Salary (INR)",
     "Notes",
   ];
   const lines = rows.map((r) =>
@@ -500,6 +512,7 @@ export function form24QWorkingPaperCsv(
       r.tdsDeducted.toFixed(2),
       r.previousEmployerGross.toFixed(2),
       r.previousEmployerTds.toFixed(2),
+      r.taxableClaims.toFixed(2),
       r.pan ? "" : "No PAN on file",
     ].join(","),
   );
@@ -1056,7 +1069,20 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       }
     }
 
+    // Taxable reimbursement claims (0136) paid in the run, counted as Form 16 counts them.
+    const { taxableClaimsByRunAndEmployee } =
+      await import("@/lib/tax-payroll.server");
+    const claims = await taxableClaimsByRunAndEmployee(
+      db,
+      [data.runId],
+      empIds,
+    );
+    const taxableClaimsByEmployee = new Map(
+      empIds.map((id) => [id, claims.get(`${data.runId}|${id}`) ?? 0]),
+    );
+
     const rows = buildForm24QWorkingPaper({
+      taxableClaimsByEmployee,
       payslips,
       employees,
       regimeByEmployee,
