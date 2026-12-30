@@ -1012,3 +1012,19 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
   }
   return advanced;
 }
+
+/** Both halves of the approval job always run: a failure in one does not stop the other. */
+export async function sweepAndRemind(
+  db: Db,
+  sweep: (db: Db) => Promise<number> = sweepApprovalTimeouts,
+  remind: (db: Db) => Promise<unknown> = remindWaitingCancellations,
+): Promise<number> {
+  const results = await Promise.allSettled([sweep(db), remind(db)]);
+  const failures = results.flatMap((r) =>
+    r.status === "rejected" ? [r.reason as Error] : [],
+  );
+  if (failures.length > 1)
+    throw new Error(failures.map((f) => f.message).join(" "));
+  if (failures[0]) throw failures[0];
+  return (results[0] as PromiseFulfilledResult<number>).value;
+}
