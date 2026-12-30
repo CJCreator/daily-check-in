@@ -130,7 +130,7 @@ describe("old-regime Form 16 figures add up", () => {
         .toString("latin1")
         .matchAll(/([\d.-]+) Td/g),
     ].map((m) => Number(m[1]));
-    expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(24);
   });
 
   it("prints no such line under the new regime", () => {

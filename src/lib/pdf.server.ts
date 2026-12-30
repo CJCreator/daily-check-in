@@ -11,6 +11,8 @@ export type { PdfLine };
 const PAGE_WIDTH = 595.28; // A4
 const PAGE_HEIGHT = 841.89;
 const MARGIN = 56;
+// Lower than the top margin, so a closing line or two does not take a page of its own.
+const BOTTOM = 24;
 
 export function escapeText(value: string): string {
   return value
@@ -71,20 +73,24 @@ interface BuildContentResult {
     | undefined;
 }
 
-function buildContent(lines: PdfLine[]): BuildContentResult {
+function buildContent(
+  lines: PdfLine[],
+  continued?: string,
+): BuildContentResult {
   let y = PAGE_HEIGHT - MARGIN;
   let ops: string[] = [];
   const pages: string[][] = [ops];
   let embeddedImage:
     { bytes: Uint8Array; width: number; height: number } | undefined;
 
-  /** Moves down to where the next item sits, on a new page if it would cross the bottom margin. */
+  /** Moves down to where the next item sits, on a new page if it would cross the bottom limit. */
   const drop = (height: number) => {
     y -= height;
-    if (y >= MARGIN || ops.length === 0) return;
+    if (y >= BOTTOM || ops.length === 0) return;
     ops = [];
     pages.push(ops);
-    y = PAGE_HEIGHT - MARGIN - height;
+    // Room for the heading added once the number of pages is known.
+    y = PAGE_HEIGHT - MARGIN - 20 - height;
   };
 
   for (const line of lines) {
@@ -122,6 +128,15 @@ function buildContent(lines: PdfLine[]): BuildContentResult {
       `BT ${font} ${size} Tf 0.07 0.09 0.13 rg ${x.toFixed(2)} ${y.toFixed(2)} Td ${encodePdfText(line.text)} Tj ET`,
     );
   }
+
+  pages.slice(1).forEach((page, i) => {
+    const heading = [continued, `page ${i + 2} of ${pages.length}`]
+      .filter(Boolean)
+      .join("  |  ");
+    page.unshift(
+      `BT /F1 8 Tf 0.07 0.09 0.13 rg ${MARGIN.toFixed(2)} ${(PAGE_HEIGHT - MARGIN - 8).toFixed(2)} Td ${encodePdfText(heading)} Tj ET`,
+    );
+  });
 
   return {
     pages: pages.map((page) => page.join("\n")),
@@ -161,8 +176,9 @@ function concatByteChunks(chunks: (Uint8Array | string)[]): Uint8Array {
   return result;
 }
 
-export function buildPdf(lines: PdfLine[]): Uint8Array {
-  const { pages, image } = buildContent(lines);
+/** `continued` names the document (who, which period) at the top of the second page onwards. */
+export function buildPdf(lines: PdfLine[], continued?: string): Uint8Array {
+  const { pages, image } = buildContent(lines, continued);
   const [contentBytes, ...moreContent] = pages.map((page) =>
     new TextEncoder().encode(page),
   ) as [Uint8Array, ...Uint8Array[]];

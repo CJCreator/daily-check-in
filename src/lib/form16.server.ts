@@ -235,5 +235,9 @@ export async function renderForm16(
       { kind: "gap", height: 4 },
     );
   }
-  return { bytes: buildPdf(lines), employeeName: employee.name as string };
+  const heading = `${employee.name}, Form 16 for ${financialYear}`;
+  return {
+    bytes: buildPdf(lines, heading),
+    employeeName: employee.name as string,
+  };
 }
