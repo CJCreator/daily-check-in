@@ -1669,6 +1669,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     } = validationServer;
     const {
       assertCanCorrectAttendance,
+      assertLeaveRequestsMatchDays,
       payrollLockState,
       supersedeLeaveRequest,
     } = await import("@/lib/attendance-correction.server");
@@ -1712,6 +1713,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       [data.employeeId],
       "You do not have permission to edit attendance for this employee.",
     );
+    await assertLeaveRequestsMatchDays(db, [
+      {
+        requestId: data.leaveRequestId,
+        employeeId: data.employeeId,
+        date: data.date,
+      },
+    ]);
 
     // Disallow edits only if this employee is actually covered by a
     // finalized or published payroll run for that date.
@@ -2035,6 +2043,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     } = validationServer;
     const {
       assertCanCorrectAttendance,
+      assertLeaveRequestsMatchDays,
       payrollLockState,
       supersedeLeaveRequest,
     } = await import("@/lib/attendance-correction.server");
@@ -2099,6 +2108,14 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       { employeeId: employee.id, roles },
       targetEmployeeIds,
       "You do not have permission to edit attendance for all selected employees.",
+    );
+    await assertLeaveRequestsMatchDays(
+      db,
+      data.entries.map((e) => ({
+        requestId: e.leaveRequestId,
+        employeeId: e.employeeId,
+        date: e.date,
+      })),
     );
 
     const dates = data.entries.map((e) => e.date);
