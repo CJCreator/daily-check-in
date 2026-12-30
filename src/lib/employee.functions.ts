@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
+import type { Database } from "@/integrations/supabase/types";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
