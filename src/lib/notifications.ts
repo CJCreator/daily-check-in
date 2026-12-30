@@ -34,7 +34,22 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   work_checkin_reminder: "/mark",
   work_checkout_reminder: "/mark",
   unconfirmed_day: "/approvals",
-  unconfirmed_day_confirmed: "/approvals",
+  unconfirmed_day_own: "/mark",
+  unconfirmed_day_confirmed: "/mark",
+  cancellation_requested: "/approvals",
+  cancellation_approved: "/requests",
+  cancellation_rejected: "/requests",
+  attendance_overridden: "/mark",
+  team_lead_appointed: "/approvals",
+  leave_override_executed: "/approvals",
+  document_expiring: "/my-documents",
+  document_expiring_hr: "/documents",
+  offboarding_clearance: "/employees/offboarding",
+  probation_review: "/onboarding-checklist",
+  onboarding_task_overdue: "/onboarding-checklist",
+  onboarding_task_overdue_own: "/profile",
+  retention_report: "/data-retention",
+  announcement: "/notifications",
   leave_carry_forward_changed: "/policies",
   fnf_overdue: "/employees/offboarding",
 };
@@ -60,7 +75,9 @@ export function getNotificationDestination(
   switch (item.type) {
     case "request_stage":
     case "request_approved":
-    case "request_rejected": {
+    case "request_rejected":
+    case "cancellation_approved":
+    case "cancellation_rejected": {
       if (hasId && entityType === "leave_request") {
         return {
           to: "/requests",
@@ -72,7 +89,13 @@ export function getNotificationDestination(
     }
 
     case "approval_waiting":
-    case "approval_escalated": {
+    case "approval_escalated":
+    case "cancellation_requested":
+    case "leave_override_executed": {
+      // A failed scheduled job reports through the escalation type.
+      if (entityType === "system") {
+        return { to: "/system-health", href: "/system-health" };
+      }
       if (
         hasId &&
         (entityType === "leave_request" || entityType === "approval")
@@ -117,6 +140,28 @@ export function getNotificationDestination(
         };
       }
       return { to: "/employees", href: "/employees" };
+    }
+
+    case "offboarding_clearance": {
+      if (hasId && entityType === "employee") {
+        return {
+          to: "/employees/offboarding",
+          search: { employeeId: entityId! },
+          href: `/employees/offboarding?employeeId=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return {
+        to: "/employees/offboarding",
+        href: "/employees/offboarding",
+      };
+    }
+
+    case "probation_review": {
+      return {
+        to: "/onboarding-checklist",
+        search: { tab: "probation" },
+        href: "/onboarding-checklist?tab=probation",
+      };
     }
 
     case "work_checkin_reminder":

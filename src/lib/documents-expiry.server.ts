@@ -100,7 +100,7 @@ export async function sendDocumentExpiryReminders(
             .filter((id) => id !== doc.employee?.user_id)
             .map((userId) => ({
               userId,
-              type: "document_expiring",
+              type: "document_expiring_hr",
               entityType: "employee_documents",
               entityId: doc.id,
               message: reminderMessage(

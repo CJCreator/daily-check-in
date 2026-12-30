@@ -123,7 +123,7 @@ describe("auto checkout makes an Unconfirmed Day", () => {
     const { data: notes } = await client
       .from("notifications")
       .select("*")
-      .eq("type", "unconfirmed_day");
+      .in("type", ["unconfirmed_day", "unconfirmed_day_own"]);
     const noteRows = (notes ?? []) as Array<{
       user_id: string;
       message: string;

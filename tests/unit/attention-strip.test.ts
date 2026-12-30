@@ -131,7 +131,7 @@ describe("notifications page", () => {
 
   test("new types link to sensible pages", () => {
     expect(NOTIFICATION_LINK["unconfirmed_day"]).toBe("/approvals");
-    expect(NOTIFICATION_LINK["unconfirmed_day_confirmed"]).toBe("/approvals");
+    expect(NOTIFICATION_LINK["unconfirmed_day_confirmed"]).toBe("/mark");
     expect(NOTIFICATION_LINK["fnf_overdue"]).toBe("/employees/offboarding");
     expect(NOTIFICATION_LINK["leave_carry_forward_changed"]).toBe("/policies");
   });
