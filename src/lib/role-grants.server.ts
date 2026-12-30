@@ -37,7 +37,12 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-export type Actor = { userId: string; permissions: ActorPermissions };
+export type Actor = {
+  userId: string;
+  permissions: ActorPermissions;
+  /** Holds the Admin role and is an active employee. Left out means no. */
+  isAdmin?: boolean;
+};
 export type Target = { userId: string; employeeId: string };
 
 type RoleChangeResult = {
@@ -64,7 +69,8 @@ export const ACCESS_PERMISSIONS: readonly PermissionKey[] = [
 
 /**
  * The caller as the rules see them: the access permissions they hold at org scope. Throws when they
- * hold none, so a caller with no access reads nothing about who holds which role.
+ * hold none, so a caller with no access reads nothing about who holds which role. A failed read
+ * throws.
  */
 export async function loadRoleActor(
   supabase: UserClient,
@@ -80,7 +86,37 @@ export async function loadRoleActor(
       "forbidden",
     );
   }
-  return { userId, permissions };
+  return {
+    userId,
+    permissions,
+    isAdmin: await isActiveAdmin(supabase, userId),
+  };
+}
+
+/**
+ * has_role does not look at archived or deleted records, so the employee record is read as well. A
+ * recovery account with no employee record counts.
+ */
+async function isActiveAdmin(
+  supabase: UserClient,
+  userId: string,
+): Promise<boolean> {
+  const failed = "Could not check your role.";
+  const held = await supabase.rpc("has_role", {
+    _user_id: userId,
+    _role: "admin",
+  });
+  if (held.error) throw dbError(held.error, failed);
+  if (held.data !== true) return false;
+  const { supabaseAdmin } =
+    await import("@/integrations/supabase/client.server");
+  const record = await supabaseAdmin
+    .from("employees")
+    .select("active, is_archived, deleted_at, offboarding_status")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (record.error) throw dbError(record.error, failed);
+  return record.data === null || isEmployeeActive(record.data);
 }
 
 export async function resolveRoleTarget(
@@ -247,6 +283,7 @@ export async function grantRole(
   const verdict = canGrantRole({
     action: "grant",
     actorPermissions: actor.permissions,
+    actorIsAdmin: actor.isAdmin,
     actorUserId: actor.userId,
     targetUserId: target.userId,
     targetRole: role,
@@ -310,6 +347,7 @@ export async function revokeRole(
   const verdict = canGrantRole({
     action: "revoke",
     actorPermissions: actor.permissions,
+    actorIsAdmin: actor.isAdmin,
     actorUserId: actor.userId,
     targetUserId: target.userId,
     targetRole: role,

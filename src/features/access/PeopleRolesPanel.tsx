@@ -68,6 +68,7 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
             Granting or revoking HR or Admin needs the permission to assign
             roles, and a written reason.
           </li>
+          <li>Only an Admin can give or remove the Admin role.</li>
           <li>
             Granting or revoking Team Lead or Manager needs the permission to
             assign roles or to manage teams.
@@ -175,6 +176,7 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
         people={query.data ?? []}
         actorUserId={context.userId}
         actorPermissions={context.permissions}
+        actorIsAdmin={context.isAdmin}
         onClose={() => setEditing(null)}
       />
       <AdminEmailDialog

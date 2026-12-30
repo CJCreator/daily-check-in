@@ -506,7 +506,7 @@ export function EmployeeEditDialog({
                     <p className="text-xs text-muted-foreground">
                       {!draft.user_id
                         ? "Roles can be set once this person has signed in."
-                        : "Applied when you save. Everyone holds Employee; Admin is granted from Roles & access, not here."}
+                        : "Applied when you save. Everyone holds Employee. Only an Admin can give or remove Admin, from Roles & access."}
                     </p>
                     {draft.user_id && isSoleActiveAdmin(draft.id) && (
                       <p className="text-xs text-muted-foreground">

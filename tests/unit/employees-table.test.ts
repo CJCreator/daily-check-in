@@ -267,7 +267,7 @@ describe("roleToggleDisabledReason", () => {
 
   it("keeps Admin out of this dialog", () => {
     expect(roleToggleDisabledReason({ ...base, role: "admin" })).toBe(
-      "Admin is granted from Roles & access.",
+      "Only an Admin can give or remove the Admin role, from Roles & access.",
     );
   });
 

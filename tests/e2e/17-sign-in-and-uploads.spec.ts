@@ -117,6 +117,49 @@ for (const [name, viewport] of Object.entries({
       await expect(save).toBeEnabled();
     });
 
+    test("HR sees the Admin role switched off, with the reason", async ({
+      page,
+    }) => {
+      await authenticateAs(page, "hrAdmin");
+      await mockServerFunctions(page, {
+        getAccessContext: {
+          userId: AUTH_FIXTURES.hrAdmin.userId,
+          permissions: ["roles.assign", "teams.manage"],
+          isAdmin: false,
+        },
+        listAccessPeople: [
+          {
+            employeeId: ID,
+            userId: ID,
+            name: "Some Person",
+            email: "person@example.com",
+            employeeCode: "P-1",
+            teamName: null,
+            roles: ["employee"],
+            eligible: true,
+          },
+        ],
+      });
+      await openScreen(page, "/access?tab=people", "Roles & access");
+      await page
+        .getByRole("button", { name: "Change roles for Some Person" })
+        .click();
+      const dialog = page.getByRole("dialog");
+      await expect(
+        dialog.getByText("Only an Admin can give or remove the Admin role."),
+      ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Grant Admin for Some Person" }),
+      ).toBeDisabled();
+      await expect(
+        dialog.getByRole("button", { name: "Grant HR for Some Person" }),
+      ).toBeEnabled();
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await page.screenshot({ path: `test-results/p4-admin-role-${name}.png` });
+    });
+
     test("R1: an Admin changes an Admin's sign-in email from Roles & access", async ({
       page,
     }) => {
@@ -124,6 +167,7 @@ for (const [name, viewport] of Object.entries({
       await mockServerFunctions(page, {
         getAccessContext: {
           userId: AUTH_FIXTURES.admin.userId,
+          isAdmin: true,
           permissions: ["roles.assign", "teams.manage"],
         },
         listAccessPeople: [

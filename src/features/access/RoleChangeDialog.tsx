@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AccessPerson } from "@/lib/access.functions";
 import type { PermissionKey } from "@/lib/permissions";
 import {
+  ADMIN_ONLY_REASON,
   WARNING_TEXT,
   canChangeRole,
   canGrantRole,
@@ -34,12 +35,14 @@ export function RoleChangeDialog({
   people,
   actorUserId,
   actorPermissions,
+  actorIsAdmin,
   onClose,
 }: {
   person: AccessPerson | null;
   people: AccessPerson[];
   actorUserId: string;
   actorPermissions: PermissionKey[];
+  actorIsAdmin: boolean;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -75,6 +78,7 @@ export function RoleChangeDialog({
     return canGrantRole({
       action,
       actorPermissions,
+      actorIsAdmin,
       actorUserId,
       targetUserId: target.userId,
       targetRole: role,
@@ -107,7 +111,11 @@ export function RoleChangeDialog({
               const action: GrantAction = held ? "revoke" : "grant";
               const permitted =
                 role === "employee" ||
-                canChangeRole({ actorPermissions, targetRole: role });
+                canChangeRole({
+                  actorPermissions,
+                  actorIsAdmin,
+                  targetRole: role,
+                });
               const allowed =
                 role !== "employee" && permitted && (held || person.eligible);
               return (
@@ -123,7 +131,10 @@ export function RoleChangeDialog({
                       {role === "employee"
                         ? "Everyone is an employee."
                         : !permitted
-                          ? "You can't change this role."
+                          ? role === "admin" &&
+                            actorPermissions.includes("roles.assign")
+                            ? ADMIN_ONLY_REASON
+                            : "You can't change this role."
                           : !held && !person.eligible
                             ? "This person is deactivated."
                             : held

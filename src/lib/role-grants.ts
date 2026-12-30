@@ -6,6 +6,7 @@
  *
  * Defaults (also stated in the screen's help text):
  * - Granting or revoking HR or Admin needs `roles.assign` at org scope, and a written reason.
+ * - Only an Admin who is an active employee gives or removes the Admin role.
  * - Granting or revoking Team Lead or Manager needs `roles.assign` OR `teams.manage` at org scope.
  * - Employee is held by everyone and cannot be revoked.
  * - Nobody can revoke their own Admin role, and the last active Admin cannot be revoked.
@@ -74,15 +75,22 @@ export function isEmployeeActive(
   );
 }
 
-/** Whether the actor's permissions are enough to change this role at all. */
+export const ADMIN_ONLY_REASON =
+  "Only an Admin can give or remove the Admin role.";
+
+/** Whether the actor may change this role at all. */
 export function canChangeRole({
   actorPermissions,
+  actorIsAdmin,
   targetRole,
 }: {
   actorPermissions: ActorPermissions;
+  /** Left out means no. */
+  actorIsAdmin?: boolean | undefined;
   targetRole: Role;
 }): boolean {
   const rolesAssign = actorPermissions.includes("roles.assign");
+  if (targetRole === "admin") return rolesAssign && actorIsAdmin === true;
   if (isPrivilegedRole(targetRole)) return rolesAssign;
   return rolesAssign || actorPermissions.includes("teams.manage");
 }
@@ -90,6 +98,7 @@ export function canChangeRole({
 type RoleChangeInput = {
   action: GrantAction;
   actorPermissions: ActorPermissions;
+  actorIsAdmin?: boolean | undefined;
   actorUserId: string;
   targetUserId: string;
   targetRole: Role;
@@ -112,6 +121,11 @@ export function canGrantRole(input: RoleChangeInput): RoleChangeVerdict {
   const label = ROLE_LABEL[targetRole];
 
   if (!canChangeRole(input)) {
+    if (
+      targetRole === "admin" &&
+      input.actorPermissions.includes("roles.assign")
+    )
+      return deny("forbidden", ADMIN_ONLY_REASON);
     return deny(
       "forbidden",
       isPrivilegedRole(targetRole)

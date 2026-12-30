@@ -23,7 +23,11 @@ import {
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 import { escapeLike } from "@/lib/audit-log";
-import { isPrivilegedRole } from "@/lib/role-grants";
+import {
+  ADMIN_ONLY_REASON,
+  canChangeRole,
+  isPrivilegedRole,
+} from "@/lib/role-grants";
 import { GENDERS } from "@/lib/bulk-employees";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
 import {
@@ -612,8 +616,8 @@ export const rejectBankDetailChange = createServerFn({ method: "POST" })
 /**
  * Role changes from the People screen and onboarding follow-ups. Every one goes through the audited
  * core in role-grants.server.ts (`grantRole`, `revokeRole`), the same code the Roles & access screen
- * uses, so the rules are the same everywhere: changing HR or Admin needs `roles.assign` and a written
- * reason, nobody revokes their own Admin role, the last active Admin stays, and each change writes a
+ * uses, so the rules are the same everywhere: only an Admin gives or removes Admin, changing HR or
+ * Admin needs `roles.assign` and a written reason, nobody revokes their own Admin role, the last active Admin stays, and each change writes a
  * critical `role_granted` / `role_revoked` audit row. HR (holding `teams.manage`) can still grant and
  * revoke Team Lead and Manager.
  */
@@ -651,6 +655,17 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
     const others = ((held ?? []) as { role: Role }[])
       .map((r) => r.role)
       .filter((r) => r !== data.role && r !== "employee");
+
+    // Checked before the grant, so a refusal leaves every role as it was.
+    if (
+      others.includes("admin") &&
+      !canChangeRole({
+        actorPermissions: actor.permissions,
+        actorIsAdmin: actor.isAdmin,
+        targetRole: "admin",
+      })
+    )
+      throw new core.RoleChangeError(ADMIN_ONLY_REASON, "forbidden");
 
     const granted = await core.grantRole(
       db,
