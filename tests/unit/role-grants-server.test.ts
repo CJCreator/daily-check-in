@@ -671,6 +671,27 @@ describe("an undo that fails leaves a trace (item 117)", () => {
     ]);
   });
 
+  test("a role that cannot be given back does not leave the person leading", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        teams: [{ id: "t1", name: "Ops", lead_employee_id: "ana" }],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "team_lead" }],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "user_roles", op: "insert" },
+      },
+    );
+    await expect(
+      revokeRole(db.client, ACTOR, target("ana"), "team_lead", "moved"),
+    ).rejects.toThrow();
+    expect(db.tables["teams"]).toMatchObject([{ lead_employee_id: null }]);
+    expect(traced(db)).toEqual([
+      { action: "role_change_undo_failed", step: "restore_role" },
+    ]);
+  });
+
   test("a manager team assignment that cannot be removed", async () => {
     const db = fakeDb(
       {

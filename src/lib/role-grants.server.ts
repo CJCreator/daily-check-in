@@ -406,12 +406,13 @@ export async function revokeRole(
       },
     });
   } catch (err) {
-    await undoStep(
+    const restored = await undoStep(
       db,
       undoTrace(actor, target.userId, role, "restore_role"),
       () => putBack(store, target.userId, role),
     );
-    for (const teamId of clearedLeadTeamIds) {
+    // Without the role back, no team may name this person as its lead.
+    for (const teamId of restored ? clearedLeadTeamIds : []) {
       await undoStep(
         db,
         undoTrace(actor, target.userId, role, "restore_team_lead", teamId),
