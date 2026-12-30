@@ -217,6 +217,11 @@ export function buildForm16(input: Form16Input): Form16Result {
       section80TTA: 0,
       totalChapterVIA: tax.chapterViADeductions + tax.employerNpsDeduction,
     };
+    // The verified total above already holds them.
+    b.otherDeductions = {
+      homeLoanInterestSection24b: 0,
+      otherExemptions: 0,
+    };
   }
   b.totalTaxableIncome = tax.netTaxableIncome;
   b.taxOnTotalIncome = tax.slabTax;
@@ -418,6 +423,19 @@ export function form16Lines(
       size: 10,
       indent: 8,
     });
+  }
+
+  const { homeLoanInterestSection24b, otherExemptions } = b.otherDeductions;
+  if (homeLoanInterestSection24b > 0) {
+    lines.push(
+      row(
+        "Less: home loan interest, section 24(b)",
+        homeLoanInterestSection24b,
+      ),
+    );
+  }
+  if (otherExemptions > 0) {
+    lines.push(row("Less: other exemptions", otherExemptions));
   }
 
   lines.push({ kind: "gap", height: 4 });

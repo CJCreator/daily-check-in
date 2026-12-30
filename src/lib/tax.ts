@@ -590,6 +590,11 @@ export type Form16Document = {
       section80TTA: number;
       totalChapterVIA: number;
     };
+    /** Old regime amounts allowed outside Chapter VI-A. */
+    otherDeductions: {
+      homeLoanInterestSection24b: number;
+      otherExemptions: number;
+    };
     totalTaxableIncome: number;
     taxOnTotalIncome: number;
     rebateUnderSection87A: number;
@@ -662,6 +667,13 @@ export function generateForm16Data(params: {
       ? Math.min(10000, declarations?.section_80tta ?? 0)
       : 0;
 
+  const sec24B =
+    employee.regime === "old"
+      ? Math.min(200000, declarations?.section_24b ?? 0)
+      : 0;
+  const other =
+    employee.regime === "old" ? (declarations?.other_exemptions ?? 0) : 0;
+
   const totalChapterVIA =
     sec80C + sec80D + sec80CCD1B + sec80CCD2 + sec80E + sec80G + sec80TTA;
 
@@ -711,6 +723,10 @@ export function generateForm16Data(params: {
         section80G: sec80G,
         section80TTA: sec80TTA,
         totalChapterVIA,
+      },
+      otherDeductions: {
+        homeLoanInterestSection24b: sec24B,
+        otherExemptions: other,
       },
       totalTaxableIncome: taxComp.netTaxableIncome,
       taxOnTotalIncome: taxComp.slabTax,
