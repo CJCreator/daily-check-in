@@ -647,6 +647,46 @@ export function appliedItemizedDeductions<T extends { amount: number }>(
   });
 }
 
+/** The employed days in a period that are neither a week off nor a company holiday. */
+export function workingDatesInScope(args: {
+  periodDates: readonly string[];
+  start: string;
+  countUntil: string;
+  holidayDates: ReadonlySet<string>;
+  isWeekOff: (date: string) => boolean;
+}): string[] {
+  return args.periodDates.filter(
+    (d) =>
+      d >= args.start &&
+      d <= args.countUntil &&
+      !args.holidayDates.has(d) &&
+      !args.isWeekOff(d),
+  );
+}
+
+/**
+ * Whether any day counts as worked or paid: work on any day, leave the balance covers, or a week
+ * off or holiday marked on what would otherwise be a working day.
+ */
+function hasPaidDay(args: {
+  dated: readonly { date: string; code: string }[];
+  workingDates: ReadonlySet<string>;
+  paidLeaveDays: number;
+  treatmentMap: CodeTreatmentMap | undefined;
+}): boolean {
+  if (args.paidLeaveDays > 0) return true;
+  return args.dated.some((entry) => {
+    if (isUnpaidCode(entry.code, args.treatmentMap)) return false;
+    if (weightFor(entry.code, args.treatmentMap) <= 0) return false;
+    const kind = summarize([entry.code], args.treatmentMap);
+    // Leave is judged from the balance above, not from the code.
+    if (kind.casual_leave > 0) return false;
+    if (kind.week_off > 0 || kind.paid_holiday > 0)
+      return args.workingDates.has(entry.date);
+    return true;
+  });
+}
+
 /**
  * The most payable days, in whole days, still paid at payable / divisor in a period of `days`
  * days. Used as a floor just above that point, so that pay never drops as payable days rise
@@ -731,6 +771,8 @@ export type PayslipBreakdown = {
   one_time_deductions?: number | undefined;
   /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
   one_time_deductions_unrecovered?: number | undefined;
+  /** No day worked or on paid leave, so no salary. Absent otherwise. */
+  absent_every_working_day?: boolean | undefined;
   /** What the pay was too low to take, per deduction. Absent when all was taken. */
   deductions_not_taken?:
     | { pf: number; esi: number; pt: number; tds: number; other: number }
@@ -1136,6 +1178,11 @@ export function computePayslip(input: {
   subPeriodLop?: Record<number, number>;
   /** Optional employee scoped period within the run */
   scopedPeriod?: { start: string; end: string };
+  /**
+   * The working days (no week off or holiday) in the employed part of the period. When there is
+   * at least one and no day is worked or paid leave, the salary is 0 (ADR 0031).
+   */
+  workingDates?: readonly string[];
   /** Work sessions in the period from which approved overtime hours are calculated. */
   workSessions?: WorkSession[];
   /** Directly passed overtime hours (overrides workSessions computation if provided). */
@@ -1212,6 +1259,8 @@ export function computePayslip(input: {
   let lossOfPay: number;
   let payable: number;
   let subPeriodsBreakdown: SubPeriodProration[] | undefined;
+  // Leave the balance did not cover, which is Loss of Pay.
+  let unpaidLeave = 0;
 
   if (input.salarySubPeriods && input.salarySubPeriods.length > 1) {
     const totalCalendarDays =
@@ -1290,6 +1339,8 @@ export function computePayslip(input: {
         lateLopDates.set(entry.date, (lateLopDates.get(entry.date) ?? 0) + 1);
       }
     }
+
+    unpaidLeave = [...excessCasualDates.values()].reduce((t, w) => t + w, 0);
 
     subPeriodsBreakdown = [];
     let allocatedNominalSum = 0;
@@ -1479,6 +1530,7 @@ export function computePayslip(input: {
     } else {
       casualExcess = Math.max(0, round2(casualUsedTotal - clAllowance));
     }
+    unpaidLeave = casualExcess;
     const lateLop = Math.floor(
       summary.late / Math.max(1, rule.late_arrivals_per_lop),
     );
@@ -1504,6 +1556,26 @@ export function computePayslip(input: {
           round2(perDay * Math.min(payable, cap)),
         );
       }
+    }
+  }
+
+  const absentEveryWorkingDay =
+    Boolean(input.workingDates?.length) &&
+    !hasPaidDay({
+      dated: input.datedAttendance ?? [],
+      workingDates: new Set(input.workingDates),
+      paidLeaveDays: round2(casualUsedTotal - unpaidLeave),
+      treatmentMap: input.codeTreatmentMap,
+    });
+  if (absentEveryWorkingDay) {
+    earnedBaseSalary = 0;
+    payable = 0;
+    lossOfPay = input.scopedDays;
+    for (const sp of subPeriodsBreakdown ?? []) {
+      sp.payableDays = 0;
+      sp.lossOfPayDays = sp.scopedDays;
+      sp.lopDeduction = sp.nominalSalary;
+      sp.grossPay = 0;
     }
   }
 
@@ -1742,6 +1814,7 @@ export function computePayslip(input: {
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
+    ...(absentEveryWorkingDay ? { absent_every_working_day: true } : {}),
     // Only when the pay was too low, so other callers see the same shape.
     ...(Object.values(notTaken).some((amount) => amount > 0)
       ? { deductions_not_taken: notTaken }

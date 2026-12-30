@@ -14,6 +14,7 @@ import {
   buildCodeTreatmentsSnapshot,
   buildCompanyProfileSnapshot,
   payslipProfile,
+  workingDatesInScope,
   buildLeaveRulesSnapshot,
   buildSnapshot,
   computePeriodForMonth,
@@ -693,6 +694,12 @@ async function calculatePayrollRunBody(
         message: string;
       }
     | {
+        kind: "absent_no_pay";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
         kind: "low_pay_deductions";
         employeeId: string;
         employeeName: string;
@@ -1084,6 +1091,13 @@ async function calculatePayrollRunBody(
     });
 
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
+    const workingDates = workingDatesInScope({
+      periodDates,
+      start,
+      countUntil,
+      holidayDates,
+      isWeekOff: employeeIsWeekOff,
+    });
 
     const empHistory = salaryHistoryByEmployee.get(employee.id);
     const salarySubPeriods = resolveSalarySubPeriods({
@@ -1160,6 +1174,7 @@ async function calculatePayrollRunBody(
       salarySubPeriods,
       datedAttendance: empDatedAttendance,
       scopedPeriod: { start, end: countUntil },
+      workingDates,
       approvedOtHours,
       periodMonth,
       periodYear,
@@ -1196,6 +1211,15 @@ async function calculatePayrollRunBody(
           message: `${employee.name}: PF is off, but monthly basic of ₹${monthlyBasic.toLocaleString("en-IN", { maximumFractionDigits: 2 })} is within the PF wage ceiling of ₹${epfWageCeilingFor(run.period_start, run.period_end).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`,
         });
       }
+    }
+
+    if (breakdown.absent_every_working_day) {
+      itemsRequiringAttention.push({
+        kind: "absent_no_pay",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: absent or on Loss of Pay (LOP) on every working day, with no day worked or on paid leave, so no salary is paid, week offs and holidays included.`,
+      });
     }
 
     if (breakdown.deductions_not_taken) {

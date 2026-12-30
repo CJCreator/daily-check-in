@@ -28,8 +28,20 @@ export function AttentionPanel({ selected }: Props) {
   const ptItems = all.filter((i) => i.kind === "pt_needs_fixing");
   const pfItems = all.filter((i) => i.kind === "pf_coverage_check");
   const lowPayItems = all.filter((i) => i.kind === "low_pay_deductions");
+  const absentItems = all.filter((i) => i.kind === "absent_no_pay");
   return (
     <>
+      <MessageListSection
+        items={absentItems}
+        title={`${plural(absentItems.length, "employee")} ${verb(absentItems.length)} no salary: absent on every working day`}
+        note={
+          <>
+            Check their attendance and leave before publishing. If a day was
+            worked or on paid leave, record it and recalculate. This is a
+            warning only; the run can still be finalized.
+          </>
+        }
+      />
       <MessageListSection
         items={lowPayItems}
         title={`${plural(lowPayItems.length, "employee")} had pay too low for all deductions`}

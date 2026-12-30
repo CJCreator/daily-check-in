@@ -69,3 +69,4 @@ Added 30 December 2026, confirmed by the owner. One day is salary / 30.
 - Pay never drops as payable days rise. In a 31-day month the two rules would pay 15.5 payable days less than 15, so 15.5 pays the same as 15.
 - A salary change inside the month uses each part's own day rate.
 - The actual calendar days and actual working days divisors are unchanged.
+- Absent month: a person with at least one working day in the period, who was absent or on Loss of Pay on every one, with no day worked and no paid leave, gets no salary under any divisor. Week offs and holidays alone pay nothing. One day or half day worked or on paid leave brings them back. Work on a week off or holiday counts as worked. Overtime, one-off earnings and claims are not affected. Someone with no working day in their employed part of the period is not affected.
