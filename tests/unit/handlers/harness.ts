@@ -16,6 +16,7 @@ export const state = {
   /** Every call to the sign-in service and every mail it was asked to send, in order. */
   calls: [] as unknown[][],
   rpcCalls: [] as string[],
+  rpcArgs: [] as Record<string, any>[],
   rpcResults: {} as Record<string, unknown>,
   /** Set to make the next writes to a table fail. */
   failWrites: null as string | null,
@@ -27,6 +28,7 @@ export function reset() {
   state.signIns = {};
   state.calls = [];
   state.rpcCalls = [];
+  state.rpcArgs = [];
   state.rpcResults = {};
   state.failWrites = null;
   state.authErrors = {};
@@ -118,8 +120,9 @@ const authResult = (name: string) => ({
 
 const db = {
   from,
-  rpc: async (fn: string) => {
+  rpc: async (fn: string, args?: Record<string, any>) => {
     state.rpcCalls.push(fn);
+    state.rpcArgs.push(args ?? {});
     return { data: state.rpcResults[fn] ?? null, error: null };
   },
   auth: {

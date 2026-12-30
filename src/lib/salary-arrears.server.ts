@@ -18,6 +18,7 @@ import {
   leaveAvailableForEmployee,
   loadLeavePools,
 } from "@/lib/payroll-inputs.server";
+import { isOneTimeLinesTableMissing } from "@/lib/payroll-lines.server";
 import { dbError } from "@/lib/user-message";
 import { getTodayInIst } from "@/lib/timezone";
 import type { ArrearsEngineInput } from "@/lib/employee.functions";
@@ -181,4 +182,37 @@ export async function loadArrearsInputs(
     out.set(run.id, input);
   }
   return out;
+}
+
+/**
+ * Overtime arrears already raised against each run, paid or waiting. A withdrawn revision deletes
+ * its lines, so what is here still stands.
+ */
+export async function loadRaisedOvertime(
+  db: any,
+  employeeId: string,
+  runIds: readonly string[],
+  reasonStart: string,
+): Promise<Map<string, number>> {
+  const raised = new Map<string, number>();
+  if (runIds.length === 0) return raised;
+  const { data, error } = await db
+    .from("payroll_one_time_lines")
+    .select("source_run_id, amount, direction, reason")
+    .eq("employee_id", employeeId)
+    .in("source_run_id", [...runIds]);
+  if (error) {
+    // Before the one-time earnings table exists there are none; the revision is refused anyway.
+    if (isOneTimeLinesTableMissing(error)) return raised;
+    throw dbError(error, "Could not load the arrears already raised.");
+  }
+  for (const line of data ?? []) {
+    if (line.direction !== "credit" || !line.reason.startsWith(reasonStart))
+      continue;
+    raised.set(
+      line.source_run_id,
+      (raised.get(line.source_run_id) ?? 0) + Number(line.amount),
+    );
+  }
+  return raised;
 }

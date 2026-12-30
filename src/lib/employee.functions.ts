@@ -1569,9 +1569,20 @@ export type SalaryRevisionPaidRun = {
   period_end: string;
   /** The engine's inputs for that month, to price it again with the new salary. */
   engine?: ArrearsEngineInput | undefined;
-  /** Overtime Allowance that run paid. */
+  /** What that run's payslip recorded. */
+  paid?:
+    | {
+        lossOfPayDays: number;
+        payableDays: number;
+        baseSalary: number;
+        overtime: number;
+      }
+    | undefined;
+  /** Overtime Allowance paid for that month, with any overtime arrears raised since. */
   paidOvertime?: number | undefined;
 };
+
+const OVERTIME_ARREARS = "Salary arrears on overtime";
 
 export type ArrearsEngineInput = Omit<
   Parameters<typeof computePayslip>[0],
@@ -1612,13 +1623,12 @@ type SalaryRevisionPlan = {
  * `paidRuns` are the finalized or published runs that paid this employee a payslip for a period
  * ending on or after the effective date.
  */
-/** One month's salary and overtime pay, as a payroll run would work them out from this history. */
-function priceMonth(
+function subPeriodsFor(
   engine: ArrearsEngineInput,
   history: readonly { effective_from: string; base_salary: number }[],
   previousSalary: number,
 ) {
-  const subPeriods = resolveSalarySubPeriods({
+  return resolveSalarySubPeriods({
     periodStart: engine.periodStart,
     periodEnd: engine.periodEnd,
     defaultBaseSalary: Number(history[0]?.base_salary ?? previousSalary),
@@ -1627,6 +1637,15 @@ function priceMonth(
       base_salary: Number(h.base_salary),
     })),
   });
+}
+
+/** One month's salary and overtime pay, as a payroll run would work them out from this history. */
+function priceMonth(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+) {
+  const subPeriods = subPeriodsFor(engine, history, previousSalary);
   const slip = computePayslip({
     ...engine,
     salarySubPeriods: subPeriods,
@@ -1638,7 +1657,46 @@ function priceMonth(
   return {
     salary: round2(slip.gross_pay - slip.overtime_allowance),
     overtime: slip.overtime_allowance,
+    lossOfPayDays: slip.loss_of_pay_days,
+    payableDays: slip.payable_days,
   };
+}
+
+type Days = { lossOfPayDays: number; payableDays: number };
+const sameDays = (a: Days, b: Days) =>
+  Math.abs(a.lossOfPayDays - b.lossOfPayDays) < 0.005 &&
+  Math.abs(a.payableDays - b.payableDays) < 0.005;
+
+/** The share of a month's salary these day counts paid, under the run's day rate. */
+function paidShare(engine: ArrearsEngineInput, paid: Days): number {
+  const { rule, calendarDaysInPeriod, workingDaysInPeriod } = engine;
+  const divisor =
+    (rule.pay_divisor_strategy === "actual_calendar_days"
+      ? calendarDaysInPeriod
+      : rule.pay_divisor_strategy === "actual_working_days"
+        ? workingDaysInPeriod
+        : rule.standard_days_per_period) || 30;
+  const fullMonth =
+    paid.lossOfPayDays + paid.payableDays >= (calendarDaysInPeriod ?? divisor);
+  const share =
+    fullMonth && paid.lossOfPayDays <= paid.payableDays
+      ? 1 - paid.lossOfPayDays / divisor
+      : paid.payableDays / divisor;
+  return Math.min(1, Math.max(0, share));
+}
+
+/** The month's salary rate, weighted by the calendar days each salary was in force. */
+function monthlyRate(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+): number {
+  const parts = subPeriodsFor(engine, history, previousSalary);
+  const total = dayCount(engine.periodStart, engine.periodEnd);
+  return parts.reduce(
+    (sum, p) => sum + (p.baseSalary * dayCount(p.startDate, p.endDate)) / total,
+    0,
+  );
 }
 
 export function planSalaryRevision(input: {
@@ -1729,8 +1787,11 @@ export function planSalaryRevision(input: {
     if (previousSalary === null) return refuse(SALARY_NO_PREVIOUS_MESSAGE);
 
     const diff = round2(newSalary - previousSalary);
+    // Both sides are priced from the history about to be saved. Someone never revised gets a
+    // starting row, without which the new salary would count for the days before the change too.
+    const oldHistory = startingRow ? [startingRow] : history;
     const newHistory = [
-      ...history,
+      ...oldHistory,
       { effective_from: effectiveFrom, base_salary: newSalary },
     ];
     for (const run of affected) {
@@ -1748,22 +1809,47 @@ export function planSalaryRevision(input: {
       // Both salary histories go through the pay engine; arrears are the difference, so unpaid
       // days, the day rate and overtime follow whatever a payroll run does.
       const was = run.engine
-        ? priceMonth(run.engine, history, previousSalary)
+        ? priceMonth(run.engine, oldHistory, previousSalary)
         : null;
       const now = run.engine
         ? priceMonth(run.engine, newHistory, previousSalary)
         : null;
-      const salary =
-        was && now
-          ? round2(now.salary - was.salary)
-          : round2((diff * days) / periodDays);
+      // A team or location move, or leave credited since, changes which days today's records call
+      // unpaid. The payslip says which were paid, so it decides when the two disagree.
+      const matches =
+        !!run.engine &&
+        !!was &&
+        (!run.paid ||
+          sameDays(was, run.paid) ||
+          sameDays(priceMonth(run.engine, [], previousSalary), run.paid));
+      let salary: number;
+      let overtimeNow: number;
+      let overtimeBefore = 0;
+      if (matches && was && now) {
+        salary = round2(now.salary - was.salary);
+        overtimeNow = now.overtime;
+        overtimeBefore = was.overtime;
+      } else {
+        // The payslip can't say which days were unpaid, so they are spread evenly over the month.
+        const share =
+          run.engine && run.paid ? paidShare(run.engine, run.paid) : 1;
+        salary = round2((diff * share * days) / periodDays);
+        overtimeNow =
+          run.paid && run.paid.baseSalary > 0 && run.engine
+            ? round2(
+                (run.paid.overtime *
+                  monthlyRate(run.engine, newHistory, previousSalary)) /
+                  run.paid.baseSalary,
+              )
+            : 0;
+      }
       // Only a raise tops up overtime, and never below what has already been paid for it.
       const overtime =
-        was && now && diff > 0
+        diff > 0
           ? round2(
               Math.max(
                 0,
-                now.overtime - Math.max(was.overtime, run.paidOvertime ?? 0),
+                overtimeNow - Math.max(overtimeBefore, run.paidOvertime ?? 0),
               ),
             )
           : 0;
@@ -1786,12 +1872,7 @@ export function planSalaryRevision(input: {
         });
       };
       add(salary, salary > 0 ? "Salary arrears" : "Salary recovery", covered);
-      add(
-        overtime,
-        "Salary arrears on overtime",
-        "overtime already paid",
-        true,
-      );
+      add(overtime, OVERTIME_ARREARS, "overtime already paid", true);
     }
   }
 
@@ -2175,7 +2256,9 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     loadPaidRuns: async (employeeId, from) => {
       const { data: slips, error: slipErr } = await db
         .from("payslips")
-        .select("payroll_run_id, overtime_allowance, overtime_hours")
+        .select(
+          "payroll_run_id, base_salary, loss_of_pay_days, payable_days, overtime_hours, overtime_allowance",
+        )
         .eq("employee_id", employeeId);
       if (slipErr) throw dbError(slipErr, "Could not load the payslips.");
       const runIds = [
@@ -2205,18 +2288,33 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
           rule_snapshot: run.rule_snapshot,
           calculated_at: run.calculated_at as string | null,
           overtimeHours: Number(slip?.overtime_hours ?? 0),
-          paidOvertime: Number(slip?.overtime_allowance ?? 0),
+          paid: slip && {
+            lossOfPayDays: Number(slip.loss_of_pay_days ?? 0),
+            payableDays: Number(slip.payable_days ?? 0),
+            baseSalary: Number(slip.base_salary ?? 0),
+            overtime: Number(slip.overtime_allowance ?? 0),
+          },
         };
       });
-      const { loadArrearsInputs } = await import("@/lib/salary-arrears.server");
+      const { loadArrearsInputs, loadRaisedOvertime } =
+        await import("@/lib/salary-arrears.server");
       const inputs = await loadArrearsInputs(db, employeeId, paid);
+      const raised = await loadRaisedOvertime(
+        db,
+        employeeId,
+        paid.map((run) => run.id),
+        OVERTIME_ARREARS,
+      );
       return paid.map((run): SalaryRevisionPaidRun => ({
         id: run.id,
         status: run.status,
         period_start: run.period_start,
         period_end: run.period_end,
         engine: inputs.get(run.id),
-        paidOvertime: run.paidOvertime,
+        paid: run.paid,
+        paidOvertime: round2(
+          (run.paid?.overtime ?? 0) + (raised.get(run.id) ?? 0),
+        ),
       }));
     },
     oneTimeAvailable: async (employeeId) =>
