@@ -1967,6 +1967,80 @@ export async function finalizePayrollRunCore(
   return { ok: true as const, ytdWarning };
 }
 
+export const BANK_SHEET_DELETE_MESSAGE =
+  "This run cannot be deleted because its bank sheet was downloaded. Recalculate it instead.";
+
+/** True when the database has no such function yet (its migration has not been applied). */
+function isMissingDbFunction(error: { code?: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
+/**
+ * Removes a draft run whole, in one database transaction (migration 0158). Before 0158 it is done
+ * in separate calls, so everything that could refuse the last one is dealt with first.
+ */
+async function removeDraftRun(
+  db: AdminClient,
+  runId: string,
+): Promise<{ removed: number; released: number }> {
+  const anyDb = db as any;
+  const { data, error } = await anyDb.rpc("delete_payroll_run", {
+    _run_id: runId,
+  });
+  if (!error) return data as { removed: number; released: number };
+  if (/bank sheet was downloaded/.test(error.message ?? ""))
+    throw new Error(BANK_SHEET_DELETE_MESSAGE);
+  if (!isMissingDbFunction(error))
+    throw dbError(error, "Could not delete payroll runs.");
+
+  const { data: batches, error: batchErr } = await anyDb
+    .from("payment_batches")
+    .select("id")
+    .eq("payroll_run_id", runId)
+    .limit(1);
+  // The table is missing before 0121: no batch can exist.
+  if (batchErr && !["42P01", "PGRST205"].includes(batchErr.code))
+    throw dbError(batchErr, "Could not check for a bank sheet download.");
+  if (batches?.length) throw new Error(BANK_SHEET_DELETE_MESSAGE);
+
+  // Year-to-date totals rebuilt at finalize still point at a reopened run.
+  const { error: ytdErr } = await anyDb
+    .from("payroll_ytd_accumulators")
+    .update({ last_payroll_run_id: null })
+    .eq("last_payroll_run_id", runId);
+  if (ytdErr && !["42P01", "PGRST205"].includes(ytdErr.code))
+    throw dbError(ytdErr, "Could not update the year-to-date totals.");
+
+  // One-Time Earnings (migration 0122): remove the lines added to this draft and put the
+  // Payroll Adjustments it had picked up back to pending for the next run. No-op before 0122.
+  const { releaseRunOneTimeLines, supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const oneTime = await releaseRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    runId,
+  );
+
+  const { error: ovErr } = await db
+    .from("payroll_run_overrides")
+    .delete()
+    .eq("payroll_run_id", runId);
+  if (ovErr) throw dbError(ovErr, "Could not delete payroll run overrides.");
+
+  const { error: psErr } = await db
+    .from("payslips")
+    .delete()
+    .eq("payroll_run_id", runId);
+  if (psErr) throw dbError(psErr, "Could not delete payslips.");
+
+  const { error: runErr } = await db
+    .from("payroll_runs")
+    .delete()
+    .eq("id", runId);
+  if (runErr) throw dbError(runErr, "Could not delete payroll runs.");
+
+  return oneTime;
+}
+
 export async function deletePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
@@ -1980,32 +2054,7 @@ export async function deletePayrollRunCore(
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "delete");
 
-  // One-Time Earnings (migration 0122): remove the lines added to this draft and put the
-  // Payroll Adjustments it had picked up back to pending for the next run. No-op before 0122.
-  const { releaseRunOneTimeLines, supabaseOneTimeLineStore } =
-    await import("@/lib/payroll-lines.server");
-  const oneTimeReleased = await releaseRunOneTimeLines(
-    supabaseOneTimeLineStore(db),
-    run.id,
-  );
-
-  const { error: ovErr } = await db
-    .from("payroll_run_overrides")
-    .delete()
-    .eq("payroll_run_id", run.id);
-  if (ovErr) throw dbError(ovErr, "Could not delete payroll run overrides.");
-
-  const { error: psErr } = await db
-    .from("payslips")
-    .delete()
-    .eq("payroll_run_id", run.id);
-  if (psErr) throw dbError(psErr, "Could not delete payslips.");
-
-  const { error: runErr } = await db
-    .from("payroll_runs")
-    .delete()
-    .eq("id", run.id);
-  if (runErr) throw dbError(runErr, "Could not delete payroll runs.");
+  const oneTimeReleased = await removeDraftRun(db, run.id);
 
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {

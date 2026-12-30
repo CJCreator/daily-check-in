@@ -108,6 +108,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         const runs = await tx`
           SELECT id FROM public.payroll_runs WHERE team_id = ${w.teamId}`;
         for (const { id } of runs) {
+          await tx`DELETE FROM public.payment_batches WHERE payroll_run_id = ${id}`;
           await tx`DELETE FROM public.payslips WHERE payroll_run_id = ${id}`;
           await tx`DELETE FROM public.payroll_run_overrides WHERE payroll_run_id = ${id}`;
           await tx`DELETE FROM public.payroll_runs WHERE id = ${id}`;
@@ -301,6 +302,39 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         ).data;
       expect(await canRead(world.full.userId, slip.pdf_url)).toBe(true);
       expect(await canRead(world.absent.userId, slip.pdf_url)).toBe(false);
+    });
+
+    test("a reopened run whose bank sheet was downloaded is not half deleted", async () => {
+      const runId = await finalizedRun();
+      const hr = asUser(world.hr.userId);
+      await payroll.reopenPayrollRunCore(
+        { runId, reason: "Attendance was wrong" },
+        hr,
+      );
+      await sql`
+        INSERT INTO public.payment_batches
+          (payroll_run_id, status, employee_count, total_amount, created_by,
+           cancelled_by, cancelled_at, cancel_reason)
+        VALUES (${runId}, 'cancelled', 2, 1000, ${world.hr.userId},
+                ${world.hr.userId}, now(), 'Wrong file')`;
+
+      await expect(payroll.deletePayrollRunCore({ runId }, hr)).rejects.toThrow(
+        "bank sheet",
+      );
+      expect(await slips(runId)).toHaveLength(2);
+    });
+
+    test("a reopened run can be deleted in one step", async () => {
+      const runId = await finalizedRun();
+      const hr = asUser(world.hr.userId);
+      await payroll.reopenPayrollRunCore(
+        { runId, reason: "Attendance was wrong" },
+        hr,
+      );
+
+      await payroll.deletePayrollRunCore({ runId }, hr);
+      expect(await runRow(runId)).toBeUndefined();
+      expect(await slips(runId)).toHaveLength(0);
     });
   },
 );
