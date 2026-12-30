@@ -369,6 +369,7 @@ export function HrWorkHoursDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup
               label="Group employees by"
+              className="max-w-full flex-wrap"
               value={viewMode}
               onValueChange={setViewMode}
               options={[

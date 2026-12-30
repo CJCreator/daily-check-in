@@ -186,7 +186,7 @@ function SalaryRulesPage() {
         {() => (
           <div className="max-w-4xl space-y-6">
             <div className="surface p-4 space-y-4">
-              <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                 <div>
                   <h2 className="font-semibold text-foreground">
                     Company default rule
@@ -282,7 +282,7 @@ function SalaryRulesPage() {
                     <div className="space-y-4">
                       {teamRules.map((rule) => (
                         <div key={rule.id} className="surface p-4 space-y-4">
-                          <div className="flex items-center justify-between border-b pb-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                             <div>
                               <h3 className="font-semibold text-foreground">
                                 {teamName(rule.team_id)}
