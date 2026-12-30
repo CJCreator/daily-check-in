@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,8 +18,11 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   getEmployeeSalaryHistory,
   getSalaryAsOf,
+  voidSalaryRevision,
 } from "@/lib/employee.functions";
 import { formatDateIst, formatInr } from "@/lib/format";
+import { toastError } from "@/lib/friendly-error";
+import { queryKeys } from "@/lib/queryKeys";
 import { getTodayInIst } from "@/lib/timezone";
 
 export type SalaryDraft = { id: string; name: string; amount: string };
@@ -58,6 +62,36 @@ export function SalaryRevisionDialog({
       setReason("");
     }
   }, [employeeId]);
+
+  // The revision being withdrawn, while HR types why.
+  const [voiding, setVoiding] = useState<{ id: string; why: string } | null>(
+    null,
+  );
+  useEffect(() => setVoiding(null), [employeeId]);
+  const queryClient = useQueryClient();
+  const voidFn = useServerFn(voidSalaryRevision);
+  const withdraw = useMutation({
+    mutationFn: (v: { id: string; why: string }) =>
+      voidFn({
+        data: { employeeId: employeeId!, revisionId: v.id, reason: v.why },
+      }),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.statutory.baseSalaries(),
+      });
+      queryClient.invalidateQueries({ queryKey: ["employee-salary-history"] });
+      queryClient.invalidateQueries({ queryKey: ["salary-as-of"] });
+      setVoiding(null);
+      setSalaryDraft(null);
+      toast.success("Salary revision withdrawn.");
+      if (result.draftRunsFlagged > 0)
+        toast.info("Recalculate the draft payroll run before finalizing it.");
+      if (result.draftSettlement)
+        toast.info("Recalculate this person's draft final settlement.");
+    },
+    onError: (e: unknown) =>
+      toastError(e, "Could not withdraw the salary revision."),
+  });
 
   const historyFn = useServerFn(getEmployeeSalaryHistory);
   const asOfFn = useServerFn(getSalaryAsOf);
@@ -165,7 +199,7 @@ export function SalaryRevisionDialog({
                 </p>
               ) : (
                 <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-                  {(history.data ?? []).map((row) => (
+                  {(history.data ?? []).map((row, index) => (
                     <li
                       key={row.id}
                       className="flex flex-wrap justify-between gap-x-3 border-b py-1 last:border-0"
@@ -184,6 +218,56 @@ export function SalaryRevisionDialog({
                       <span className="w-full text-muted-foreground">
                         {row.reason}
                       </span>
+                      {index === 0 && voiding?.id !== row.id && (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          className="h-auto p-0 text-xs"
+                          onClick={() => setVoiding({ id: row.id, why: "" })}
+                        >
+                          Withdraw this revision
+                        </Button>
+                      )}
+                      {voiding?.id === row.id && (
+                        <div className="w-full space-y-1.5 pt-1">
+                          <Label htmlFor="salary-void-reason">
+                            Why is it being withdrawn?
+                          </Label>
+                          <Input
+                            id="salary-void-reason"
+                            value={voiding.why}
+                            maxLength={500}
+                            onChange={(e) =>
+                              setVoiding({ id: row.id, why: e.target.value })
+                            }
+                          />
+                          <p className="text-muted-foreground">
+                            The earlier salary comes back and unpaid arrears
+                            from this revision are removed.
+                          </p>
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              loading={withdraw.isPending}
+                              disabled={voiding.why.trim().length < 5}
+                              onClick={() => withdraw.mutate(voiding)}
+                            >
+                              Withdraw
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setVoiding(null)}
+                            >
+                              Keep it
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>

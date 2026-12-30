@@ -1907,6 +1907,97 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
     );
   });
 
+export const SALARY_VOID_UNAVAILABLE =
+  "Withdrawing a salary revision needs a database update. Ask your admin to apply update 0174.";
+
+/** Calls void_salary_revision (0174). All its checks and writes happen in one transaction. */
+export async function callVoidSalaryRevision(
+  db: AdminClient,
+  args: {
+    employeeId: string;
+    revisionId: string;
+    actorUserId: string;
+    reason: string;
+  },
+): Promise<{
+  restoredSalary: number | null;
+  draftRunsFlagged: number;
+  draftSettlement: boolean;
+}> {
+  const { data, error } = await (
+    db as unknown as {
+      rpc: (
+        fn: string,
+        params: Record<string, unknown>,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { code?: string; message?: string } | null;
+      }>;
+    }
+  ).rpc("void_salary_revision", {
+    _employee_id: args.employeeId,
+    _revision_id: args.revisionId,
+    _actor_user_id: args.actorUserId,
+    _reason: args.reason,
+  });
+  if (error) {
+    if (
+      error.code === "PGRST202" ||
+      (error.code === "42883" &&
+        (error.message ?? "").includes("void_salary_revision"))
+    )
+      throw new Error(SALARY_VOID_UNAVAILABLE);
+    if (error.code === "P0001") throw refusalFrom(error);
+    throw dbError(error, "Could not withdraw the salary revision.");
+  }
+  const out = data as {
+    restored_salary: number | null;
+    draft_runs_flagged: number;
+    draft_settlement: boolean;
+  };
+  return {
+    restoredSalary:
+      out.restored_salary === null ? null : Number(out.restored_salary),
+    draftRunsFlagged: Number(out.draft_runs_flagged),
+    draftSettlement: out.draft_settlement === true,
+  };
+}
+
+export const voidSalaryRevision = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        revisionId: fields.id("Revision ID"),
+        reason: z
+          .string()
+          .trim()
+          .min(5, SALARY_REASON_MESSAGE)
+          .max(500, SALARY_REASON_MESSAGE),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only someone with salary permission can withdraw a salary revision.",
+    );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    const db = await admin();
+    const { data: emp, error } = await db
+      .from("employees")
+      .select("id, is_archived, deleted_at, offboarding_status")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (error) throw dbError(error, "Could not load the employee.");
+    if (!emp) throw new Error("Employee not found.");
+    if (isEmployeeArchived(emp)) throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
+    return callVoidSalaryRevision(db, { ...data, actorUserId: userId });
+  });
+
 export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: { employeeId: string }) => {
