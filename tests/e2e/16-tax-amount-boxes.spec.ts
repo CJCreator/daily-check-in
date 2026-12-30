@@ -85,6 +85,8 @@ test("HR's approval boxes read grouped amounts and refuse text", async ({
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toContain("120000");
+  // Which copy of the form HR was looking at.
+  expect(sent[0]).toContain("2026-05-01T00:00:00Z");
 });
 
 test("HR's employee list marks who changed after the check", async ({

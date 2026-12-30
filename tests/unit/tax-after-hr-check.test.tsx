@@ -15,6 +15,7 @@ import {
   handleSaveTaxDeclaration,
   handleVerifyTaxDeclaration,
   rowToDeclaration,
+  verifyInput,
 } from "@/lib/tax.functions";
 
 const FY = "2026-27";
@@ -144,5 +145,51 @@ describe("the metro city tick after HR's check", () => {
     expect(row().metro_city).toBe(true);
     expect(row()).not.toHaveProperty("metro_city_claimed");
     expect(read().metro_city).toBe(true);
+  });
+});
+
+describe("HR saving from an older copy of the form", () => {
+  const seen = (client: unknown, updatedAt: string) =>
+    handleVerifyTaxDeclaration(client, "emp-hr", "user-hr", {
+      employeeId: "emp-1",
+      financialYear: FY,
+      verifiedAmounts: { annual_rent_paid: 480000 },
+      verificationStatus: "verified",
+      seenUpdatedAt: updatedAt,
+    });
+
+  it("is refused, so the changed mark stays", async () => {
+    const { client, row, read } = await world();
+    await check(client);
+    row().updated_at = "2026-12-30T09:00:00.000Z";
+    // HR's screen is loaded here; then the employee adds 80C.
+    const loaded = row().updated_at as string;
+    await save(client, claims({ section_80c: 150000 }));
+    await expect(seen(client, loaded)).rejects.toThrow(
+      "This declaration changed while you were checking it. Reload the page and check it again.",
+    );
+    expect(read().changed_after_check).toBe(true);
+    expect(read().section_80c_verified).toBe(0);
+  });
+
+  it("is refused from a screen that does not say which copy it loaded", () => {
+    const input = {
+      employeeId: "emp-1",
+      financialYear: FY,
+      verifiedAmounts: {},
+      verificationStatus: "rejected" as const,
+    };
+    expect(() => verifyInput(input as never)).toThrow("Reload the page");
+    expect(
+      verifyInput({ ...input, seenUpdatedAt: "2026-12-30T09:00:00Z" })
+        .seenUpdatedAt,
+    ).toBe("2026-12-30T09:00:00Z");
+  });
+
+  it("goes through from the current copy", async () => {
+    const { client, row, read } = await world();
+    await save(client, claims({ section_80c: 150000 }));
+    await seen(client, row().updated_at as string);
+    expect(read().verification_status).toBe("verified");
   });
 });

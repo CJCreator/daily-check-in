@@ -612,6 +612,7 @@ export async function handleVerifyTaxDeclaration(
     };
     verificationStatus: "verified" | "rejected" | "partially_verified";
     note?: string | null;
+    seenUpdatedAt?: string;
   },
 ) {
   // Separation of duties: nobody verifies their own declaration. Checked before any write.
@@ -678,6 +679,9 @@ export async function handleVerifyTaxDeclaration(
     .eq("financial_year", data.financialYear)
     .maybeSingle();
   if (readError) throw dbError(readError, "Could not update data.");
+  const seen = data.seenUpdatedAt;
+  if (row && seen !== undefined && row.updated_at !== seen)
+    throw new Error(FORM_CHANGED);
   // HR's check accepts a tick that was waiting.
   const metro =
     row && "metro_city_claimed" in row
@@ -686,12 +690,15 @@ export async function handleVerifyTaxDeclaration(
   const note = data.note?.trim() || null;
   const write = (
     values: typeof patch & { verification_note?: string | null },
-  ) =>
-    db
+  ) => {
+    const query = db
       .from("employee_tax_declarations")
       .update(values as typeof patch, { count: "exact" })
       .eq("employee_id", data.employeeId)
       .eq("financial_year", data.financialYear);
+    // Also refuses a change that lands between the read above and this write.
+    return row && seen !== undefined ? query.eq("updated_at", seen) : query;
+  };
 
   let { error, count } = await write({
     ...patch,
@@ -710,6 +717,7 @@ export async function handleVerifyTaxDeclaration(
     ({ error, count } = await write(patch));
   }
   if (error) throw dbError(error, "Could not update data.");
+  if (count === 0 && row && seen !== undefined) throw new Error(FORM_CHANGED);
   if (count === 0)
     throw new Error(
       "This person has not filed a declaration for that year, so there is nothing to check.",
@@ -800,44 +808,51 @@ export const uploadTaxProof = createServerFn({ method: "POST" })
     return handleUploadTaxProof(db, me.id, data);
   });
 
+const FORM_CHANGED =
+  "This declaration changed while you were checking it. Reload the page and check it again.";
+
+export function verifyInput(input: {
+  employeeId: string;
+  financialYear: string;
+  verifiedAmounts: {
+    section_80c?: number;
+    section_80d?: number;
+    section_80ccd_1b?: number;
+    section_80e?: number;
+    section_80g?: number;
+    section_80tta?: number;
+    section_24b?: number;
+    annual_rent_paid?: number;
+    other_exemptions?: number;
+  };
+  verificationStatus: "verified" | "rejected" | "partially_verified";
+  note?: string;
+  seenUpdatedAt?: string;
+}) {
+  if (!input?.employeeId) throw new Error("Employee ID is required.");
+  if (
+    !input?.verificationStatus ||
+    !["verified", "rejected", "partially_verified"].includes(
+      input.verificationStatus,
+    )
+  ) {
+    throw new Error("Invalid verification status.");
+  }
+  // The copy of the form HR was looking at; a screen that cannot say is out of date.
+  if (typeof input.seenUpdatedAt !== "string") throw new Error(FORM_CHANGED);
+  return {
+    seenUpdatedAt: input.seenUpdatedAt,
+    employeeId: String(input.employeeId),
+    financialYear: validateYear(input),
+    verifiedAmounts: input.verifiedAmounts ?? {},
+    verificationStatus: input.verificationStatus,
+    note: input.note ? String(input.note).slice(0, 300) : null,
+  };
+}
+
 export const verifyTaxDeclaration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      employeeId: string;
-      financialYear: string;
-      verifiedAmounts: {
-        section_80c?: number;
-        section_80d?: number;
-        section_80ccd_1b?: number;
-        section_80e?: number;
-        section_80g?: number;
-        section_80tta?: number;
-        section_24b?: number;
-        annual_rent_paid?: number;
-        other_exemptions?: number;
-      };
-      verificationStatus: "verified" | "rejected" | "partially_verified";
-      note?: string;
-    }) => {
-      if (!input?.employeeId) throw new Error("Employee ID is required.");
-      if (
-        !input?.verificationStatus ||
-        !["verified", "rejected", "partially_verified"].includes(
-          input.verificationStatus,
-        )
-      ) {
-        throw new Error("Invalid verification status.");
-      }
-      return {
-        employeeId: String(input.employeeId),
-        financialYear: validateYear(input),
-        verifiedAmounts: input.verifiedAmounts ?? {},
-        verificationStatus: input.verificationStatus,
-        note: input.note ? String(input.note).slice(0, 300) : null,
-      };
-    },
-  )
+  .validator(verifyInput)
   .handler(async ({ data, context }) => {
     await requireOrgPermission(
       context.supabase,

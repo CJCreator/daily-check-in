@@ -160,6 +160,7 @@ function TaxDeclarationPage() {
                 cutoff={view.cutoff}
                 employeeId={view.employeeId}
                 isHr={isHr}
+                updatedAt={view.updatedAt}
               />
             </section>
           )}

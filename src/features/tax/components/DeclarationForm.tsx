@@ -155,6 +155,8 @@ interface Props {
   cutoff?: string | null;
   employeeId?: string;
   isHr?: boolean;
+  /** When the loaded copy was last changed; HR's check is refused if it has changed since. */
+  updatedAt?: string | null;
   /** False until a declaration has been saved once, so the defaults can be saved as they are. */
   saved?: boolean;
 }
@@ -169,6 +171,7 @@ export function DeclarationForm({
   cutoff,
   employeeId,
   isHr,
+  updatedAt,
 }: Props) {
   const queryClient = useQueryClient();
   const uploadTaxProofFn = useServerFn(uploadTaxProof);
@@ -395,6 +398,7 @@ export function DeclarationForm({
           employeeId,
           financialYear,
           verifiedAmounts: amounts,
+          seenUpdatedAt: updatedAt ?? "",
           verificationStatus: status,
           ...(trimmedNote ? { note: trimmedNote } : {}),
         },
