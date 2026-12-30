@@ -1,4 +1,5 @@
-import { inChunks } from "@/lib/in-chunks";
+import { fetchAll } from "@/lib/fetch-all";
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sanitizeCsvField } from "@/lib/csv";
@@ -177,23 +178,33 @@ export async function loadPayslipsForRunAndStatutoryReports(
     "payroll_run_id",
     "disbursement_channel",
   ]);
-  const { data: runPayslips, error: pErr } = await db
-    .from("payslips")
-    .select(cols)
-    .eq("payroll_run_id", runId);
-  if (pErr || !runPayslips) throw new Error("Failed to load payslips.");
+  const runPayslips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(cols)
+      .eq("payroll_run_id", runId)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Failed to load payslips.");
+  });
 
-  const { data: offCycleSlips, error: oErr } = await db
-    .from("payslips")
-    .select(cols)
-    .eq("disbursement_channel", "off_cycle_settlement")
-    .gte("period_start", periodStart)
-    .lte("period_end", periodEnd);
-  if (oErr) throw new Error("Failed to load F&F payslips.");
+  const offCycleSlips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(cols)
+      .eq("disbursement_channel", "off_cycle_settlement")
+      .gte("period_start", periodStart)
+      .lte("period_end", periodEnd)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Failed to load F&F payslips.");
+  });
 
   return mergeStatutorySlips(
     runPayslips as unknown as StatutorySlip[],
-    (offCycleSlips ?? []) as unknown as StatutorySlip[],
+    offCycleSlips as unknown as StatutorySlip[],
     runId,
   );
 }
@@ -782,23 +793,29 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
       (emps ?? []).map((e) => [e.id, e] as const),
     );
 
-    const { data: historyRows, error: histErr } = empIds.length
-      ? await inChunks(empIds, (ids) =>
-          db
-            .from("employee_salary_history")
-            .select("employee_id, base_salary, effective_from")
-            .in("employee_id", ids),
-        )
-      : { data: [], error: null };
-    if (histErr)
+    const historyRows = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        employee_id: string;
+        base_salary: number;
+        effective_from: string;
+      }>((from, to) =>
+        db
+          .from("employee_salary_history")
+          .select("employee_id, base_salary, effective_from")
+          .in("employee_id", ids)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+    ).catch(() => {
       throw new Error(
         "Could not load salary history for the ESIC working paper.",
       );
+    });
     const salaryHistory = new Map<
       string,
       { effective_from: string; base_salary: number }[]
     >();
-    for (const row of historyRows ?? []) {
+    for (const row of historyRows) {
       const item = {
         effective_from: String(row.effective_from),
         base_salary: Number(row.base_salary),

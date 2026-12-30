@@ -45,6 +45,7 @@ import {
   type UserClient,
 } from "@/lib/authz.server";
 import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
+import { fetchAll } from "@/lib/fetch-all";
 import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
@@ -143,16 +144,19 @@ async function payPeriodConflictsFor(db: AdminClient, runId: string) {
     .gte("period_end", run.period_start);
   if (othersErr) throw dbError(othersErr, "Could not load payroll runs.");
   const ids = (others ?? []).map((r) => r.id);
-  const { data: slips, error: slipsErr } = ids.length
-    ? await db
+  const slips = await collectInChunks(ids, (chunk) =>
+    fetchAll<any>((from, to) =>
+      db
         .from("payslips")
         .select(
           "payroll_run_id, employee_id, employee_name, period_start, period_end",
         )
-        .in("payroll_run_id", ids)
-    : { data: [], error: null };
-  if (slipsErr) throw dbError(slipsErr, "Could not load the payslips.");
-  return findPayPeriodConflicts(run, others ?? [], slips ?? []);
+        .in("payroll_run_id", chunk)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  );
+  return findPayPeriodConflicts(run, others ?? [], slips);
 }
 
 async function assertNoPayPeriodConflicts(db: AdminClient, runId: string) {
@@ -1970,13 +1974,16 @@ export async function finalizePayrollRunCore(
       );
     }
     if (runLines.lines.length > 0) {
-      const { data: slips, error: slipError } = await db
-        .from("payslips")
-        .select(
-          "employee_id, employee_name, gross_pay, total_deductions, deductions, reimbursements, net_pay",
-        )
-        .eq("payroll_run_id", run.id);
-      if (slipError) throw dbError(slipError, "Could not load payslips.");
+      const slips = await fetchAll<any>((from, to) =>
+        db
+          .from("payslips")
+          .select(
+            "employee_id, employee_name, gross_pay, total_deductions, deductions, reimbursements, net_pay",
+          )
+          .eq("payroll_run_id", run.id)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
       const withSlip = new Set(
         ((slips ?? []) as any[]).map((s) => s.employee_id as string),
       );
@@ -2973,26 +2980,34 @@ export async function publishPayrollRunCore(
   });
   await assertNoPayPeriodConflicts(db, run.id);
 
-  const { data: payslips, error: payslipsErr } = await db
-    .from("payslips")
-    .select("*")
-    .eq("payroll_run_id", run.id);
-  if (payslipsErr) throw dbError(payslipsErr, "Could not load the payslips.");
-  if (!payslips || payslips.length === 0)
-    throw new Error("This run has no payslips.");
+  const payslips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select("*")
+      .eq("payroll_run_id", run.id)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (payslips.length === 0) throw new Error("This run has no payslips.");
 
   const [
     { data: teams, error: teamsErr },
-    { data: employees, error: employeesErr },
+    employees,
     { data: liveProfile, error: profileErr },
   ] = await Promise.all([
     db.from("teams").select("id, name"),
-    db.from("employees").select("id, team_id"),
+    fetchAll<{ id: string; team_id: string | null }>((from, to) =>
+      db
+        .from("employees")
+        .select("id, team_id")
+        .order("id", { ascending: true })
+        .range(from, to),
+    ).catch(() => {
+      throw new Error("Could not load the employees.");
+    }),
     db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
   ]);
   if (teamsErr) throw dbError(teamsErr, "Could not load the teams.");
-  if (employeesErr)
-    throw dbError(employeesErr, "Could not load the employees.");
   if (profileErr)
     throw dbError(profileErr, "Could not load the company profile.");
   // Render from the run's own snapshot, taken at creation time, so a

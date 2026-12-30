@@ -1,3 +1,4 @@
+import { fetchAll } from "@/lib/fetch-all";
 import { inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -59,6 +60,18 @@ export interface BankFileDb {
         value: string,
       ): PromiseLike<Result> & {
         maybeSingle(): PromiseLike<Result>;
+        order(
+          col: string,
+          opts: { ascending: boolean },
+        ): {
+          range(
+            from: number,
+            to: number,
+          ): PromiseLike<{
+            data: Row[] | null;
+            error: { message: string } | null;
+          }>;
+        };
       };
       in(col: string, values: string[]): PromiseLike<Result>;
     };
@@ -101,12 +114,17 @@ async function buildBankPayoutRowsFromRun(
     throw new Error(BANK_SHEET_DRAFT_MESSAGE);
   }
 
-  const { data: slips, error: slipErr } = await db
-    .from("payslips")
-    .select("employee_id, employee_name, net_pay, disbursement_channel")
-    .eq("payroll_run_id", runId);
-  if (slipErr) throw new Error("Could not read the payslips. Try again.");
-  const payslips = ((slips ?? []) as Row[]).filter(
+  const slips = await fetchAll<Row>((from, to) =>
+    db
+      .from("payslips")
+      .select("employee_id, employee_name, net_pay, disbursement_channel")
+      .eq("payroll_run_id", runId)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Could not read the payslips. Try again.");
+  });
+  const payslips = slips.filter(
     (p) =>
       p.disbursement_channel !== "off_cycle_settlement" &&
       Number(p.net_pay) > 0,

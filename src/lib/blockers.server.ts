@@ -1,4 +1,5 @@
 import { inChunks } from "@/lib/in-chunks";
+import { fetchAll } from "@/lib/fetch-all";
 import { isArchivedStatus } from "@/lib/fnf";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
 import { formatDateIst } from "@/lib/format";
@@ -43,37 +44,43 @@ export async function scopeEmployees(
   periodEnd?: string,
 ): Promise<ScopedEmployee[]> {
   // Every column, so this also works before 0130 adds service_start_date.
-  let q = db.from("employees").select("*");
+  const employees = await fetchAll<Tables<"employees">>((from, to) => {
+    let q = db.from("employees").select("*");
 
-  if (periodEnd) {
-    q = q.lte("join_date", periodEnd);
-  }
+    if (periodEnd) {
+      q = q.lte("join_date", periodEnd);
+    }
 
-  if (periodStart) {
-    q = q.or(`active.eq.true,exit_date.gte.${periodStart}`);
-  } else {
-    q = q.eq("active", true);
-  }
+    if (periodStart) {
+      q = q.or(`active.eq.true,exit_date.gte.${periodStart}`);
+    } else {
+      q = q.eq("active", true);
+    }
 
-  if (teamId) q = q.eq("team_id", teamId);
-  const { data, error } = await q.order("name");
-  if (error) throw dbError(error, "Could not load the employees.");
-  const employees = (data ?? []) as Tables<"employees">[];
+    if (teamId) q = q.eq("team_id", teamId);
+    return q.order("name").order("id", { ascending: true }).range(from, to);
+  }).catch(() => {
+    throw new Error("Could not load the employees.");
+  });
 
   // Exclude leavers whose CURRENT exit is already settled. A settlement counts only when it is for
   // the employee's current last_working_day: a rehired person (last_working_day cleared on rehire,
   // 0130) keeps an old settled settlement from the earlier stint and must still be paid.
   const settledExitKeys = new Set<string>();
-  const { data: settledFnf, error: settledFnfErr } = await db
-    .from("fnf_settlements")
-    .select("employee_id, last_working_day")
-    .eq("status", "settled");
-  if (settledFnfErr)
-    throw dbError(settledFnfErr, "Could not load the settlements.");
-  for (const s of (settledFnf ?? []) as Array<{
+  const settledFnf = await fetchAll<{
     employee_id: string | null;
-    last_working_day?: string | null;
-  }>) {
+    last_working_day: string | null;
+  }>((from, to) =>
+    db
+      .from("fnf_settlements")
+      .select("employee_id, last_working_day")
+      .eq("status", "settled")
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Could not load the settlements.");
+  });
+  for (const s of settledFnf) {
     if (s.employee_id && s.last_working_day)
       settledExitKeys.add(`${s.employee_id}|${s.last_working_day}`);
   }
