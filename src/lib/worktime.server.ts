@@ -7,6 +7,7 @@
  *  - reminds people who are still logged in after their shift end.
  */
 
+import { inChunks } from "@/lib/in-chunks";
 import { hasPermission, type UserClient } from "@/lib/authz.server";
 import { notify } from "@/lib/notify.server";
 import { addDaysIso, formatDateInIst } from "@/lib/timezone";
@@ -311,13 +312,15 @@ export async function loadOpenUnconfirmedDays(
   to: string,
 ): Promise<{ sessionId: string; employeeId: string; date: string }[]> {
   if (employeeIds.length === 0) return [];
-  const { data, error } = await db
-    .from("work_sessions")
-    .select("id, employee_id, date")
-    .eq("is_missing_punch", true)
-    .in("employee_id", employeeIds)
-    .gte("date", from)
-    .lte("date", to);
+  const { data, error } = await inChunks(employeeIds, (ids) =>
+    db
+      .from("work_sessions")
+      .select("id, employee_id, date")
+      .eq("is_missing_punch", true)
+      .in("employee_id", ids)
+      .gte("date", from)
+      .lte("date", to),
+  );
   if (error) throw dbError(error, "Could not load unconfirmed days.");
   return ((data ?? []) as any[]).map((r) => ({
     sessionId: r.id as string,

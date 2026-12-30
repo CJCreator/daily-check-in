@@ -13,6 +13,7 @@
  * Previous Employer Income (Form 12B, migration 0126) is added on top of those sums for the tax
  * projection only, in loadRunTaxInputs. The stored accumulators stay this employer's own figures.
  */
+import { collectInChunks, IN_CHUNK_SIZE, inChunks } from "@/lib/in-chunks";
 import {
   DEFAULT_DECLARATION,
   EMPTY_YTD,
@@ -232,14 +233,18 @@ export async function separationTaxableBySlip<T extends SeparationSlipFields>(
   const [settlementsRes, settingsRes, employeesRes, rulesRes] =
     await Promise.all([
       settlementIds.length
-        ? table<SettlementRow>(db, "fnf_settlements")
-            .select("*")
-            .in("id", settlementIds)
+        ? inChunks(settlementIds, (ids) =>
+            table<SettlementRow>(db, "fnf_settlements")
+              .select("*")
+              .in("id", ids),
+          )
         : Promise.resolve({ data: [], error: null }),
       table<SettingsRow>(db, "fnf_settings").select("*"),
-      table<EmployeeSalaryRow>(db, "employees")
-        .select("id, team_id, base_salary")
-        .in("id", employeeIds),
+      inChunks(employeeIds, (ids) =>
+        table<EmployeeSalaryRow>(db, "employees")
+          .select("id, team_id, base_salary")
+          .in("id", ids),
+      ),
       table<SalaryRule>(db, "salary_rules").select("*"),
     ]);
   for (const res of [settlementsRes, settingsRes, employeesRes, rulesRes])
@@ -304,14 +309,16 @@ export async function loadSeparationSlips(
   to: { before?: string; through?: string },
 ): Promise<SlipRow[]> {
   if (employeeIds.length === 0) return [];
-  let query = table<SlipRow>(db, "payslips")
-    .select("*")
-    .eq("disbursement_channel", SEPARATION_CHANNEL)
-    .in("employee_id", employeeIds)
-    .gte("period_end", from);
-  if (to.before) query = query.lt("period_end", to.before);
-  if (to.through) query = query.lte("period_end", to.through);
-  const { data, error } = await query;
+  const { data, error } = await inChunks(employeeIds, (ids) => {
+    let query = table<SlipRow>(db, "payslips")
+      .select("*")
+      .eq("disbursement_channel", SEPARATION_CHANNEL)
+      .in("employee_id", ids)
+      .gte("period_end", from);
+    if (to.before) query = query.lt("period_end", to.before);
+    if (to.through) query = query.lte("period_end", to.through);
+    return query;
+  });
   if (error) throw dbError(error, "Could not load separation payslips.");
   return data ?? [];
 }
@@ -402,21 +409,33 @@ export async function taxableClaimsByRunAndEmployee(
   if (runIds.length === 0 || employeeIds.length === 0) return out;
   let failure: unknown = null;
   const { fetchAll } = await import("@/lib/fetch-all.server");
-  const rows = await fetchAll<ClaimRow>(async (from, to) => {
-    const result = await table<ClaimRow>(db, "reimbursement_claims")
-      .select("id, payroll_run_id, employee_id, amount, taxable")
-      .eq("status", "paid")
-      .eq("taxable", true)
-      .in("payroll_run_id", runIds)
-      .in("employee_id", employeeIds)
-      .order("id")
-      .range(from, to);
-    if (result.error) {
-      failure = result.error;
-      return { data: [], error: null };
-    }
-    return result;
-  });
+  // Two id lists share one request, so each takes half.
+  const half = IN_CHUNK_SIZE / 2;
+  const rows = await collectInChunks(
+    employeeIds,
+    (ids) =>
+      collectInChunks(
+        runIds,
+        (runs) =>
+          fetchAll<ClaimRow>(async (from, to) => {
+            const result = await table<ClaimRow>(db, "reimbursement_claims")
+              .select("id, payroll_run_id, employee_id, amount, taxable")
+              .eq("status", "paid")
+              .eq("taxable", true)
+              .in("payroll_run_id", runs)
+              .in("employee_id", ids)
+              .order("id")
+              .range(from, to);
+            if (result.error) {
+              failure = result.error;
+              return { data: [], error: null };
+            }
+            return result;
+          }),
+        half,
+      ),
+    half,
+  );
   if (failure) {
     if (isClaimTaxableColumnMissing(failure)) return out;
     throw dbError(failure as DbError, "Could not load reimbursement claims.");
@@ -487,15 +506,14 @@ export async function loadPreviousEmployerIncome(
 ): Promise<Map<string, PreviousEmployerIncome>> {
   const out = new Map<string, PreviousEmployerIncome>();
   if (employeeIds.length === 0) return out;
-  const { data, error } = await table<PreviousIncomeRow>(
-    db,
-    PREVIOUS_EMPLOYER_TABLE,
-  )
-    .select(
-      "employee_id, financial_year, previous_gross, previous_tds, employer_name, updated_at",
-    )
-    .eq("financial_year", financialYear)
-    .in("employee_id", employeeIds);
+  const { data, error } = await inChunks(employeeIds, (ids) =>
+    table<PreviousIncomeRow>(db, PREVIOUS_EMPLOYER_TABLE)
+      .select(
+        "employee_id, financial_year, previous_gross, previous_tds, employer_name, updated_at",
+      )
+      .eq("financial_year", financialYear)
+      .in("employee_id", ids),
+  );
   if (error) {
     if (isPreviousEmployerTableMissing(error)) return out;
     throw dbError(error, "Could not load previous employer income.");
@@ -579,15 +597,25 @@ async function priorPayslips(
   const runRows =
     runIds.length === 0
       ? []
-      : await fetchAll<SlipRow>((from, to) =>
-          table<SlipRow>(db, "payslips")
-            .select(
-              "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
-            )
-            .in("payroll_run_id", runIds)
-            .in("employee_id", employeeIds)
-            .order("id")
-            .range(from, to),
+      : await collectInChunks(
+          employeeIds,
+          (ids) =>
+            collectInChunks(
+              runIds,
+              (runs) =>
+                fetchAll<SlipRow>((from, to) =>
+                  table<SlipRow>(db, "payslips")
+                    .select(
+                      "id, payroll_run_id, employee_id, period_end, gross_pay, basic_wage, hra, deduction_pf, deduction_esi, deduction_pt, deduction_tds",
+                    )
+                    .in("payroll_run_id", runs)
+                    .in("employee_id", ids)
+                    .order("id")
+                    .range(from, to),
+                ),
+              IN_CHUNK_SIZE / 2,
+            ),
+          IN_CHUNK_SIZE / 2,
         );
 
   // One-Time Earnings (migration 0122) are taxable salary paid outside gross_pay. Add each prior
@@ -638,13 +666,12 @@ export async function loadRunTaxInputs(
 
   const declarationByEmployee = new Map<string, DeclarationRow>();
   if (ids.length > 0) {
-    const { data, error } = await table<DeclarationRow>(
-      db,
-      "employee_tax_declarations",
-    )
-      .select("*")
-      .eq("financial_year", financialYear)
-      .in("employee_id", ids);
+    const { data, error } = await inChunks(ids, (chunk) =>
+      table<DeclarationRow>(db, "employee_tax_declarations")
+        .select("*")
+        .eq("financial_year", financialYear)
+        .in("employee_id", chunk),
+    );
     if (error)
       throw dbError(error, "Could not load employee tax declarations.");
     for (const row of data ?? [])

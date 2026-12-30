@@ -58,3 +58,18 @@ Core subsystems had conflicting behavior:
 ## Implementation status
 
 - **Applied in:** migrations `0104`, `0105`, `0108`, `0109`, `0110`, `0112`, `0117`, `0124`, `0132`, `0135`, and `0144`, plus `0152_expire_stale_comp_off_credits.sql` (may not be applied in production yet) and `0153_rollover_leave_balances.sql` (may not be applied in production yet).
+
+## Mostly absent full months (fixed 30-day divisor)
+
+Added 30 December 2026, confirmed by the owner. One day is salary / 30.
+
+- No unpaid days: the full salary, whatever the month's length.
+- Unpaid days no more than payable days: the full salary less unpaid days / 30.
+- Unpaid days more than payable days: payable days / 30. No payable day pays zero.
+- Pay never drops as payable days rise. In a 31-day month the two rules would pay 15.5 payable days less than 15, so 15.5 pays the same as 15.
+- A salary change inside the month uses each part's own day rate.
+- These rules are for salary / 30 only. Other standard days, actual calendar days and actual working days are unchanged.
+- Absent month: a person with at least one working day in the period, who was absent or on Loss of Pay on every one, with no day worked and no paid leave, gets no salary under any divisor. Week offs and holidays alone pay nothing. One day or half day worked or on paid leave brings them back. Work on a week off or holiday counts as worked. Overtime, one-off earnings and claims are not affected. Someone with no working day in their employed part of the period is not affected.
+- No attendance: a run is not finalized while someone with a working day in the period has no approved attendance in it, until HR confirms that person ("Confirm no salary"). Days marked absent or on leave are attendance; days still waiting for approval are not approved. Calculating is not held, and a recorded zero salary covers the same person.
+- Actual working days: someone who joins or is rehired part way through the period is paid for working days since then only, not for week offs on top. The default day rate (salary / 30) is not affected.
+- Leave already taken as Loss of Pay does not use up later credits, whether HR marked it or it came through a request: payroll goes through the leave year month by month and counts as used at most what had been earned by then. Imported, typed and carried days count from 1 January.

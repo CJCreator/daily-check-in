@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 
 import {
   formatMoney,
+  requestedDeductions,
   type CustomDeductionItem,
   type PayrollRun,
   type Payslip,
@@ -179,6 +180,15 @@ export function ItemizedDeductionsDialog({
                 )}
               </span>
             </div>
+            {editingPayslip &&
+              (requestedDeductions(editingPayslip).other ?? 0) >
+                Number(editingPayslip.deduction_other ?? 0) && (
+                <p className="text-muted-foreground">
+                  This month&apos;s pay only covers{" "}
+                  {formatMoney(editingPayslip.deduction_other ?? 0)} of the
+                  other deductions.
+                </p>
+              )}
           </div>
         </div>
 

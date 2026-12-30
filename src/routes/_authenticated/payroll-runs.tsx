@@ -59,6 +59,7 @@ import {
   formatInr,
   initialCustomItems,
   PAGE_SIZE,
+  totalDeductions,
 } from "@/features/payroll/helpers";
 
 export const Route = createFileRoute("/_authenticated/payroll-runs")({
@@ -191,6 +192,7 @@ function HrPayrollRunsPage() {
     reopen,
     forceLop,
     overrideSalary,
+    confirmNoSalary,
     saveDeduction,
   } = usePayrollMutations({
     runId,
@@ -362,6 +364,7 @@ function HrPayrollRunsPage() {
                   blockers={blockers}
                   overrideSalary={overrideSalary}
                   forceLop={forceLop}
+                  confirmNoSalary={confirmNoSalary}
                 />
               )}
 
@@ -382,7 +385,7 @@ function HrPayrollRunsPage() {
                         />
                         <Stat
                           label="Total deductions"
-                          value={formatInr(totals.gross - totals.net)}
+                          value={formatInr(totalDeductions(totals))}
                         />
                         <Stat label="Net pay" value={formatInr(totals.net)} />
                       </StatRow>

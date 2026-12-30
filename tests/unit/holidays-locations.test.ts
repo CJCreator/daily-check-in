@@ -177,10 +177,10 @@ describe("fingerprint reacts to location holidays and employee location", () => 
     const b = await computeInputFingerprint([], [emp(BLR)], h);
     expect(a).not.toBe(b);
   });
-  it("ignores employee location when no location holiday exists", async () => {
+  it("sees an employee location change even with no location holiday (PT)", async () => {
     const a = await computeInputFingerprint([], [emp(HO)], ["2026-09-02"]);
     const b = await computeInputFingerprint([], [emp(BLR)], ["2026-09-02"]);
-    expect(a).toBe(b);
+    expect(a).not.toBe(b);
   });
 });
 

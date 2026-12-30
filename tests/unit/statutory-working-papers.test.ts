@@ -147,7 +147,9 @@ describe("off-cycle F&F payslips", () => {
     select(cols: string): FakeQuery;
     eq(col: string): FakeQuery;
     gte(): FakeQuery;
-    lte(): Promise<{ data: null; error: { message: string } }>;
+    lte(): { order(): { range(): Promise<unknown> } };
+    order(): FakeQuery;
+    range(): FakeQuery;
     then(res: (value: unknown) => unknown): Promise<unknown>;
   };
 
@@ -167,8 +169,11 @@ describe("off-cycle F&F payslips", () => {
           },
           gte: () => q,
           lte() {
-            return Promise.resolve({ data: null, error: { message: "boom" } });
+            const failed = { data: null, error: { message: "boom" } };
+            return { order: () => ({ range: async () => failed }) };
           },
+          order: () => q,
+          range: () => q,
           then(res: (value: unknown) => unknown) {
             return Promise.resolve({
               data: [{ id: "s1", employee_id: "e1", payroll_run_id: "r1" }],

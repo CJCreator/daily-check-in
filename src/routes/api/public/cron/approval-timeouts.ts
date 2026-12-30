@@ -15,9 +15,8 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           label: "approval timeout",
         },
         handler: async (supabaseAdmin) => {
-          const { sweepApprovalTimeouts } =
-            await import("@/lib/chain-flow.server");
-          const advanced = await sweepApprovalTimeouts(supabaseAdmin);
+          const { sweepAndRemind } = await import("@/lib/chain-flow.server");
+          const advanced = await sweepAndRemind(supabaseAdmin);
           return { itemsProcessed: advanced, body: { advanced } };
         },
       }),

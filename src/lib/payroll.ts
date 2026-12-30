@@ -213,6 +213,8 @@ type SnapshotCompanyProfile = {
   signatory_name: string | null;
   signatory_designation: string | null;
   payslip_disclaimer: string | null;
+  logo_url: string | null;
+  logo_pdf_url: string | null;
 };
 
 export type RuleSnapshot = {
@@ -445,6 +447,28 @@ export function buildCompanyProfileSnapshot(
     signatory_name: cp.signatory_name ?? null,
     signatory_designation: cp.signatory_designation ?? null,
     payslip_disclaimer: cp.payslip_disclaimer ?? null,
+    logo_url: cp.logo_url ?? null,
+    logo_pdf_url: cp.logo_pdf_url ?? null,
+  };
+}
+
+/**
+ * The company profile a run's payslips are printed with: what the run froze, or today's profile
+ * for a run that froze none. Runs frozen before the logo was kept take today's logo.
+ */
+export function payslipProfile<
+  F extends Record<string, unknown>,
+  L extends Record<string, unknown>,
+>(
+  frozen: F | null | undefined,
+  live: L | null | undefined,
+): F | L | null | undefined {
+  if (frozen === undefined) return live;
+  if (frozen === null || "logo_url" in frozen) return frozen;
+  return {
+    ...frozen,
+    logo_url: live?.["logo_url"] ?? null,
+    logo_pdf_url: live?.["logo_pdf_url"] ?? null,
   };
 }
 
@@ -575,6 +599,122 @@ export function esiContractualWageFor(args: {
   });
 }
 
+const DEDUCTION_KEYS = ["pf", "esi", "pt", "tds", "other"] as const;
+
+/**
+ * What HR asked to deduct on a stored payslip, for a recalculation to start from. The
+ * `deduction_*` columns hold what was actually taken, which low pay may have reduced, so the asked
+ * amounts are kept in `manual_deductions.requested`. Older rows only have the columns; there an
+ * itemised list still shows what was asked.
+ */
+export function requestedDeductions(
+  payslip: Record<string, unknown>,
+): DeductionsOverride {
+  const marker = (payslip["manual_deductions"] ?? null) as
+    | (Record<string, unknown> & {
+        requested?: Record<string, number>;
+        itemized_deductions?: CustomDeductionItem[];
+      })
+    | null;
+  const out: DeductionsOverride = {};
+  if (!marker) return out;
+  const items = Array.isArray(marker.itemized_deductions)
+    ? marker.itemized_deductions
+    : undefined;
+  const payRanOut =
+    Number(payslip["total_deductions"] ?? 0) >=
+    Number(payslip["gross_pay"] ?? 0) - 0.005;
+  for (const key of DEDUCTION_KEYS) {
+    const stored = payslip[`deduction_${key}`];
+    if (!marker[key] || stored === null || stored === undefined) continue;
+    const asked = marker.requested?.[key];
+    if (asked !== undefined) out[key] = Number(asked);
+    else if (key === "other" && items && payRanOut)
+      // Cut only by low pay: with pay to spare, a lower figure is one HR chose.
+      out[key] = Math.max(
+        Number(stored),
+        round2(items.reduce((sum, i) => sum + Number(i.amount || 0), 0)),
+      );
+    else out[key] = Number(stored);
+  }
+  if (items) out.itemized_deductions = items;
+  return out;
+}
+
+/** Itemised deductions as actually taken: filled in order until `applied` runs out. */
+export function appliedItemizedDeductions<T extends { amount: number }>(
+  items: readonly T[],
+  applied: number,
+): T[] {
+  let left = Math.max(0, round2(applied));
+  return items.map((item) => {
+    const amount = Math.min(Math.max(0, round2(Number(item.amount))), left);
+    left = round2(left - amount);
+    return { ...item, amount };
+  });
+}
+
+/** The employed days in a period that are neither a week off nor a company holiday. */
+export function workingDatesInScope(args: {
+  periodDates: readonly string[];
+  start: string;
+  countUntil: string;
+  holidayDates: ReadonlySet<string>;
+  isWeekOff: (date: string) => boolean;
+}): string[] {
+  return args.periodDates.filter(
+    (d) =>
+      d >= args.start &&
+      d <= args.countUntil &&
+      !args.holidayDates.has(d) &&
+      !args.isWeekOff(d),
+  );
+}
+
+/**
+ * Whether any day counts as worked or paid: work on any day, leave the balance covers, or a week
+ * off or holiday marked on what would otherwise be a working day.
+ */
+function hasPaidDay(args: {
+  dated: readonly { date: string; code: string }[];
+  workingDates: ReadonlySet<string>;
+  paidLeaveDays: number;
+  treatmentMap: CodeTreatmentMap | undefined;
+}): boolean {
+  if (args.paidLeaveDays > 0) return true;
+  return args.dated.some((entry) => {
+    if (isUnpaidCode(entry.code, args.treatmentMap)) return false;
+    if (weightFor(entry.code, args.treatmentMap) <= 0) return false;
+    const kind = summarize([entry.code], args.treatmentMap);
+    // Leave is judged from the balance above, not from the code.
+    if (kind.casual_leave > 0) return false;
+    if (kind.week_off > 0 || kind.paid_holiday > 0)
+      return args.workingDates.has(entry.date);
+    return true;
+  });
+}
+
+/**
+ * The most payable days, in whole days, still paid at payable / divisor in a period of `days`
+ * days. Used as a floor just above that point, so that pay never drops as payable days rise
+ * (in a 31-day month, 15.5 payable days would otherwise pay less than 15).
+ */
+function mostPaidByDays(days: number): number {
+  return Math.ceil(days / 2) - 1;
+}
+
+/** Puts any difference between the part lines and the month's pay on the last parts. */
+function makePartsAddUp(parts: SubPeriodProration[], total: number): void {
+  let left = round2(total - parts.reduce((sum, sp) => sum + sp.grossPay, 0));
+  for (let i = parts.length - 1; i >= 0 && left !== 0; i--) {
+    const sp = parts[i]!;
+    const gross = Math.max(0, round2(sp.grossPay + left));
+    left = round2(left - (gross - sp.grossPay));
+    sp.grossPay = gross;
+    sp.lopDeduction = Math.max(0, round2(sp.nominalSalary - gross));
+  }
+}
+
 /**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
  * reduced to what is left once the ones before it are taken, so the stored amounts equal what was
@@ -650,6 +790,12 @@ export type PayslipBreakdown = {
   one_time_deductions?: number | undefined;
   /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
   one_time_deductions_unrecovered?: number | undefined;
+  /** No day worked or on paid leave, so no salary. Absent otherwise. */
+  absent_every_working_day?: boolean | undefined;
+  /** What the pay was too low to take, per deduction. Absent when all was taken. */
+  deductions_not_taken?:
+    | { pf: number; esi: number; pt: number; tds: number; other: number }
+    | undefined;
   /** How PT was worked out (state slabs, no-PT state, or the company default). */
   pt_basis?: PtBasis | undefined;
   /** Standard name of the work-location state PT followed; null when the default was used. */
@@ -1051,6 +1197,16 @@ export function computePayslip(input: {
   subPeriodLop?: Record<number, number>;
   /** Optional employee scoped period within the run */
   scopedPeriod?: { start: string; end: string };
+  /**
+   * The working days (no week off or holiday) in the employed part of the period. When there is
+   * at least one and no day is worked or paid leave, the salary is 0 (ADR 0031).
+   */
+  workingDates?: readonly string[];
+  /**
+   * For someone employed for part of an "actual working days" period: pay only the working days,
+   * because the day rate is salary over working days and paid week offs would be on top of that.
+   */
+  payWorkingDaysOnly?: boolean | undefined;
   /** Work sessions in the period from which approved overtime hours are calculated. */
   workSessions?: WorkSession[];
   /** Directly passed overtime hours (overrides workSessions computation if provided). */
@@ -1116,11 +1272,31 @@ export function computePayslip(input: {
     input.fullPeriod !== undefined
       ? input.fullPeriod
       : input.scopedDays >= rule.standard_days_per_period;
+  // Mostly absent on a fixed divisor (ADR 0031): deducting unpaid days from a month that is not
+  // that long would leave too much or nothing, so the payable days are paid instead.
+  const fixedDivisorFullPeriod =
+    isFullPeriod &&
+    rule.standard_days_per_period === 30 &&
+    rule.pay_divisor_strategy !== "actual_calendar_days" &&
+    rule.pay_divisor_strategy !== "actual_working_days";
+  const byWorkingDays =
+    !isFullPeriod &&
+    rule.pay_divisor_strategy === "actual_working_days" &&
+    input.payWorkingDaysOnly === true &&
+    input.workingDates !== undefined;
+  /** The days paid for between `from` and `to`: all payable ones, or just the working days. */
+  const paidDays = (payableDays: number, lost: number, from = "", to = "9") => {
+    if (!byWorkingDays) return payableDays;
+    const working = input.workingDates!.filter((d) => d >= from && d <= to);
+    return Math.max(0, Math.min(payableDays, round2(working.length - lost)));
+  };
   let earnedBaseSalary: number;
   let baseSalary: number;
   let lossOfPay: number;
   let payable: number;
   let subPeriodsBreakdown: SubPeriodProration[] | undefined;
+  // Leave the balance did not cover, which is Loss of Pay.
+  let unpaidLeave = 0;
 
   if (input.salarySubPeriods && input.salarySubPeriods.length > 1) {
     const totalCalendarDays =
@@ -1200,6 +1376,8 @@ export function computePayslip(input: {
       }
     }
 
+    unpaidLeave = [...excessCasualDates.values()].reduce((t, w) => t + w, 0);
+
     subPeriodsBreakdown = [];
     let allocatedNominalSum = 0;
 
@@ -1229,7 +1407,12 @@ export function computePayslip(input: {
           : dayCount(subScopedStart, subScopedEnd);
 
       let spLopDays = 0;
-      if (input.datedAttendance && input.datedAttendance.length > 0) {
+      // An empty dated list is someone with no day marked at all: every day is unpaid.
+      if (
+        input.datedAttendance &&
+        (input.datedAttendance.length > 0 ||
+          input.subPeriodLop?.[i] === undefined)
+      ) {
         const subDated = input.datedAttendance.filter(
           (e) => e.date >= sp.startDate && e.date <= sp.endDate,
         );
@@ -1269,7 +1452,12 @@ export function computePayslip(input: {
         spLopDays = round2(Number(input.subPeriodLop[i]));
       }
 
-      const spPayable = Math.max(0, round2(subScopedDays - spLopDays));
+      const spPayable = paidDays(
+        Math.max(0, round2(subScopedDays - spLopDays)),
+        spLopDays,
+        sp.startDate,
+        sp.endDate,
+      );
       const dailyRate = round2(sp.baseSalary / Math.max(1, divisor));
       const lopDeduction = round2(spLopDays * dailyRate);
 
@@ -1307,6 +1495,32 @@ export function computePayslip(input: {
     payable = round2(
       subPeriodsBreakdown.reduce((sum, sp) => sum + sp.payableDays, 0),
     );
+    if (fixedDivisorFullPeriod && lossOfPay > 0) {
+      // The same rule as below, with each part of the month at its own day rate.
+      const paidByDays = subPeriodsBreakdown.map((sp) =>
+        round2(sp.dailyRate * sp.payableDays),
+      );
+      const byDays = round2(paidByDays.reduce((sum, v) => sum + v, 0));
+      if (lossOfPay > payable) {
+        subPeriodsBreakdown.forEach((sp, i) => {
+          sp.grossPay = paidByDays[i]!;
+          sp.lopDeduction = Math.max(0, round2(sp.nominalSalary - sp.grossPay));
+        });
+        earnedBaseSalary = byDays;
+      } else {
+        const cap = mostPaidByDays(input.scopedDays);
+        // Payable days past the cap are taken off at the lowest day rate, so an extra day
+        // worked at either salary never lowers the floor.
+        const lowest = Math.min(
+          ...subPeriodsBreakdown.map((sp) => sp.dailyRate),
+        );
+        earnedBaseSalary = Math.max(
+          earnedBaseSalary,
+          round2(byDays - Math.max(0, payable - cap) * lowest),
+        );
+        makePartsAddUp(subPeriodsBreakdown, earnedBaseSalary);
+      }
+    }
   } else {
     // Sum of day weights across every marked code, including codes treated as
     // Unpaid Loss of Pay ("other" category) — those still occupy a calendar
@@ -1363,12 +1577,16 @@ export function computePayslip(input: {
     } else {
       casualExcess = Math.max(0, round2(casualUsedTotal - clAllowance));
     }
+    unpaidLeave = casualExcess;
     const lateLop = Math.floor(
       summary.late / Math.max(1, rule.late_arrivals_per_lop),
     );
 
     lossOfPay = round2(absentDays + casualExcess + lateLop);
-    payable = Math.max(0, round2(input.scopedDays - lossOfPay));
+    payable = paidDays(
+      Math.max(0, round2(input.scopedDays - lossOfPay)),
+      lossOfPay,
+    );
 
     baseSalary = round2(input.baseSalary || 0);
     const perDay = baseSalary / Math.max(1, divisor);
@@ -1377,8 +1595,37 @@ export function computePayslip(input: {
       earnedBaseSalary = round2(perDay * payable);
     } else if (lossOfPay === 0) {
       earnedBaseSalary = baseSalary;
+    } else if (fixedDivisorFullPeriod && lossOfPay > payable) {
+      earnedBaseSalary = round2(perDay * payable);
     } else {
       earnedBaseSalary = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+      if (fixedDivisorFullPeriod) {
+        const cap = mostPaidByDays(input.scopedDays);
+        earnedBaseSalary = Math.max(
+          earnedBaseSalary,
+          round2(perDay * Math.min(payable, cap)),
+        );
+      }
+    }
+  }
+
+  const absentEveryWorkingDay =
+    Boolean(input.workingDates?.length) &&
+    !hasPaidDay({
+      dated: input.datedAttendance ?? [],
+      workingDates: new Set(input.workingDates),
+      paidLeaveDays: round2(casualUsedTotal - unpaidLeave),
+      treatmentMap: input.codeTreatmentMap,
+    });
+  if (absentEveryWorkingDay) {
+    earnedBaseSalary = 0;
+    payable = 0;
+    lossOfPay = input.scopedDays;
+    for (const sp of subPeriodsBreakdown ?? []) {
+      sp.payableDays = 0;
+      sp.lossOfPayDays = sp.scopedDays;
+      sp.lopDeduction = sp.nominalSalary;
+      sp.grossPay = 0;
     }
   }
 
@@ -1573,6 +1820,13 @@ export function computePayslip(input: {
   const totalDeductions = round2(
     capped.pf + capped.esi + capped.pt + capped.tds + capped.other,
   );
+  const notTaken = {
+    pf: round2(pf - capped.pf),
+    esi: round2(esi - capped.esi),
+    pt: round2(pt - capped.pt),
+    tds: round2(tds - capped.tds),
+    other: round2(other - capped.other),
+  };
   // Deduction lines are taken only from what is left; anything that does not fit is reported
   // (one_time_deductions_unrecovered) so the server can flag it, never a negative net pay.
   const roomForLines = Math.max(
@@ -1610,6 +1864,11 @@ export function computePayslip(input: {
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
+    ...(absentEveryWorkingDay ? { absent_every_working_day: true } : {}),
+    // Only when the pay was too low, so other callers see the same shape.
+    ...(Object.values(notTaken).some((amount) => amount > 0)
+      ? { deductions_not_taken: notTaken }
+      : {}),
     ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
     ...(hasOneTimeLines
       ? {

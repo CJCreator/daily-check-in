@@ -1,3 +1,5 @@
+import { fetchAll } from "@/lib/fetch-all";
+import { inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
@@ -58,6 +60,18 @@ export interface BankFileDb {
         value: string,
       ): PromiseLike<Result> & {
         maybeSingle(): PromiseLike<Result>;
+        order(
+          col: string,
+          opts: { ascending: boolean },
+        ): {
+          range(
+            from: number,
+            to: number,
+          ): PromiseLike<{
+            data: Row[] | null;
+            error: { message: string } | null;
+          }>;
+        };
       };
       in(col: string, values: string[]): PromiseLike<Result>;
     };
@@ -100,12 +114,17 @@ async function buildBankPayoutRowsFromRun(
     throw new Error(BANK_SHEET_DRAFT_MESSAGE);
   }
 
-  const { data: slips, error: slipErr } = await db
-    .from("payslips")
-    .select("employee_id, employee_name, net_pay, disbursement_channel")
-    .eq("payroll_run_id", runId);
-  if (slipErr) throw new Error("Could not read the payslips. Try again.");
-  const payslips = ((slips ?? []) as Row[]).filter(
+  const slips = await fetchAll<Row>((from, to) =>
+    db
+      .from("payslips")
+      .select("employee_id, employee_name, net_pay, disbursement_channel")
+      .eq("payroll_run_id", runId)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Could not read the payslips. Try again.");
+  });
+  const payslips = slips.filter(
     (p) =>
       p.disbursement_channel !== "off_cycle_settlement" &&
       Number(p.net_pay) > 0,
@@ -113,14 +132,21 @@ async function buildBankPayoutRowsFromRun(
   if (!payslips.length) throw new Error(BANK_SHEET_NOTHING_TO_PAY_MESSAGE);
 
   const ids = payslips.map((p) => p.employee_id as string);
-  const { data: emps, error: empErr } = await db
-    .from("employees")
-    .select(
-      "id, bank_account_holder_name, bank_name, bank_account_number, bank_ifsc",
-    )
-    .in("id", ids);
+  const { data: emps, error: empErr } = await inChunks(
+    ids,
+    (chunk) =>
+      db
+        .from("employees")
+        .select(
+          "id, bank_account_holder_name, bank_name, bank_account_number, bank_ifsc",
+        )
+        .in("id", chunk) as unknown as PromiseLike<{
+        data: Row[] | null;
+        error: { message: string } | null;
+      }>,
+  );
   if (empErr) throw new Error("Could not read bank details. Try again.");
-  const byId = new Map(((emps ?? []) as Row[]).map((e) => [e.id, e]));
+  const byId = new Map((emps ?? []).map((e) => [e.id, e]));
 
   const missing = payslips
     .filter((p) => {

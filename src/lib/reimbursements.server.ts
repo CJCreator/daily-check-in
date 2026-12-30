@@ -3,6 +3,7 @@
  * claim's life. Decisions themselves are made by the transition_reimbursement SQL function (0096).
  */
 
+import { inChunks } from "@/lib/in-chunks";
 import {
   buildReimbursementItems,
   claimsPayableInRun,
@@ -61,15 +62,16 @@ export async function loadRunReimbursements(
   if (employees.length === 0) return { byEmployee, attention: [] };
 
   const read = (columns: string) =>
-    db
-      .from("reimbursement_claims")
-      .select(columns)
-      .eq("status", "approved")
-      .lte("expense_date", periodEnd)
-      .in(
-        "employee_id",
-        employees.map((e) => e.id),
-      );
+    inChunks(
+      employees.map((e) => e.id),
+      (ids) =>
+        db
+          .from("reimbursement_claims")
+          .select(columns)
+          .eq("status", "approved")
+          .lte("expense_date", periodEnd)
+          .in("employee_id", ids),
+    );
   // `taxable` arrives with migration 0136. Before it, every claim is non-taxable as it always was.
   let { data, error } = await read(`${PAYABLE_COLUMNS}, taxable`);
   if (error && isMissingSchemaError(error)) {

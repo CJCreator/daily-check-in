@@ -13,12 +13,16 @@ import {
 import {
   buildCodeTreatmentsSnapshot,
   buildCompanyProfileSnapshot,
+  payslipProfile,
+  workingDatesInScope,
   buildLeaveRulesSnapshot,
   buildSnapshot,
   computePeriodForMonth,
   computePayslip,
   esiContractualWageFor,
+  appliedItemizedDeductions,
   isWeekOff,
+  requestedDeductions,
   resolveSalarySubPeriods,
   salaryRuleFromRow,
   ruleFor,
@@ -41,7 +45,11 @@ import {
   type UserClient,
 } from "@/lib/authz.server";
 import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
+import { fetchAll } from "@/lib/fetch-all";
+import { formatInr } from "@/lib/format";
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
+import { currentServiceStartDate } from "@/lib/onboarding.server";
 import {
   holidayDatesForEmployee,
   holidayFingerprintEntries,
@@ -98,10 +106,12 @@ async function loadTaxableClaimTotals(
   for (const entry of byEmployee.values())
     for (const item of entry.items) claimIds.push(String(item.claim_id));
   if (claimIds.length > 0) {
-    const { data, error } = await (db as any)
-      .from("reimbursement_claims")
-      .select("id, taxable")
-      .in("id", claimIds);
+    const { data, error } = await inChunks(claimIds, (ids) =>
+      (db as any)
+        .from("reimbursement_claims")
+        .select("id, taxable")
+        .in("id", ids),
+    );
     if (error) {
       if (isMissingColumnError(error)) return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
@@ -135,16 +145,19 @@ async function payPeriodConflictsFor(db: AdminClient, runId: string) {
     .gte("period_end", run.period_start);
   if (othersErr) throw dbError(othersErr, "Could not load payroll runs.");
   const ids = (others ?? []).map((r) => r.id);
-  const { data: slips, error: slipsErr } = ids.length
-    ? await db
+  const slips = await collectInChunks(ids, (chunk) =>
+    fetchAll<any>((from, to) =>
+      db
         .from("payslips")
         .select(
           "payroll_run_id, employee_id, employee_name, period_start, period_end",
         )
-        .in("payroll_run_id", ids)
-    : { data: [], error: null };
-  if (slipsErr) throw dbError(slipsErr, "Could not load the payslips.");
-  return findPayPeriodConflicts(run, others ?? [], slips ?? []);
+        .in("payroll_run_id", chunk)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  );
+  return findPayPeriodConflicts(run, others ?? [], slips);
 }
 
 async function assertNoPayPeriodConflicts(db: AdminClient, runId: string) {
@@ -460,7 +473,11 @@ export async function listRunBlockersCore(
   );
   const db = await admin();
   const run = await loadRun(db, data.runId);
-  return blockersFor(db, run);
+  const { noAttendanceHolds } = await import("@/lib/blockers.server");
+  return [
+    ...(await blockersFor(db, run)),
+    ...(await noAttendanceHolds(db, run)),
+  ];
 }
 
 export async function overrideBlockerCore(
@@ -468,7 +485,7 @@ export async function overrideBlockerCore(
     runId: string;
     leaveRequestId: string | null;
     employeeId: string | null;
-    kind: "pending_leave" | "missing_salary";
+    kind: "pending_leave" | "missing_salary" | "no_attendance";
     note: string | null;
   },
   context: PayrollContext,
@@ -489,24 +506,70 @@ export async function overrideBlockerCore(
   const db = await admin();
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "override_blocker");
+  let overriddenEmployeeId = data.employeeId;
 
-  if (data.kind === "missing_salary" && data.employeeId) {
-    // Upsert on the run+employee unique index (migration 0015)
-    // instead of a bare insert, so clicking "override" twice for the same
-    // employee updates the one row instead of racing the constraint into
-    // a raw error or (pre-0015) creating a duplicate.
-    const { error } = await db.from("payroll_run_overrides").upsert(
-      {
-        payroll_run_id: data.runId,
-        employee_id: data.employeeId,
-        kind: "missing_salary",
-        overridden_by: employeeId,
-        note: data.note ?? "Zero/unpaid salary authorized by HR",
-      },
-      { onConflict: "payroll_run_id,employee_id" },
-    );
-    if (error) throw dbError(error, "Could not save payroll run overrides.");
+  if (
+    (data.kind === "missing_salary" || data.kind === "no_attendance") &&
+    data.employeeId
+  ) {
+    // One row per run and person. The index behind that rule is partial (migration 0015), which
+    // an upsert cannot name, so look first.
+    const { data: existing, error: existingError } = await db
+      .from("payroll_run_overrides")
+      .select("id, kind")
+      .eq("payroll_run_id", data.runId)
+      .eq("employee_id", data.employeeId)
+      .is("leave_request_id", null)
+      .maybeSingle();
+    if (existingError)
+      throw dbError(existingError, "Could not load the run overrides.");
+    if (data.kind === "no_attendance" && !existing) {
+      const { noAttendanceHolds } = await import("@/lib/blockers.server");
+      const holds = await noAttendanceHolds(db, run);
+      if (!holds.some((h) => h.employee_id === data.employeeId))
+        throw new Error(
+          "This person is not waiting for this confirmation. Reload the page.",
+        );
+    }
+    const row = {
+      payroll_run_id: data.runId,
+      employee_id: data.employeeId,
+      kind: data.kind,
+      overridden_by: employeeId,
+      note:
+        data.note ??
+        (data.kind === "no_attendance"
+          ? "No salary confirmed by HR: no approved attendance"
+          : "Zero/unpaid salary authorized by HR"),
+    };
+    // A recorded zero salary already covers "no attendance", so it is never overwritten by it.
+    if (!(existing?.kind === "missing_salary" && data.kind !== existing.kind)) {
+      const { error } = existing
+        ? await db
+            .from("payroll_run_overrides")
+            .update(row)
+            .eq("id", existing.id)
+        : await db.from("payroll_run_overrides").insert(row);
+      if (error) throw dbError(error, "Could not save payroll run overrides.");
+    }
   } else if (data.leaveRequestId) {
+    const { data: request, error: requestError } = await db
+      .from("leave_requests")
+      .select("employee_id, date")
+      .eq("id", data.leaveRequestId)
+      .maybeSingle();
+    if (requestError)
+      throw dbError(requestError, "Could not load the leave request.");
+    if (
+      !request ||
+      (data.employeeId && request.employee_id !== data.employeeId) ||
+      request.date < run.period_start ||
+      request.date > run.period_end
+    )
+      throw new Error(
+        "That is not this person's leave request in this pay period.",
+      );
+    overriddenEmployeeId = request.employee_id;
     const { error } = await db.from("payroll_run_overrides").upsert(
       {
         payroll_run_id: data.runId,
@@ -528,12 +591,30 @@ export async function overrideBlockerCore(
     metadata: {
       runId: data.runId,
       kind: data.kind,
-      employeeId: data.employeeId,
+      employeeId: overriddenEmployeeId,
       leaveRequestId: data.leaveRequestId,
       note: data.note,
     },
   });
   return { ok: true as const };
+}
+
+/** Why someone is paid nothing: nothing marked, marks not approved, or marked absent. */
+function noSalaryMessage(
+  name: string,
+  entries: readonly { date: string; approval_state: string }[],
+): string {
+  const datesIn = (state: string) =>
+    new Set(
+      entries.filter((e) => e.approval_state === state).map((e) => e.date),
+    ).size;
+  const waiting = datesIn("applied");
+  const end = "so no salary is paid, week offs and holidays included.";
+  if (waiting > 0)
+    return `${name}: ${waiting} ${waiting === 1 ? "day of attendance is" : "days of attendance are"} waiting for approval and no day is worked or on paid leave, ${end}`;
+  if (datesIn("approved") === 0)
+    return `${name}: no attendance is marked for this period, ${end}`;
+  return `${name}: absent or on Loss of Pay (LOP) on every working day, with no day worked or on paid leave, ${end}`;
 }
 
 export async function calculatePayrollRunCore(
@@ -581,6 +662,9 @@ async function calculatePayrollRunBody(
     const leaveBlockers = blockers.filter(
       (b: any) => b.kind === "pending_leave",
     );
+    const cancellationBlockers = blockers.filter(
+      (b: any) => b.kind === "pending_cancellation",
+    );
     const salaryBlockers = blockers.filter(
       (b: any) => b.kind === "missing_salary",
     );
@@ -588,6 +672,11 @@ async function calculatePayrollRunBody(
     if (leaveBlockers.length > 0) {
       messages.push(
         `${leaveBlockers.length} leave request(s) awaiting approval.`,
+      );
+    }
+    if (cancellationBlockers.length > 0) {
+      messages.push(
+        `${cancellationBlockers.length} leave cancellation(s) awaiting a decision.`,
       );
     }
     if (salaryBlockers.length > 0) {
@@ -678,6 +767,18 @@ async function calculatePayrollRunBody(
         message: string;
       }
     | {
+        kind: "absent_no_pay";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
+        kind: "low_pay_deductions";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
         kind: "pt_needs_fixing";
         employeeId: string;
         employeeName: string;
@@ -717,44 +818,48 @@ async function calculatePayrollRunBody(
   const entries =
     empIds.length === 0
       ? []
-      : await fetchAll<{
-          employee_id: string;
-          date: string;
-          code_id: string;
-          approval_state: string;
-          updated_at: string;
-        }>((from, to) =>
-          db
-            .from("attendance_entries")
-            .select(
-              "employee_id, date, code_id, approval_state, updated_at, slot",
-            )
-            .in("employee_id", empIds)
-            .gte("date", run.period_start)
-            .lte("date", run.period_end)
-            .order("id", { ascending: true })
-            .range(from, to),
+      : await collectInChunks(empIds, (ids) =>
+          fetchAll<{
+            employee_id: string;
+            date: string;
+            code_id: string;
+            approval_state: string;
+            updated_at: string;
+          }>((from, to) =>
+            db
+              .from("attendance_entries")
+              .select(
+                "employee_id, date, code_id, approval_state, updated_at, slot",
+              )
+              .in("employee_id", ids)
+              .gte("date", run.period_start)
+              .lte("date", run.period_end)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
         );
 
   const salaryHistoryRows =
     empIds.length === 0
       ? []
-      : await fetchAll<{
-          id: string;
-          employee_id: string;
-          base_salary: number;
-          effective_from: string;
-          effective_to: string | null;
-        }>((from, to) =>
-          db
-            .from("employee_salary_history")
-            .select(
-              "id, employee_id, base_salary, effective_from, effective_to",
-            )
-            .in("employee_id", empIds)
-            .order("effective_from", { ascending: true })
-            .order("id", { ascending: true })
-            .range(from, to),
+      : await collectInChunks(empIds, (ids) =>
+          fetchAll<{
+            id: string;
+            employee_id: string;
+            base_salary: number;
+            effective_from: string;
+            effective_to: string | null;
+          }>((from, to) =>
+            db
+              .from("employee_salary_history")
+              .select(
+                "id, employee_id, base_salary, effective_from, effective_to",
+              )
+              .in("employee_id", ids)
+              .order("effective_from", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
         );
 
   const salaryHistoryByEmployee = new Map<
@@ -778,7 +883,14 @@ async function calculatePayrollRunBody(
 
   const byEmployee = new Map<string, string[]>();
   const datesMarkedByEmployee = new Map<string, Set<string>>();
-  for (const entry of entries) {
+  const serviceStartById = new Map(
+    employees.map((e) => [e.id as string, currentServiceStartDate(e) ?? ""]),
+  );
+  // Days from an earlier stint were settled then; they must not count towards this one.
+  const serviceEntries = entries.filter(
+    (e) => e.date >= (serviceStartById.get(e.employee_id) ?? ""),
+  );
+  for (const entry of serviceEntries) {
     if (entry.approval_state !== "approved") continue;
     const code = shortById.get(entry.code_id);
     if (!code) continue;
@@ -826,39 +938,19 @@ async function calculatePayrollRunBody(
   // overrode (setPayslipDeduction marks them in `manual_deductions`);
   // everything else must be recomputed fresh so it tracks the new
   // attendance, not frozen at whatever the first calculation produced.
-  const { data: previous, error: previousErr } = await db
-    .from("payslips")
-    .select(
-      "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
-    )
-    .eq("payroll_run_id", run.id);
-  if (previousErr)
-    throw dbError(previousErr, "Could not load the previous payslips.");
+  const previous = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(
+        "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
+      )
+      .eq("payroll_run_id", run.id)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   const manualDeductionsByEmployee = new Map<string, any>();
-  for (const p of (previous ?? []) as any[]) {
-    const marker = (p.manual_deductions ?? null) as Record<
-      string,
-      boolean
-    > | null;
-    if (!marker) continue; // nothing was explicitly overridden — recompute everything
-    const override: Record<string, number> = {};
-    const fields: Record<string, string> = {
-      pf: "deduction_pf",
-      esi: "deduction_esi",
-      pt: "deduction_pt",
-      tds: "deduction_tds",
-      other: "deduction_other",
-    };
-    for (const [key, column] of Object.entries(fields)) {
-      if (marker[key] && p[column] !== null && p[column] !== undefined) {
-        override[key] = Number(p[column]);
-      }
-    }
-    if (Array.isArray((marker as any)?.itemized_deductions)) {
-      (override as any).itemized_deductions = (
-        marker as any
-      ).itemized_deductions;
-    }
+  for (const p of previous) {
+    const override = requestedDeductions(p);
     if (Object.keys(override).length > 0) {
       manualDeductionsByEmployee.set(p.employee_id as string, override);
     }
@@ -928,6 +1020,7 @@ async function calculatePayrollRunBody(
     codes: (codes ?? []) as any[],
     codeTreatmentMap,
     year: runYear,
+    from: run.period_start,
     asOf: run.period_end,
   });
 
@@ -1000,9 +1093,10 @@ async function calculatePayrollRunBody(
   }
 
   const rows = employees.map((employee) => {
+    const serviceStart = currentServiceStartDate(employee);
     const start =
-      employee.join_date > run.period_start
-        ? employee.join_date
+      serviceStart && serviceStart > run.period_start
+        ? serviceStart
         : run.period_start;
     const effectiveEnd =
       employee.exit_date && employee.exit_date < run.period_end
@@ -1050,7 +1144,7 @@ async function calculatePayrollRunBody(
     // rule's monthly allowance inside computePayslip.
     const empDatedAttendance = datedAttendanceForEmployee({
       employeeId: employee.id,
-      entries: entries as any[],
+      entries: serviceEntries as any[],
       shortById,
       holidayDates,
       markedDates,
@@ -1071,6 +1165,15 @@ async function calculatePayrollRunBody(
     });
 
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
+    // Joined or rehired part way through.
+    const payWorkingDaysOnly = start > run.period_start;
+    const workingDates = workingDatesInScope({
+      periodDates,
+      start,
+      countUntil,
+      holidayDates,
+      isWeekOff: employeeIsWeekOff,
+    });
 
     const empHistory = salaryHistoryByEmployee.get(employee.id);
     const salarySubPeriods = resolveSalarySubPeriods({
@@ -1086,7 +1189,7 @@ async function calculatePayrollRunBody(
     // (or at joining, for someone who joined during it).
     const esiContractualWage = esiContractualWageFor({
       periodEnd: run.period_end,
-      joinDate: employee.join_date ?? null,
+      joinDate: serviceStart,
       defaultBaseSalary: Number(employee.base_salary ?? 0),
       salaryHistory: empHistory,
     });
@@ -1147,6 +1250,8 @@ async function calculatePayrollRunBody(
       salarySubPeriods,
       datedAttendance: empDatedAttendance,
       scopedPeriod: { start, end: countUntil },
+      workingDates,
+      payWorkingDaysOnly,
       approvedOtHours,
       periodMonth,
       periodYear,
@@ -1183,6 +1288,46 @@ async function calculatePayrollRunBody(
           message: `${employee.name}: PF is off, but monthly basic of ₹${monthlyBasic.toLocaleString("en-IN", { maximumFractionDigits: 2 })} is within the PF wage ceiling of ₹${epfWageCeilingFor(run.period_start, run.period_end).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`,
         });
       }
+    }
+
+    if (breakdown.absent_every_working_day) {
+      itemsRequiringAttention.push({
+        kind: "absent_no_pay",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: noSalaryMessage(
+          employee.name,
+          serviceEntries.filter(
+            (e) =>
+              e.employee_id === employee.id &&
+              e.date >= start &&
+              e.date <= countUntil,
+          ),
+        ),
+      });
+    }
+
+    if (breakdown.deductions_not_taken) {
+      const labels = {
+        pf: "PF",
+        esi: "ESI",
+        pt: "Professional Tax",
+        tds: "TDS",
+        other: "Other deductions",
+      } as const;
+      const list = (Object.keys(labels) as (keyof typeof labels)[])
+        .filter((key) => breakdown.deductions_not_taken![key] > 0)
+        .map(
+          (key) =>
+            `${labels[key]} ₹${breakdown.deductions_not_taken![key].toLocaleString("en-IN", { maximumFractionDigits: 2 })}`,
+        )
+        .join(", ");
+      itemsRequiringAttention.push({
+        kind: "low_pay_deductions",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: not taken this month: ${list}.`,
+      });
     }
 
     if (breakdown.pt_needs_fixing_reason) {
@@ -1274,6 +1419,11 @@ async function calculatePayrollRunBody(
                         )
                         .map((k) => [k, true]),
                     ),
+                    requested: Object.fromEntries(
+                      Object.entries(prevDeductions).filter(
+                        ([, v]) => typeof v === "number",
+                      ),
+                    ),
                     ...(Array.isArray(prevDeductions.itemized_deductions)
                       ? {
                           itemized_deductions:
@@ -1309,12 +1459,19 @@ async function calculatePayrollRunBody(
   // insert, so a failed write can't wipe a run that already had payslips
   // (and any employee dropped from scope since the last calculation is
   // explicitly removed rather than left stale).
-  const { error: deleteStaleError } = await db
-    .from("payslips")
-    .delete()
-    .eq("payroll_run_id", run.id)
-    .neq("disbursement_channel", "off_cycle_settlement")
-    .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
+  const inScope = new Set(empIds);
+  const { error: deleteStaleError } = await inChunks(
+    previous
+      .map((p) => p.employee_id as string)
+      .filter((id) => !inScope.has(id)),
+    (ids) =>
+      db
+        .from("payslips")
+        .delete()
+        .eq("payroll_run_id", run.id)
+        .neq("disbursement_channel", "off_cycle_settlement")
+        .in("employee_id", ids),
+  );
   if (deleteStaleError)
     throw dbError(deleteStaleError, "Could not delete payslips.");
 
@@ -1539,8 +1696,13 @@ export async function setPayslipDeductionCore(
     data.tds === undefined &&
     data.other === undefined
   ) {
-    const standardSum = pf + esi + pt + tds;
-    other = Math.max(0, round2(data.deductions - standardSum));
+    const standardSum = round2(pf + esi + pt + tds);
+    if (data.deductions < standardSum) {
+      throw new Error(
+        `The total cannot be less than the ${formatInr(standardSum)} of PF, ESI, Professional Tax and TDS already on this payslip.`,
+      );
+    }
+    other = round2(data.deductions - standardSum);
   }
 
   const total = round2(pf + esi + pt + tds + other);
@@ -1597,6 +1759,18 @@ export async function setPayslipDeductionCore(
   ) {
     marker["other"] = true;
   }
+
+  const requested: Record<string, number> = { ...marker["requested"] };
+  if (data.pf !== undefined) requested["pf"] = pf;
+  if (data.esi !== undefined) requested["esi"] = esi;
+  if (data.pt !== undefined) requested["pt"] = pt;
+  if (data.tds !== undefined) requested["tds"] = tds;
+  if (
+    marker["other"] &&
+    (data.itemizedDeductions ?? data.other ?? data.deductions) !== undefined
+  )
+    requested["other"] = other;
+  if (Object.keys(requested).length > 0) marker["requested"] = requested;
 
   // The write only lands if the stored deduction and total values are still the ones
   // read above, so a concurrent HR edit is refused instead of silently overwritten.
@@ -1707,17 +1881,38 @@ export async function finalizePayrollRunCore(
     );
     if (unconfirmedProblem) throw new Error(unconfirmedProblem);
 
-    const { data: modifiedAttendance, error: modifiedErr } = await db
-      .from("attendance_entries")
-      .select("id")
-      .in(
-        "employee_id",
+    const { waitingCancellations, waitingCancellationsError } =
+      await import("@/lib/blockers.server");
+    const cancellationProblem = waitingCancellationsError(
+      await waitingCancellations(
+        db,
         employees.map((e) => e.id),
-      )
-      .gte("date", run.period_start)
-      .lte("date", run.period_end)
-      .gt("updated_at", run.calculated_at)
-      .limit(1);
+        run.period_start,
+        run.period_end,
+      ),
+      nameById,
+    );
+    if (cancellationProblem) throw new Error(cancellationProblem);
+
+    const { noAttendanceHolds, noAttendanceError } =
+      await import("@/lib/blockers.server");
+    const attendanceProblem = noAttendanceError(
+      await noAttendanceHolds(db, run, employees),
+    );
+    if (attendanceProblem) throw new Error(attendanceProblem);
+
+    const { data: modifiedAttendance, error: modifiedErr } = await inChunks(
+      employees.map((e) => e.id),
+      (ids) =>
+        db
+          .from("attendance_entries")
+          .select("id")
+          .in("employee_id", ids)
+          .gte("date", run.period_start)
+          .lte("date", run.period_end)
+          .gt("updated_at", run.calculated_at)
+          .limit(1),
+    );
     if (modifiedErr)
       throw dbError(modifiedErr, "Could not load the attendance entries.");
 
@@ -1732,21 +1927,23 @@ export async function finalizePayrollRunCore(
     // edit, or a holiday-calendar change since calculation.
     const { fetchAll } = await import("@/lib/fetch-all.server");
     const empIds = employees.map((e) => e.id);
-    const currentEntries = await fetchAll<{
-      employee_id: string;
-      date: string;
-      code_id: string;
-      approval_state: string;
-      updated_at: string;
-    }>((from, to) =>
-      db
-        .from("attendance_entries")
-        .select("employee_id, date, code_id, approval_state, updated_at")
-        .in("employee_id", empIds)
-        .gte("date", run.period_start)
-        .lte("date", run.period_end)
-        .order("id", { ascending: true })
-        .range(from, to),
+    const currentEntries = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        employee_id: string;
+        date: string;
+        code_id: string;
+        approval_state: string;
+        updated_at: string;
+      }>((from, to) =>
+        db
+          .from("attendance_entries")
+          .select("employee_id, date, code_id, approval_state, updated_at")
+          .in("employee_id", ids)
+          .gte("date", run.period_start)
+          .lte("date", run.period_end)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     );
     const { data: currentHolidays, error: holidaysErr } = await db
       .from("company_holidays")
@@ -1777,20 +1974,22 @@ export async function finalizePayrollRunCore(
       throw dbError(codesErr, "Could not load the attendance codes.");
     if (leaveRulesErr)
       throw dbError(leaveRulesErr, "Could not load the leave rules.");
-    const currentSalaryHistory = await fetchAll<{
-      id: string;
-      employee_id: string;
-      base_salary: number;
-      effective_from: string;
-      effective_to: string | null;
-    }>((from, to) =>
-      db
-        .from("employee_salary_history")
-        .select("id, employee_id, base_salary, effective_from, effective_to")
-        .in("employee_id", empIds)
-        .order("effective_from", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
+    const currentSalaryHistory = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        id: string;
+        employee_id: string;
+        base_salary: number;
+        effective_from: string;
+        effective_to: string | null;
+      }>((from, to) =>
+        db
+          .from("employee_salary_history")
+          .select("id, employee_id, base_salary, effective_from, effective_to")
+          .in("employee_id", ids)
+          .order("effective_from", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     );
     // One-Time Earnings: read only here (finalize never claims a pending adjustment).
     const {
@@ -1844,13 +2043,16 @@ export async function finalizePayrollRunCore(
       );
     }
     if (runLines.lines.length > 0) {
-      const { data: slips, error: slipError } = await db
-        .from("payslips")
-        .select(
-          "employee_id, employee_name, gross_pay, total_deductions, deductions, reimbursements, net_pay",
-        )
-        .eq("payroll_run_id", run.id);
-      if (slipError) throw dbError(slipError, "Could not load payslips.");
+      const slips = await fetchAll<any>((from, to) =>
+        db
+          .from("payslips")
+          .select(
+            "employee_id, employee_name, gross_pay, total_deductions, deductions, reimbursements, net_pay",
+          )
+          .eq("payroll_run_id", run.id)
+          .order("id", { ascending: true })
+          .range(from, to),
+      );
       const withSlip = new Set(
         ((slips ?? []) as any[]).map((s) => s.employee_id as string),
       );
@@ -1872,7 +2074,17 @@ export async function finalizePayrollRunCore(
   const { error } = await context.supabase.rpc("finalize_payroll_run", {
     _run_id: run.id,
   });
-  if (error) throw dbError(error, "Could not process employee salary history.");
+  if (error) {
+    // The run stopped being a draft (finalized or deleted) after it was read above.
+    if (/only a draft run/i.test(error.message))
+      throw new Error(
+        "This payroll run was changed by someone else. Reload the page and try again.",
+      );
+    throw dbError(
+      error,
+      "Could not finalize the payroll run. Reload the page and try again.",
+    );
+  }
 
   // The finalize above marked the run's claims paid in the same transaction (and wrote
   // their audit rows); only the notifications are sent here.
@@ -1919,6 +2131,80 @@ export async function finalizePayrollRunCore(
   return { ok: true as const, ytdWarning };
 }
 
+export const BANK_SHEET_DELETE_MESSAGE =
+  "This run cannot be deleted because its bank sheet was downloaded. Recalculate it instead.";
+
+/** True when the database has no such function yet (its migration has not been applied). */
+function isMissingDbFunction(error: { code?: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
+/**
+ * Removes a draft run whole, in one database transaction (migration 0158). Before 0158 it is done
+ * in separate calls, so everything that could refuse the last one is dealt with first.
+ */
+async function removeDraftRun(
+  db: AdminClient,
+  runId: string,
+): Promise<{ removed: number; released: number }> {
+  const anyDb = db as any;
+  const { data, error } = await anyDb.rpc("delete_payroll_run", {
+    _run_id: runId,
+  });
+  if (!error) return data as { removed: number; released: number };
+  if (/bank sheet was downloaded/.test(error.message ?? ""))
+    throw new Error(BANK_SHEET_DELETE_MESSAGE);
+  if (!isMissingDbFunction(error))
+    throw dbError(error, "Could not delete payroll runs.");
+
+  const { data: batches, error: batchErr } = await anyDb
+    .from("payment_batches")
+    .select("id")
+    .eq("payroll_run_id", runId)
+    .limit(1);
+  // The table is missing before 0121: no batch can exist.
+  if (batchErr && !["42P01", "PGRST205"].includes(batchErr.code))
+    throw dbError(batchErr, "Could not check for a bank sheet download.");
+  if (batches?.length) throw new Error(BANK_SHEET_DELETE_MESSAGE);
+
+  // Year-to-date totals rebuilt at finalize still point at a reopened run.
+  const { error: ytdErr } = await anyDb
+    .from("payroll_ytd_accumulators")
+    .update({ last_payroll_run_id: null })
+    .eq("last_payroll_run_id", runId);
+  if (ytdErr && !["42P01", "PGRST205"].includes(ytdErr.code))
+    throw dbError(ytdErr, "Could not update the year-to-date totals.");
+
+  // One-Time Earnings (migration 0122): remove the lines added to this draft and put the
+  // Payroll Adjustments it had picked up back to pending for the next run. No-op before 0122.
+  const { releaseRunOneTimeLines, supabaseOneTimeLineStore } =
+    await import("@/lib/payroll-lines.server");
+  const oneTime = await releaseRunOneTimeLines(
+    supabaseOneTimeLineStore(db),
+    runId,
+  );
+
+  const { error: ovErr } = await db
+    .from("payroll_run_overrides")
+    .delete()
+    .eq("payroll_run_id", runId);
+  if (ovErr) throw dbError(ovErr, "Could not delete payroll run overrides.");
+
+  const { error: psErr } = await db
+    .from("payslips")
+    .delete()
+    .eq("payroll_run_id", runId);
+  if (psErr) throw dbError(psErr, "Could not delete payslips.");
+
+  const { error: runErr } = await db
+    .from("payroll_runs")
+    .delete()
+    .eq("id", runId);
+  if (runErr) throw dbError(runErr, "Could not delete payroll runs.");
+
+  return oneTime;
+}
+
 export async function deletePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
@@ -1932,32 +2218,7 @@ export async function deletePayrollRunCore(
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "delete");
 
-  // One-Time Earnings (migration 0122): remove the lines added to this draft and put the
-  // Payroll Adjustments it had picked up back to pending for the next run. No-op before 0122.
-  const { releaseRunOneTimeLines, supabaseOneTimeLineStore } =
-    await import("@/lib/payroll-lines.server");
-  const oneTimeReleased = await releaseRunOneTimeLines(
-    supabaseOneTimeLineStore(db),
-    run.id,
-  );
-
-  const { error: ovErr } = await db
-    .from("payroll_run_overrides")
-    .delete()
-    .eq("payroll_run_id", run.id);
-  if (ovErr) throw dbError(ovErr, "Could not delete payroll run overrides.");
-
-  const { error: psErr } = await db
-    .from("payslips")
-    .delete()
-    .eq("payroll_run_id", run.id);
-  if (psErr) throw dbError(psErr, "Could not delete payslips.");
-
-  const { error: runErr } = await db
-    .from("payroll_runs")
-    .delete()
-    .eq("id", run.id);
-  if (runErr) throw dbError(runErr, "Could not delete payroll runs.");
+  const oneTimeReleased = await removeDraftRun(db, run.id);
 
   const { recordCriticalAudit } = await import("@/lib/audit-events.server");
   await recordCriticalAudit(db, {
@@ -2359,7 +2620,10 @@ export async function renderPayslipPdf(
   }
   const itemizedList = (payslip.manual_deductions as any)?.itemized_deductions;
   if (Array.isArray(itemizedList) && itemizedList.length > 0) {
-    for (const item of itemizedList) {
+    for (const item of appliedItemizedDeductions(
+      itemizedList,
+      Number(payslip.deduction_other ?? 0),
+    )) {
       if (Number(item.amount) > 0) {
         const itemLabel = String(item.name || "Deduction").padEnd(24, " ");
         lines.push({
@@ -2707,7 +2971,7 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
   for (let from = 0; ids.length > 0; from += PAGE) {
     const { data: page, error: slipErr } = await db
       .from("payslips")
-      .select("id, payroll_run_id, gross_pay, net_pay")
+      .select("id, payroll_run_id, gross_pay, net_pay, total_deductions")
       .in("payroll_run_id", ids)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -2756,7 +3020,11 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
         : null,
       employees: t.employees,
       gross: t.gross,
-      deductions: round2(t.gross - t.net),
+      deductions: round2(
+        slips
+          .filter((p) => p.payroll_run_id === r.id)
+          .reduce((sum, p) => sum + Number(p.total_deductions ?? 0), 0),
+      ),
       net: t.net,
     };
   });
@@ -2791,26 +3059,34 @@ export async function publishPayrollRunCore(
   });
   await assertNoPayPeriodConflicts(db, run.id);
 
-  const { data: payslips, error: payslipsErr } = await db
-    .from("payslips")
-    .select("*")
-    .eq("payroll_run_id", run.id);
-  if (payslipsErr) throw dbError(payslipsErr, "Could not load the payslips.");
-  if (!payslips || payslips.length === 0)
-    throw new Error("This run has no payslips.");
+  const payslips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select("*")
+      .eq("payroll_run_id", run.id)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (payslips.length === 0) throw new Error("This run has no payslips.");
 
   const [
     { data: teams, error: teamsErr },
-    { data: employees, error: employeesErr },
+    employees,
     { data: liveProfile, error: profileErr },
   ] = await Promise.all([
     db.from("teams").select("id, name"),
-    db.from("employees").select("id, team_id"),
+    fetchAll<{ id: string; team_id: string | null }>((from, to) =>
+      db
+        .from("employees")
+        .select("id, team_id")
+        .order("id", { ascending: true })
+        .range(from, to),
+    ).catch(() => {
+      throw new Error("Could not load the employees.");
+    }),
     db.from("company_profile").select("*").eq("id", 1).maybeSingle(),
   ]);
   if (teamsErr) throw dbError(teamsErr, "Could not load the teams.");
-  if (employeesErr)
-    throw dbError(employeesErr, "Could not load the employees.");
   if (profileErr)
     throw dbError(profileErr, "Could not load the company profile.");
   // Render from the run's own snapshot, taken at creation time, so a
@@ -2818,7 +3094,7 @@ export async function publishPayrollRunCore(
   // never changes an already-created run's payslip PDFs. Runs created
   // before this snapshot field existed fall back to the live profile.
   const snapshotProfile = (run.rule_snapshot as any)?.companyProfile;
-  const profile = snapshotProfile !== undefined ? snapshotProfile : liveProfile;
+  const profile = payslipProfile(snapshotProfile, liveProfile);
   const teamById = new Map(
     ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
   );
@@ -2838,6 +3114,8 @@ export async function publishPayrollRunCore(
 
   // Stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
   // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
+  // Each attempt writes its own files: a second, refused publish removes only what it wrote.
+  const attemptId = crypto.randomUUID();
   const { count, pdfLinkWarning } = await publishStagedPdfs({
     uploadAll: async (uploaded) => {
       const UPLOAD_CHUNK = 10;
@@ -2856,7 +3134,7 @@ export async function publishPayrollRunCore(
               teamRule,
               runLines.byEmployee.get(payslip.employee_id) ?? [],
             );
-            const path = `${payslip.employee_id}/${run.id}.pdf`;
+            const path = `${payslip.employee_id}/${run.id}-${attemptId}.pdf`;
             const { error } = await db.storage
               .from("payslips")
               .upload(path, bytes, {
@@ -2941,10 +3219,9 @@ export async function publishPayrollRunCore(
   );
   // The publish is already committed, so a failed read here is logged and the
   // notifications go out without a user id, rather than reporting a failed publish.
-  const { data: empUsers, error: empUsersErr } = await db
-    .from("employees")
-    .select("id, user_id")
-    .in("id", empIds);
+  const { data: empUsers, error: empUsersErr } = await inChunks(empIds, (ids) =>
+    db.from("employees").select("id, user_id").in("id", ids),
+  );
   if (empUsersErr)
     console.error("Could not load employees for payslip notices:", empUsersErr);
   const userIdByEmp = new Map(

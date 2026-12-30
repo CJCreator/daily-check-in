@@ -56,7 +56,7 @@ export const overrideBlocker = createServerFn({ method: "POST" })
       runId: string;
       leaveRequestId?: string | null;
       employeeId?: string | null;
-      kind?: "pending_leave" | "missing_salary";
+      kind?: "pending_leave" | "missing_salary" | "no_attendance";
       note?: string | null;
     }) => {
       if (!input?.runId) throw new Error("Missing run.");
@@ -67,7 +67,7 @@ export const overrideBlocker = createServerFn({ method: "POST" })
           : null,
         employeeId: input.employeeId ? String(input.employeeId) : null,
         kind: (input.kind ?? "pending_leave") as
-          "pending_leave" | "missing_salary",
+          "pending_leave" | "missing_salary" | "no_attendance",
         note: input.note ? String(input.note) : null,
       };
     },

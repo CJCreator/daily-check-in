@@ -73,10 +73,15 @@ export type FingerprintEmployee = {
   is_esi_eligible?: unknown;
   monthly_tds?: unknown;
   join_date?: unknown;
+  service_start_date?: unknown;
   exit_date?: unknown;
   team_id?: unknown;
   location_id?: string | null;
+  gender?: string | null;
 };
+
+/** Raise when the same inputs can give a different payslip, so earlier drafts are recalculated. */
+const CALCULATION_VERSION = 2;
 
 export async function computeInputFingerprint(
   entries: {
@@ -118,9 +123,6 @@ export async function computeInputFingerprint(
     )
     .sort()
     .join("\n");
-  // Location only matters once a location-specific holiday exists, so single-office
-  // fingerprints (and older runs) are unchanged.
-  const hasLocationHolidays = holidayDates.some((h) => h.includes(":"));
   const employeeFingerprint = employees
     .map((e) =>
       [
@@ -133,7 +135,11 @@ export async function computeInputFingerprint(
         e.join_date,
         e.exit_date,
         e.team_id,
-        ...(hasLocationHolidays ? [e.location_id ?? ""] : []),
+        // Professional Tax follows the work location's state and, in some states, gender.
+        ...(e.location_id ? [`at:${e.location_id}`] : []),
+        ...(e.gender ? [`g:${e.gender}`] : []),
+        // Only rehired people have one, so other runs keep their fingerprint.
+        ...(e.service_start_date ? [`from:${e.service_start_date}`] : []),
       ].join("|"),
     )
     .sort()
@@ -152,6 +158,7 @@ export async function computeInputFingerprint(
     .join("\n");
 
   const hash = createHash("sha256");
+  hash.update(`calc:${CALCULATION_VERSION}\u0000`);
   hash.update(entryFingerprint);
   hash.update("\u0000");
   hash.update(employeeFingerprint);

@@ -1,3 +1,5 @@
+import { fetchAll } from "@/lib/fetch-all";
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sanitizeCsvField } from "@/lib/csv";
@@ -108,6 +110,7 @@ export type StatutoryEmployee = {
   is_esi_eligible?: boolean | null;
   team_id?: string | null;
   join_date?: string | null;
+  service_start_date?: string | null;
   base_salary?: number | string | null;
 };
 
@@ -175,23 +178,33 @@ export async function loadPayslipsForRunAndStatutoryReports(
     "payroll_run_id",
     "disbursement_channel",
   ]);
-  const { data: runPayslips, error: pErr } = await db
-    .from("payslips")
-    .select(cols)
-    .eq("payroll_run_id", runId);
-  if (pErr || !runPayslips) throw new Error("Failed to load payslips.");
+  const runPayslips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(cols)
+      .eq("payroll_run_id", runId)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Failed to load payslips.");
+  });
 
-  const { data: offCycleSlips, error: oErr } = await db
-    .from("payslips")
-    .select(cols)
-    .eq("disbursement_channel", "off_cycle_settlement")
-    .gte("period_start", periodStart)
-    .lte("period_end", periodEnd);
-  if (oErr) throw new Error("Failed to load F&F payslips.");
+  const offCycleSlips = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(cols)
+      .eq("disbursement_channel", "off_cycle_settlement")
+      .gte("period_start", periodStart)
+      .lte("period_end", periodEnd)
+      .order("id", { ascending: true })
+      .range(from, to),
+  ).catch(() => {
+    throw new Error("Failed to load F&F payslips.");
+  });
 
   return mergeStatutorySlips(
     runPayslips as unknown as StatutorySlip[],
-    (offCycleSlips ?? []) as unknown as StatutorySlip[],
+    offCycleSlips as unknown as StatutorySlip[],
     runId,
   );
 }
@@ -350,7 +363,7 @@ export function buildEsicWorkingPaper(args: {
     if (!covered && emp && emp.is_esi_eligible !== false) {
       const contractualWage = esiContractualWageFor({
         periodEnd: args.periodEnd,
-        joinDate: emp.join_date ?? null,
+        joinDate: emp.service_start_date ?? emp.join_date ?? null,
         defaultBaseSalary: Number(emp.base_salary ?? 0),
         salaryHistory: args.salaryHistory.get(emp.id),
       });
@@ -392,6 +405,8 @@ type Form24QWorkingRow = {
   salaryPaid: number;
   /** One-Time Earning credits paid in the run (taxable). Recoveries do not reduce it. */
   oneTimeCredits: number;
+  /** Reimbursement claims from taxable categories paid in the run. */
+  taxableClaims: number;
   /** Taxable part of leave encashment and gratuity on a separation payslip (after exemptions). */
   settlementTaxable: number;
   grossSalary: number;
@@ -418,6 +433,8 @@ export function buildForm24QWorkingPaper(args: {
     string,
     { previousGross: number; previousTds: number }
   >;
+  /** Taxable reimbursement claims paid per employee; none when not given. */
+  taxableClaimsByEmployee?: ReadonlyMap<string, number>;
 }): Form24QWorkingRow[] {
   return groupByPerson(args.payslips).map((person) => {
     const id = person.employeeId;
@@ -434,7 +451,12 @@ export function buildForm24QWorkingPaper(args: {
         Number((id && args.settlementTaxableByEmployee?.get(id)) || 0),
       ),
     );
-    const grossSalary = round2(salaryPaid + oneTimeCredits + settlementTaxable);
+    const taxableClaims = round2(
+      Number((id && args.taxableClaimsByEmployee?.get(id)) || 0),
+    );
+    const grossSalary = round2(
+      salaryPaid + oneTimeCredits + settlementTaxable + taxableClaims,
+    );
     const pt = sumOf(person.slips, "deduction_pt");
     const pf = sumOf(person.slips, "deduction_pf");
     const section16Deductions = professionalTaxDeduction(regime, pt);
@@ -447,6 +469,7 @@ export function buildForm24QWorkingPaper(args: {
       salaryPaid,
       oneTimeCredits,
       settlementTaxable,
+      taxableClaims,
       grossSalary,
       section16Deductions,
       chapterViaDeductions,
@@ -475,12 +498,14 @@ export function form24QWorkingPaperCsv(
     "One-time Earnings (INR)",
     "Taxable Leave Encashment and Gratuity (INR)",
     "Gross Salary (INR)",
-    "Deductions u/s 16 (PT, old regime)",
-    "Deductions under Chapter VI-A (PF, old regime)",
+    "Deductions u/s 16 (PT - old regime)",
+    "Deductions under Chapter VI-A (PF - old regime)",
     "Taxable Salary (INR)",
     "TDS Deducted (INR)",
     "Previous Employer Gross for the Year (Form 12B)",
     "Previous Employer TDS for the Year (Form 12B)",
+    // At the end, so the columns already in use keep their places.
+    "Taxable Reimbursements in Gross Salary (INR)",
     "Notes",
   ];
   const lines = rows.map((r) =>
@@ -498,6 +523,7 @@ export function form24QWorkingPaperCsv(
       r.tdsDeducted.toFixed(2),
       r.previousEmployerGross.toFixed(2),
       r.previousEmployerTds.toFixed(2),
+      r.taxableClaims.toFixed(2),
       r.pan ? "" : "No PAN on file",
     ].join(","),
   );
@@ -683,10 +709,12 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
-          .in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db
+            .from("employees")
+            .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
+            .in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ECR working paper.");
@@ -755,12 +783,9 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select(
-            "id, name, esi_number, is_esi_eligible, team_id, join_date, base_salary",
-          )
-          .in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("*").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ESIC working paper.");
@@ -768,21 +793,29 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
       (emps ?? []).map((e) => [e.id, e] as const),
     );
 
-    const { data: historyRows, error: histErr } = empIds.length
-      ? await db
+    const historyRows = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        employee_id: string;
+        base_salary: number;
+        effective_from: string;
+      }>((from, to) =>
+        db
           .from("employee_salary_history")
           .select("employee_id, base_salary, effective_from")
-          .in("employee_id", empIds)
-      : { data: [], error: null };
-    if (histErr)
+          .in("employee_id", ids)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+    ).catch(() => {
       throw new Error(
         "Could not load salary history for the ESIC working paper.",
       );
+    });
     const salaryHistory = new Map<
       string,
       { effective_from: string; base_salary: number }[]
     >();
-    for (const row of historyRows ?? []) {
+    for (const row of historyRows) {
       const item = {
         effective_from: String(row.effective_from),
         base_salary: Number(row.base_salary),
@@ -857,10 +890,9 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     // locations.state). Both exist before migration 0125.
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select("id, name, location_id")
-          .in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("id, name, location_id").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the PT working paper.");
@@ -974,7 +1006,9 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db.from("employees").select("id, name, pan").in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("id, name, pan").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the 24Q working paper.");
@@ -987,11 +1021,13 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     const quarter = quarterOf(run.period_start);
 
     const { data: declRows, error: declErr } = empIds.length
-      ? await db
-          .from("employee_tax_declarations")
-          .select("employee_id, regime")
-          .eq("financial_year", financialYear)
-          .in("employee_id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db
+            .from("employee_tax_declarations")
+            .select("employee_id, regime")
+            .eq("financial_year", financialYear)
+            .in("employee_id", ids),
+        )
       : { data: [], error: null };
     if (declErr)
       throw new Error(
@@ -1028,10 +1064,10 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       .filter((p) => p.disbursement_channel === "off_cycle_settlement" && p.id)
       .map((p) => String(p.id));
     if (separationIds.length > 0) {
-      const { data: sepRows, error: sepErr } = await db
-        .from("payslips")
-        .select("*")
-        .in("id", separationIds);
+      const { data: sepRows, error: sepErr } = await inChunks(
+        separationIds,
+        (ids) => db.from("payslips").select("*").in("id", ids),
+      );
       if (sepErr)
         throw new Error(
           "Could not load F&F payslips for the 24Q working paper.",
@@ -1050,7 +1086,20 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       }
     }
 
+    // Taxable reimbursement claims (0136) paid in the run, counted as Form 16 counts them.
+    const { taxableClaimsByRunAndEmployee } =
+      await import("@/lib/tax-payroll.server");
+    const claims = await taxableClaimsByRunAndEmployee(
+      db,
+      [data.runId],
+      empIds,
+    );
+    const taxableClaimsByEmployee = new Map(
+      empIds.map((id) => [id, claims.get(`${data.runId}|${id}`) ?? 0]),
+    );
+
     const rows = buildForm24QWorkingPaper({
+      taxableClaimsByEmployee,
       payslips,
       employees,
       regimeByEmployee,

@@ -702,6 +702,157 @@ async function handleStalledStage(
   return null;
 }
 
+type WaitingRequest = {
+  id: string;
+  employee_id: string;
+  date: string;
+  chain_id: string | null;
+};
+
+/**
+ * Anyone still here who could act on a stage of the request's chain may decide the cancellation.
+ * When there is nobody (no manager, or the only one has left), HR and Admin are told instead.
+ */
+async function cancellationReminderUserIds(
+  db: Db,
+  request: WaitingRequest,
+): Promise<string[]> {
+  const { hrEscalationUserIds, usersWithRole } =
+    await import("@/lib/notify.server");
+  const stages = request.chain_id ? await loadStages(db, request.chain_id) : [];
+  const userIds = new Set<string>();
+  if (stages.length === 0) {
+    const { data: requester, error } = await db
+      .from("employees")
+      .select("user_id")
+      .eq("id", request.employee_id)
+      .maybeSingle();
+    if (error) throw dbError(error, "Could not load the requester.");
+    for (const id of await usersWithRole(db, "hr_admin")) {
+      if (id !== requester?.user_id) userIds.add(id);
+    }
+  }
+  for (const stage of stages) {
+    for (const id of await activeApproverUserIds(
+      db,
+      stage,
+      request.employee_id,
+    )) {
+      userIds.add(id);
+    }
+  }
+  if (userIds.size > 0) {
+    const { data: gone, error } = await db
+      .from("employees")
+      .select("user_id")
+      .in("user_id", [...userIds])
+      .eq("active", false);
+    if (error) throw dbError(error, "Could not load the approvers.");
+    for (const row of gone ?? []) userIds.delete(row.user_id);
+  }
+  return userIds.size > 0
+    ? [...userIds]
+    : hrEscalationUserIds(db, request.employee_id);
+}
+
+/** True when the payroll covering this person's date is already finalized or published. */
+async function payrollAlreadyClosed(
+  db: Db,
+  request: WaitingRequest,
+): Promise<boolean> {
+  const { data: runs, error } = await db
+    .from("payroll_runs")
+    .select("team_id")
+    .in("status", ["finalized", "published"])
+    .lte("period_start", request.date)
+    .gte("period_end", request.date);
+  if (error) throw dbError(error, "Could not load payroll runs.");
+  if (!runs?.length) return false;
+  if (runs.some((r: { team_id: string | null }) => !r.team_id)) return true;
+  const { data: employee, error: employeeError } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", request.employee_id)
+    .maybeSingle();
+  if (employeeError)
+    throw dbError(employeeError, "Could not load the employee.");
+  return runs.some(
+    (r: { team_id: string | null }) => r.team_id === employee?.team_id,
+  );
+}
+
+/**
+ * A cancellation of approved leave that nobody has decided holds payroll for that month, so its
+ * approvers are told again every FINAL_STAGE_ESCALATION_DAYS days until it is decided. The notice
+ * is the one sent when the cancellation was asked for, which also serves as the record of the last
+ * time they were told. Throws after trying every one of them when any could not be handled.
+ */
+export async function remindWaitingCancellations(db: Db): Promise<void> {
+  let failed = 0;
+  let firstError: unknown = null;
+  try {
+    const waiting = await fetchAll<any>((from, to) =>
+      db
+        .from("leave_requests")
+        .select("id, employee_id, date, chain_id")
+        .eq("status", "approved")
+        .not("cancellation_requested_at", "is", null)
+        .order("id")
+        .range(from, to),
+    );
+    const since = new Date(
+      Date.now() - FINAL_STAGE_ESCALATION_DAYS * DAY_MS,
+    ).toISOString();
+    const { notify } = await import("@/lib/notify.server");
+
+    for (const request of waiting) {
+      try {
+        const { data: told, error } = await db
+          .from("notifications")
+          .select("id")
+          .eq("type", "cancellation_requested")
+          .eq("related_entity_id", request.id)
+          .gte("created_at", since)
+          .limit(1);
+        if (error) throw dbError(error, "Could not load notifications.");
+        if (told && told.length > 0) continue;
+
+        const userIds = await cancellationReminderUserIds(db, request);
+        const held = (await payrollAlreadyClosed(db, request))
+          ? ""
+          : " Payroll for that month can't be finalized until it is decided.";
+        const sent = await notify(
+          db,
+          userIds.map((userId) => ({
+            userId,
+            type: "cancellation_requested",
+            entityType: "leave_request",
+            entityId: request.id,
+            message: `A cancellation of the approved leave on ${request.date} is still waiting. Review it in Approvals.${held}`,
+          })),
+        );
+        if (!sent) throw new Error("A cancellation reminder was not saved.");
+      } catch (err) {
+        failed += 1;
+        firstError ??= err;
+        console.error(
+          `Failed to remind about cancellation ${request.id}:`,
+          err,
+        );
+      }
+    }
+  } catch (err) {
+    failed += 1;
+    firstError ??= err;
+    console.error("Failed to load waiting leave cancellations:", err);
+  }
+  if (failed > 0) {
+    const detail =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(`Cancellation reminders: ${failed} failed. ${detail}`);
+  }
+}
+
 /**
  * The Approval Sweep. Each timeout step is one call to transition_request,
  * which only moves a stage that is overdue, has a timeout and is not the final
@@ -860,4 +1011,20 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
     );
   }
   return advanced;
+}
+
+/** Both halves of the approval job always run: a failure in one does not stop the other. */
+export async function sweepAndRemind(
+  db: Db,
+  sweep: (db: Db) => Promise<number> = sweepApprovalTimeouts,
+  remind: (db: Db) => Promise<unknown> = remindWaitingCancellations,
+): Promise<number> {
+  const results = await Promise.allSettled([sweep(db), remind(db)]);
+  const failures = results.flatMap((r) =>
+    r.status === "rejected" ? [r.reason as Error] : [],
+  );
+  if (failures.length > 1)
+    throw new Error(failures.map((f) => f.message).join(" "));
+  if (failures[0]) throw failures[0];
+  return (results[0] as PromiseFulfilledResult<number>).value;
 }

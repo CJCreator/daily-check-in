@@ -135,6 +135,7 @@ describe("payroll paging reads", () => {
       codes: [{ id: "c-cl", short_code: "CL", day_weight: 1 }],
       codeTreatmentMap: { CL: { treatment: "leave_deduction" } },
       year: 2026,
+      from: "2026-01-01",
       asOf: "2026-01-31",
     });
 

@@ -186,6 +186,20 @@ export function usePayrollMutations({
     onError: (e: Error) => toastError(e),
   });
 
+  const confirmNoSalary = useMutation({
+    mutationFn: async (employeeId: string) => {
+      if (!runId) throw new Error("Pick a run.");
+      return override({
+        data: { runId, employeeId, kind: "no_attendance" },
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      toast.success("No salary confirmed for this run");
+    },
+    onError: (e: Error) => toastError(e),
+  });
+
   const saveDeduction = useMutation({
     mutationFn: async ({
       payslipId,
@@ -238,6 +252,7 @@ export function usePayrollMutations({
     reopen,
     forceLop,
     overrideSalary,
+    confirmNoSalary,
     saveDeduction,
   };
 }

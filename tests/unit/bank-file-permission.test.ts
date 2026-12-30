@@ -55,6 +55,13 @@ function fakeDb(): BankFileDb {
           return Object.assign(Promise.resolve({ data: rows, error: null }), {
             maybeSingle: () =>
               Promise.resolve({ data: rows[0] ?? null, error: null }),
+            order: () => ({
+              range: (from: number, to: number) =>
+                Promise.resolve({
+                  data: rows.slice(from, to + 1),
+                  error: null,
+                }),
+            }),
           });
         },
         in: (col: string, vs: unknown[]) =>

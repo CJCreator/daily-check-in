@@ -9,17 +9,31 @@ interface Props {
   blockers: RunBlocker[];
   overrideSalary: { isPending: boolean; mutate: (employeeId: string) => void };
   forceLop: { isPending: boolean; mutate: (leaveRequestId: string) => void };
+  confirmNoSalary: {
+    isPending: boolean;
+    mutate: (employeeId: string) => void;
+  };
 }
 
-export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
+export function BlockersPanel({
+  blockers,
+  overrideSalary,
+  forceLop,
+  confirmNoSalary,
+}: Props) {
+  // Missing attendance holds finalizing only; the other items hold calculation.
+  const onlyAttendance = blockers.every((b) => b.kind === "no_attendance");
   return (
     <section className="mb-4 rounded-md border border-warning/30 bg-warning/10 p-3.5 text-xs text-foreground shadow-none">
       <h3 className="text-sm font-semibold text-foreground">
-        {plural(blockers.length, "item")} to sort out before calculation
+        {plural(blockers.length, "item")} to sort out before{" "}
+        {onlyAttendance ? "finalizing" : "calculation"}
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Resolve pending leave requests or missing employee salaries, or
-        authorize an override.
+        Resolve pending leave requests, leave cancellations or missing employee
+        salaries. Pending leave and missing salaries can also be overridden.
+        Someone with no approved attendance holds finalizing until you confirm
+        they get no salary.
       </p>
       <ul className="mt-3 space-y-2">
         {blockers.map((blocker) => (
@@ -47,7 +61,16 @@ export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
               )}
               <span className="text-muted-foreground">{blocker.reason}</span>
             </div>
-            {blocker.kind === "missing_salary" ? (
+            {blocker.kind === "no_attendance" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={confirmNoSalary.isPending}
+                onClick={() => confirmNoSalary.mutate(blocker.employee_id)}
+              >
+                Confirm no salary
+              </Button>
+            ) : blocker.kind === "missing_salary" ? (
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
@@ -64,6 +87,13 @@ export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
                   Edit in People
                 </Link>
               </div>
+            ) : blocker.kind === "pending_cancellation" ? (
+              <Link
+                to="/approvals"
+                className="text-xs text-primary underline hover:text-primary/80"
+              >
+                Open Approvals
+              </Link>
             ) : (
               <Button
                 variant="outline"
