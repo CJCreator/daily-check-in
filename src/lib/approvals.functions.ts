@@ -456,11 +456,10 @@ export async function submitLeaveRequestRangeCore({
     .from("leave_requests")
     .insert(rowsToInsert)
     .select("id, date");
-  // Before migration 0170 the database allows one request a day, even for two different halves.
-  if (insertError?.code === "23505" && requestedSlot !== "full_day") {
-    throw new Error(
-      "This day already has a request. To book both halves, ask your admin to apply update 0170.",
-    );
+  if (insertError?.code === "23505") {
+    const { duplicateRequestMessage } =
+      await import("@/lib/leave-request-message");
+    throw new Error(duplicateRequestMessage(requestedSlot));
   }
   if (insertError || !insertedRequests || insertedRequests.length === 0) {
     throw insertError
@@ -533,13 +532,12 @@ export async function submitLeaveRequestRangeCore({
       if (adminEventsErr)
         throw dbError(adminEventsErr, "Could not save leave request events.");
 
-      const { hrEscalationUserIds, usersWithRole } =
-        await import("@/lib/notify.server");
-      const hrUserIds = (
-        needsOwnerReview
-          ? await hrEscalationUserIds(db, employee.id)
-          : await usersWithRole(db, "hr_admin")
-      ).filter((uid) => uid !== userId);
+      const { escalationRecipients } = await import("@/lib/chain-flow.server");
+      const hrUserIds = await escalationRecipients(
+        db,
+        { employeeId: employee.id, userId },
+        !!needsOwnerReview,
+      );
       if (hrUserIds.length > 0) {
         await notify(
           db,

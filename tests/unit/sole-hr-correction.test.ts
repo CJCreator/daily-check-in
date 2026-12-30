@@ -11,7 +11,8 @@ mock.module("@/integrations/supabase/client.server", () => ({
 }));
 
 const worktime = await import("@/lib/worktime.server");
-const { notifyCorrectionSubmitted } = await import("@/lib/chain-flow.server");
+const { notifyCorrectionSubmitted, escalationRecipients } =
+  await import("@/lib/chain-flow.server");
 
 const MISSING = {
   data: null,
@@ -154,6 +155,18 @@ describe("the only HR person's missed check-out", () => {
     );
     const told = (fake.tables["notifications"] ?? []).map((n) => n["user_id"]);
     expect(told).toContain("u-admin");
+  });
+});
+
+describe("a leave request with nobody left to approve it", () => {
+  test("its notice reaches the Admin when no HR user is left", async () => {
+    const fake = db(true);
+    const ids = await escalationRecipients(
+      fake.client as never,
+      { employeeId: "emp-hr", userId: "u-hr" },
+      false,
+    );
+    expect(ids).toEqual(["u-admin"]);
   });
 });
 

@@ -430,6 +430,26 @@ async function escalateStuckHrStage(
 }
 
 /**
+ * Who hears that a request was escalated as it was made: HR, or the Admins too when a review is
+ * needed or no HR user is left to tell. Never the requester.
+ */
+export async function escalationRecipients(
+  db: Db,
+  requester: { employeeId: string; userId: string },
+  needsOwnerReview: boolean,
+): Promise<string[]> {
+  const { hrEscalationUserIds, usersWithRole } =
+    await import("@/lib/notify.server");
+  if (!needsOwnerReview) {
+    const hr = (await usersWithRole(db, "hr_admin")).filter(
+      (id) => id !== requester.userId,
+    );
+    if (hr.length > 0) return hr;
+  }
+  return hrEscalationUserIds(db, requester.employeeId);
+}
+
+/**
  * Tell the people who can decide a new attendance correction: the step's approvers, or HR when the
  * step has none, plus the Admins standing in for the only HR person.
  */
