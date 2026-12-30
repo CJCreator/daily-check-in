@@ -406,13 +406,24 @@ export async function revokeRole(
       },
     });
   } catch (err) {
+    const trace = undoTrace(actor, target.userId, role, "restore_role");
     const restored = await undoStep(
       db,
-      undoTrace(actor, target.userId, role, "restore_role"),
+      {
+        ...trace,
+        metadata: {
+          ...trace.metadata,
+          ...(clearedLeadTeamIds.length > 0 ? { clearedLeadTeamIds } : {}),
+        },
+      },
       () => putBack(store, target.userId, role),
     );
     // Without the role back, no team may name this person as its lead.
-    for (const teamId of restored ? clearedLeadTeamIds : []) {
+    if (!restored)
+      throw new Error(
+        "The role was removed and could not be restored. Check Roles & access now.",
+      );
+    for (const teamId of clearedLeadTeamIds) {
       await undoStep(
         db,
         undoTrace(actor, target.userId, role, "restore_team_lead", teamId),

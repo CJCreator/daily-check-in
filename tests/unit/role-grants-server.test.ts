@@ -360,6 +360,32 @@ describe("revokeRole", () => {
     expect(db.tables["teams"]![0]!.lead_employee_id).toBe("e-ana");
   });
 
+  test("a role that cannot be put back says so and names the teams", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        teams: [{ id: "t1", name: "Ops", lead_employee_id: "e-ana" }],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "team_lead" }],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "user_roles", op: "insert" },
+      },
+    );
+    await expect(
+      revokeRole(db.client, actor, target("ana"), "team_lead"),
+    ).rejects.toThrow(
+      "The role was removed and could not be restored. Check Roles & access now.",
+    );
+    expect(db.tables["teams"]![0]!.lead_employee_id).toBeNull();
+    expect(db.auditInserts).toMatchObject([
+      {
+        action: "role_change_undo_failed",
+        metadata: { step: "restore_role", clearedLeadTeamIds: ["t1"] },
+      },
+    ]);
+  });
+
   test("the last active Admin cannot be revoked and the row stays", async () => {
     const db = fakeDb({
       employees: [person("ana"), person("old", { active: false })],
