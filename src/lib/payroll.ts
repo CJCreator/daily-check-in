@@ -648,6 +648,15 @@ export function appliedItemizedDeductions<T extends { amount: number }>(
 }
 
 /**
+ * The most payable days, in whole days, still paid at payable / divisor in a period of `days`
+ * days. Used as a floor just above that point, so that pay never drops as payable days rise
+ * (in a 31-day month, 15.5 payable days would otherwise pay less than 15).
+ */
+function mostPaidByDays(days: number): number {
+  return Math.ceil(days / 2) - 1;
+}
+
+/**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
  * reduced to what is left once the ones before it are taken, so the stored amounts equal what was
  * actually deducted and their sum never exceeds `available`.
@@ -1192,6 +1201,12 @@ export function computePayslip(input: {
     input.fullPeriod !== undefined
       ? input.fullPeriod
       : input.scopedDays >= rule.standard_days_per_period;
+  // Mostly absent on a fixed divisor (ADR 0031): deducting unpaid days from a month that is not
+  // that long would leave too much or nothing, so the payable days are paid instead.
+  const fixedDivisorFullPeriod =
+    isFullPeriod &&
+    rule.pay_divisor_strategy !== "actual_calendar_days" &&
+    rule.pay_divisor_strategy !== "actual_working_days";
   let earnedBaseSalary: number;
   let baseSalary: number;
   let lossOfPay: number;
@@ -1305,7 +1320,12 @@ export function computePayslip(input: {
           : dayCount(subScopedStart, subScopedEnd);
 
       let spLopDays = 0;
-      if (input.datedAttendance && input.datedAttendance.length > 0) {
+      // An empty dated list is someone with no day marked at all: every day is unpaid.
+      if (
+        input.datedAttendance &&
+        (input.datedAttendance.length > 0 ||
+          input.subPeriodLop?.[i] === undefined)
+      ) {
         const subDated = input.datedAttendance.filter(
           (e) => e.date >= sp.startDate && e.date <= sp.endDate,
         );
@@ -1383,6 +1403,26 @@ export function computePayslip(input: {
     payable = round2(
       subPeriodsBreakdown.reduce((sum, sp) => sum + sp.payableDays, 0),
     );
+    if (fixedDivisorFullPeriod && lossOfPay > 0) {
+      // The same rule as below, with each part of the month at its own day rate.
+      const paidByDays = subPeriodsBreakdown.map((sp) =>
+        round2(sp.dailyRate * sp.payableDays),
+      );
+      const byDays = round2(paidByDays.reduce((sum, v) => sum + v, 0));
+      if (lossOfPay > payable) {
+        subPeriodsBreakdown.forEach((sp, i) => {
+          sp.grossPay = paidByDays[i]!;
+          sp.lopDeduction = Math.max(0, round2(sp.nominalSalary - sp.grossPay));
+        });
+        earnedBaseSalary = byDays;
+      } else {
+        const cap = mostPaidByDays(input.scopedDays);
+        earnedBaseSalary = Math.max(
+          earnedBaseSalary,
+          round2(byDays * Math.min(1, cap / Math.max(cap, payable))),
+        );
+      }
+    }
   } else {
     // Sum of day weights across every marked code, including codes treated as
     // Unpaid Loss of Pay ("other" category) — those still occupy a calendar
@@ -1453,8 +1493,17 @@ export function computePayslip(input: {
       earnedBaseSalary = round2(perDay * payable);
     } else if (lossOfPay === 0) {
       earnedBaseSalary = baseSalary;
+    } else if (fixedDivisorFullPeriod && lossOfPay > payable) {
+      earnedBaseSalary = round2(perDay * payable);
     } else {
       earnedBaseSalary = Math.max(0, round2(baseSalary - perDay * lossOfPay));
+      if (fixedDivisorFullPeriod) {
+        const cap = mostPaidByDays(input.scopedDays);
+        earnedBaseSalary = Math.max(
+          earnedBaseSalary,
+          round2(perDay * Math.min(payable, cap)),
+        );
+      }
     }
   }
 

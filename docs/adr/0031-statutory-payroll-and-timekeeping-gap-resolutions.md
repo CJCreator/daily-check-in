@@ -58,3 +58,14 @@ Core subsystems had conflicting behavior:
 ## Implementation status
 
 - **Applied in:** migrations `0104`, `0105`, `0108`, `0109`, `0110`, `0112`, `0117`, `0124`, `0132`, `0135`, and `0144`, plus `0152_expire_stale_comp_off_credits.sql` (may not be applied in production yet) and `0153_rollover_leave_balances.sql` (may not be applied in production yet).
+
+## Mostly absent full months (fixed 30-day divisor)
+
+Added 30 December 2026, confirmed by the owner. One day is salary / 30.
+
+- No unpaid days: the full salary, whatever the month's length.
+- Unpaid days no more than payable days: the full salary less unpaid days / 30.
+- Unpaid days more than payable days: payable days / 30. No payable day pays zero.
+- Pay never drops as payable days rise. In a 31-day month the two rules would pay 15.5 payable days less than 15, so 15.5 pays the same as 15.
+- A salary change inside the month uses each part's own day rate.
+- The actual calendar days and actual working days divisors are unchanged.
