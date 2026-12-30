@@ -401,6 +401,127 @@ export async function recalculateCarryForward(
   }
 }
 
+/**
+ * For callers whose own change is already saved: a failure to update next year's carry is logged,
+ * not reported as a failed decision. repairCarryForward puts it right in January and February.
+ */
+export async function refreshCarryForward(
+  db: Db,
+  employeeId: string,
+  codeId: string,
+  year: number,
+): Promise<void> {
+  try {
+    await recalculateCarryForward(db, employeeId, codeId, year);
+  } catch (err) {
+    console.error("Could not update next year's carried-forward leave:", err);
+  }
+}
+
+/** Row ids whose carried days an HR adjustment (or balance import) set by hand. */
+async function handEditedCarryRows(
+  db: Db,
+  rowIds: string[],
+): Promise<Set<string>> {
+  const edited = new Set<string>();
+  for (let i = 0; i < rowIds.length; i += 100) {
+    const { data, error } = await db
+      .from("audit_logs")
+      .select("entity_id, metadata")
+      .eq("action", "leave_balance_adjusted")
+      .in("entity_id", rowIds.slice(i, i + 100));
+    if (error) throw dbError(error, "Could not load the balance history.");
+    for (const row of data ?? []) {
+      const { before, after } = row.metadata ?? {};
+      if (
+        Number(before?.carried_forward_days) !==
+        Number(after?.carried_forward_days)
+      ) {
+        edited.add(row.entity_id);
+      }
+    }
+  }
+  return edited;
+}
+
+/**
+ * Brings `year`'s carried-forward days back in line for rows that drifted with no event to fix
+ * them: created early by a leave application, or rolled over before December leave was decided.
+ * A number HR set by hand is left alone.
+ */
+export async function repairCarryForward(
+  db: Db,
+  year: number,
+): Promise<{ repaired: number }> {
+  type Row = {
+    id: string;
+    employee_id: string;
+    code_id: string;
+    carried_forward_days: number | string | null;
+    accrued_days: number | string | null;
+    used_days: number | string | null;
+  };
+  const rowsOf = (y: number) =>
+    fetchAll<Row>((from, to) =>
+      db
+        .from("leave_balances")
+        .select(
+          "id, employee_id, code_id, carried_forward_days, accrued_days, used_days",
+        )
+        .eq("year", y)
+        .order("id")
+        .range(from, to),
+    );
+  const [previous, current, employees] = await Promise.all([
+    rowsOf(year - 1),
+    rowsOf(year),
+    fetchAll<{ id: string; team_id: string | null }>((from, to) =>
+      db
+        .from("employees")
+        .select("id, team_id")
+        .eq("active", true)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const teamOf = new Map(employees.map((e) => [e.id, e.team_id]));
+  const before = new Map(
+    previous.map((r) => [`${r.employee_id}|${r.code_id}`, r]),
+  );
+
+  const caps = new Map<string, number>();
+  const drifted: Row[] = [];
+  for (const row of current) {
+    const prev = before.get(`${row.employee_id}|${row.code_id}`);
+    if (!prev || !teamOf.has(row.employee_id)) continue;
+    const teamId = teamOf.get(row.employee_id) ?? null;
+    const capKey = `${row.code_id}|${teamId}`;
+    let cap = caps.get(capKey);
+    if (cap === undefined) {
+      cap = await resolveCarryForwardCapForCode(db, row.code_id, teamId);
+      caps.set(capKey, cap);
+    }
+    const closing =
+      Number(prev.carried_forward_days ?? 0) +
+      Number(prev.accrued_days ?? 0) -
+      Number(prev.used_days ?? 0);
+    const wanted = Math.min(Math.max(0, closing), cap);
+    if (wanted !== Number(row.carried_forward_days ?? 0)) drifted.push(row);
+  }
+  if (drifted.length === 0) return { repaired: 0 };
+
+  const handEdited = await handEditedCarryRows(
+    db,
+    drifted.map((r) => r.id),
+  );
+  const toRepair = drifted.filter((r) => !handEdited.has(r.id));
+  for (const row of toRepair) {
+    // Applies the rehire rule too, and tells HR about each number it changes.
+    await recalculateCarryForward(db, row.employee_id, row.code_id, year - 1);
+  }
+  return { repaired: toRepair.length };
+}
+
 async function notifyHrCarryForwardChanged(
   db: Db,
   change: {
@@ -599,7 +720,10 @@ export async function rolloverAnnualBalances(
       p_to_year: toYear,
     },
   );
-  if (!rpcError) return { processed: Number(created) };
+  if (!rpcError) {
+    await repairCarryForward(db, toYear);
+    return { processed: Number(created) };
+  }
   if (!isRpcMissing(rpcError, "rollover_leave_balances")) {
     throw dbError(rpcError, "Could not save leave balances.");
   }
@@ -684,6 +808,7 @@ export async function rolloverAnnualBalances(
     );
   }
 
+  await repairCarryForward(db, toYear);
   return { processed: count };
 }
 
@@ -796,6 +921,7 @@ export async function accrueMonthlyLeaveBalances(
     if (error) throw dbError(error, "Could not process leave rules.");
     return data === true;
   };
+  const credited = new Set<string>();
 
   // Every shared read happens here, before any write, so a failed read stops the job untouched.
   type Slot = {
@@ -864,18 +990,41 @@ export async function accrueMonthlyLeaveBalances(
     }
   }
 
+  // Rows next year already has (a January leave application made early).
+  const nextYear = await fetchAll<{ employee_id: string; code_id: string }>(
+    (from, to) =>
+      db
+        .from("leave_balances")
+        .select("employee_id, code_id")
+        .eq("year", year + 1)
+        .order("id")
+        .range(from, to),
+  );
+  const hasNextYear = new Set(
+    nextYear.map((r) => `${r.employee_id}|${r.code_id}`),
+  );
+
   const failed = await runWithOneRetry(
     slots,
     (slot) => slot.employeeId,
     async (slot) => {
-      const credited = await creditSlot(
+      const key = `${slot.employeeId}|${slot.codeId}`;
+      const fresh = await creditSlot(
         slot.employeeId,
         slot.codeId,
         slot.amount,
         slot.quota,
       );
-      if (credited) count += 1;
-      else skipped += 1;
+      if (fresh) {
+        count += 1;
+        credited.add(key);
+      } else if (!credited.has(key)) {
+        skipped += 1;
+      }
+      // Only after a real credit, so a daily re-run never rewrites a number HR set.
+      if (credited.has(key) && hasNextYear.has(key)) {
+        await recalculateCarryForward(db, slot.employeeId, slot.codeId, year);
+      }
     },
   );
   if (failed.length > 0) {
@@ -883,6 +1032,9 @@ export async function accrueMonthlyLeaveBalances(
       `Leave accrual: ${failed.length} of ${slots.length} credits failed (${count} credited, ${skipped} already done). First error: ${errorText(failed[0]!.error)} ${failedEmployees(failed.map((f) => f.item.employeeId))}`,
     );
   }
+
+  // The rollover may have run before December leave was decided.
+  if (month <= 2) await repairCarryForward(db, year);
 
   return { processed: count, skipped };
 }
@@ -1412,6 +1564,7 @@ export async function adjustLeaveBalance(
     throw err;
   }
 
+  await refreshCarryForward(db, params.employeeId, params.codeId, params.year);
   return { balanceId: locked.id, created: !existing, before, after };
 }
 

@@ -22,3 +22,4 @@ Previously, the system enforced a single isolated monthly cap (`cl_monthly_allow
 - ADR 0019 generalized this design to multi-code `leave_rules` and `(employee_id, code_id, year)` keys on `leave_balances` (migrations `0018` and `0039`).
 - `computePayslip` evaluates Loss of Pay against the employee's cumulative available balance for the year up to the run period.
 - Year-end rollover runs through `/api/public/cron/leave-rollover` and SQL RPC `0153_rollover_leave_balances.sql` (note: migration `0153` may not be applied in production yet).
+- Next year's carried days follow the old year after the rollover too: an approval, cancellation, balance adjustment or December credit recalculates them and tells HR about each change, replacing a hand edit. In January and February the rollover and credit jobs also repair rows that drifted, but leave a number HR set by hand.

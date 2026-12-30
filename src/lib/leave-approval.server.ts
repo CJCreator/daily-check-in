@@ -68,6 +68,20 @@ export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
   return primaryRole(roles) ?? fallbackRole;
 }
 
+/** A decision on last year's leave changes what this year's balance carries. */
+async function refreshNextYear(
+  db: Db,
+  request: { employee_id: string; date: string; code_id: string },
+): Promise<void> {
+  const { refreshCarryForward } = await import("@/lib/leave-balance.server");
+  await refreshCarryForward(
+    db,
+    request.employee_id,
+    request.code_id,
+    parseInt(request.date.slice(0, 4), 10),
+  );
+}
+
 /** Matches `leave_code_weight(code, slot)` (0.5 for half-day slots). */
 async function resolveCodeWeight(
   db: Db,
@@ -576,6 +590,9 @@ export async function decide(
   if (conversionAudit) await conversionAudit();
   if (result?.status === "approved") {
     await flagDraftRunsForRecalc(db, request.date);
+    if (request.request_kind !== "regularization") {
+      await refreshNextYear(db, request);
+    }
   }
   if (onBehalf) {
     const { recordAuditLog } = await import("@/lib/security");
@@ -816,7 +833,7 @@ export async function decideCancellation(
   const { callTransition } = flowFns;
   const { data: request, error: requestError } = await db
     .from("leave_requests")
-    .select("id, employee_id, date")
+    .select("id, employee_id, date, code_id")
     .eq("id", requestId)
     .maybeSingle();
   if (requestError) throw dbError(requestError, "Could not load the request.");
@@ -837,6 +854,7 @@ export async function decideCancellation(
 
   // The decision is saved: a failed notification is logged, never reported as a failed decision.
   const cancelled = result.status === "cancelled";
+  if (cancelled) await refreshNextYear(db, request);
   try {
     const { notify, employeeUserId, notifyRunsReady } =
       await import("@/lib/notify.server");
@@ -1065,6 +1083,7 @@ export async function override(
     console.error("Could not record the skip-level decision:", eventErr);
 
   await syncRequest(db, request.id, targetStatus);
+  if (approving) await refreshNextYear(db, request);
 
   // The decision is saved: a failed notification is logged, never reported as a failed decision.
   try {
