@@ -807,7 +807,17 @@ async function cancellationApproverUserIds(
     }
   }
   ids.delete((await employeeUserId(db, employeeId)) ?? "");
-  // Nobody but the requester: the Admin users hear it instead.
+  // Someone who has left may still hold a role.
+  if (ids.size > 0) {
+    const { data: gone, error } = await db
+      .from("employees")
+      .select("user_id")
+      .in("user_id", [...ids])
+      .eq("active", false);
+    if (error) throw dbError(error, "Could not load the approvers.");
+    for (const row of gone ?? []) ids.delete(row.user_id ?? "");
+  }
+  // Nobody left to tell: HR and the Admin users hear it instead.
   return ids.size > 0 ? [...ids] : hrEscalationUserIds(db, employeeId);
 }
 
