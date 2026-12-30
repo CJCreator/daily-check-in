@@ -210,7 +210,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           second = message(
             b.begin((tb: any) => withdraw(tb, id, revision, hr)) as any,
           );
-          await Bun.sleep(400);
+          await new Promise((done) => setTimeout(done, 400));
         });
         expect(await second).toContain("Only the latest");
         expect((await state(a, id)).salary).toBe(66000);
@@ -230,7 +230,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
               await tb`SELECT public.finalize_payroll_run(${draft}::uuid)`;
             }) as any,
           );
-          await Bun.sleep(400);
+          await new Promise((done) => setTimeout(done, 400));
         });
         const error = await finalize;
         const [r] =

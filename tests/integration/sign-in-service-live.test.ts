@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac, randomUUID } from "node:crypto";
+import { createServer, type Server, type Socket } from "node:net";
 import { GoTrueAdminApi, GoTrueClient } from "@supabase/auth-js";
 import { changeSignInEmail } from "../../src/lib/onboarding.server";
 
@@ -19,7 +20,7 @@ const key = `${body}.${createHmac("sha256", process.env["GOTRUE_SECRET"] ?? "x")
   .digest("base64url")}`;
 
 const mails: { to: string; link: string }[] = [];
-let smtp: { stop: () => void };
+let smtp: Server;
 const admin = new GoTrueAdminApi({
   url: url ?? "http://127.0.0.1",
   headers: { Authorization: `Bearer ${key}` },
@@ -39,7 +40,7 @@ async function open(link: string) {
 }
 const refreshWorks = async (token: string) =>
   !(await person().refreshSession({ refresh_token: token })).error;
-const linkFor = (to: string) => mails.findLast((m) => m.to === to)!.link;
+const linkFor = (to: string) => mails.filter((m) => m.to === to).at(-1)!.link;
 
 const db = {
   from: (table: string) => {
@@ -89,39 +90,35 @@ async function invite(email: string) {
 
 describe.skipIf(!url)("item 47 with a real sign-in service", () => {
   beforeAll(() => {
-    smtp = Bun.listen<{ mail: string; data: boolean }>({
-      hostname: "0.0.0.0",
-      port: 55446,
-      socket: {
-        open(s) {
-          s.data = { mail: "", data: false };
-          s.write("220 test\r\n");
-        },
-        data(s, chunk) {
-          const text = chunk.toString();
-          if (s.data.data) {
-            s.data.mail += text;
-            if (!s.data.mail.includes("\r\n.\r\n")) return;
-            const raw = s.data.mail
-              .replace(/=\r\n/g, "")
-              .replace(/=3D/g, "=")
-              .replaceAll("&amp;", "&");
-            mails.push({
-              to: /^To: <?([^>\r\n]+)/m.exec(raw)![1]!,
-              link: /http:\/\/[^\s"<>]*\/verify\?[^\s"<>]+/.exec(raw)![0],
-            });
-            s.data = { mail: "", data: false };
-            s.write("250 ok\r\n");
-          } else if (/^DATA/i.test(text)) {
-            s.data.data = true;
-            s.write("354 go\r\n");
-          } else if (/^QUIT/i.test(text)) s.end("221 bye\r\n");
-          else s.write("250 ok\r\n");
-        },
-      },
-    });
+    smtp = createServer((socket: Socket) => {
+      let mail = "";
+      let receiving = false;
+      socket.write("220 test\r\n");
+      socket.on("data", (chunk) => {
+        const text = chunk.toString();
+        if (receiving) {
+          mail += text;
+          if (!mail.includes("\r\n.\r\n")) return;
+          const raw = mail
+            .replace(/=\r\n/g, "")
+            .replace(/=3D/g, "=")
+            .replaceAll("&amp;", "&");
+          mails.push({
+            to: /^To: <?([^>\r\n]+)/m.exec(raw)![1]!,
+            link: /http:\/\/[^\s"<>]*\/verify\?[^\s"<>]+/.exec(raw)![0],
+          });
+          mail = "";
+          receiving = false;
+          socket.write("250 ok\r\n");
+        } else if (/^DATA/i.test(text)) {
+          receiving = true;
+          socket.write("354 go\r\n");
+        } else if (/^QUIT/i.test(text)) socket.end("221 bye\r\n");
+        else socket.write("250 ok\r\n");
+      });
+    }).listen(55446, "0.0.0.0");
   });
-  afterAll(() => smtp.stop());
+  afterAll(() => void smtp.close());
 
   test("invited, link not opened: the new address is invited and the old link stops working", async () => {
     const [wrong, right] = addresses();
