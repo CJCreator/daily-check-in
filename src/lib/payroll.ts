@@ -456,10 +456,13 @@ export function buildCompanyProfileSnapshot(
  * The company profile a run's payslips are printed with: what the run froze, or today's profile
  * for a run that froze none. Runs frozen before the logo was kept take today's logo.
  */
-export function payslipProfile<T extends Record<string, unknown>>(
-  frozen: T | null | undefined,
-  live: T | null | undefined,
-): T | null | undefined {
+export function payslipProfile<
+  F extends Record<string, unknown>,
+  L extends Record<string, unknown>,
+>(
+  frozen: F | null | undefined,
+  live: L | null | undefined,
+): F | L | null | undefined {
   if (frozen === undefined) return live;
   if (frozen === null || "logo_url" in frozen) return frozen;
   return {
