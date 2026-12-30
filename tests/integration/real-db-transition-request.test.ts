@@ -43,8 +43,18 @@ async function chainWith(tx: Tx, stages: Stage[]): Promise<string> {
   return chain_id;
 }
 
+/** Since 0168 an approval needs the days to be there, so give the requester some. */
+async function fund(tx: Tx, requestId: string) {
+  await tx`
+    INSERT INTO public.leave_balances (employee_id, year, code_id, accrued_days)
+    SELECT employee_id, EXTRACT(YEAR FROM date)::integer, code_id, 5
+    FROM public.leave_requests WHERE id = ${requestId}
+    ON CONFLICT (employee_id, code_id, year) DO NOTHING`;
+}
+
 async function attach(tx: Tx, requestId: string, chainId: string) {
   await tx`UPDATE public.leave_requests SET chain_id = ${chainId}, current_stage = 1 WHERE id = ${requestId}`;
+  await fund(tx, requestId);
 }
 
 async function requestFor(
@@ -58,6 +68,7 @@ async function requestFor(
     INSERT INTO public.leave_requests (employee_id, code_id, date, chain_id, current_stage, status)
     VALUES (${employeeId}, ${codeId}, ${date}, ${chainId}, 1, 'pending')
     RETURNING id`;
+  await fund(tx, id);
   return id;
 }
 

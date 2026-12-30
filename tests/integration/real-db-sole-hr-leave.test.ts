@@ -71,6 +71,9 @@ async function decideAs(action: string, options: Options = {}) {
             INSERT INTO public.approval_chain_stages (chain_id, stage_order, approver_role)
             VALUES (${chainId}, 1, ${stage})`;
         }
+        await tx`
+          INSERT INTO public.leave_balances (employee_id, year, code_id, accrued_days)
+          VALUES (${f.colleagueEmployeeId}, 2026, ${f.attendanceCodeId}, 5)`;
         const [{ id }] = await tx`
           INSERT INTO public.leave_requests
             (employee_id, code_id, date, chain_id, current_stage, status, cancellation_requested_at)
