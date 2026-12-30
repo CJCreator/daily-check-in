@@ -13,7 +13,11 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-import { hasPermission, requirePermission } from "@/lib/authz.server";
+import {
+  hasPermission,
+  requireOrgPermission,
+  requirePermission,
+} from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
@@ -129,6 +133,8 @@ export type SaveEmployeeInput = {
   classification?: string;
   pay_frequency?: string;
   tax_regime?: string;
+  /** Where a re-sent invitation lands. Used only when a pending person's email changes. */
+  redirect_to?: string | undefined;
 };
 
 /** Undefined when not sent; a blank or null value is written as null. */
@@ -240,6 +246,7 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
     classification,
     pay_frequency: payFrequency,
     tax_regime: taxRegime,
+    redirect_to: input.redirect_to ? String(input.redirect_to) : undefined,
   };
 }
 
@@ -357,6 +364,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     let bankChange: "none" | "pending" | "unavailable" = "none";
     let ignoredFields: string[] = [];
+    let invite: "sent" | "failed" | "none" = "none";
 
     if (data.id) {
       // Which fields changed is recorded by name only: the master record holds bank, PAN and pay
@@ -366,6 +374,8 @@ export const saveEmployee = createServerFn({ method: "POST" })
         .select(
           [
             ...Object.keys(fullPayload),
+            "user_id",
+            "status",
             "is_archived",
             "deleted_at",
             "offboarding_status",
@@ -395,11 +405,47 @@ export const saveEmployee = createServerFn({ method: "POST" })
       }
 
       const payload = plan.payload;
-      const { error } = await db
-        .from("employees")
-        .update(payload)
-        .eq("id", data.id);
-      if (error) throw dbError(error, "Could not update employee details.");
+      const employeeId = data.id;
+      const writeRecord = async () => {
+        const { error } = await db
+          .from("employees")
+          .update(payload)
+          .eq("id", employeeId);
+        if (error) throw dbError(error, "Could not update employee details.");
+      };
+      const oldEmail = String(previous["email"] ?? "");
+      const emailChanged = oldEmail.toLowerCase() !== data.email;
+      if (emailChanged) {
+        const { changeSignInEmail } = await import("@/lib/onboarding.server");
+        const { requireTwoStepSession } = await import("@/lib/mfa.server");
+        const { sanitizeRedirectUrl } = await import("@/lib/security");
+        ({ invite } = await changeSignInEmail(
+          db,
+          {
+            employee: {
+              id: employeeId,
+              name: data.name,
+              email: oldEmail,
+              user_id: (previous["user_id"] as string | null) ?? null,
+              status: (previous["status"] as string | null) ?? null,
+            },
+            newEmail: data.email,
+            redirectTo: data.redirect_to
+              ? sanitizeRedirectUrl(data.redirect_to)
+              : undefined,
+          },
+          {
+            requireRoleChangePermission: () =>
+              requireOrgPermission(
+                supabase,
+                "roles.assign",
+                "Only people who can assign roles may change the email of an Admin or HR user.",
+              ),
+            requireTwoStep: () => requireTwoStepSession(context),
+          },
+          writeRecord,
+        ));
+      } else await writeRecord();
       const changedFields = Object.entries(payload)
         .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
         .map(([key]) => key);
@@ -411,6 +457,9 @@ export const saveEmployee = createServerFn({ method: "POST" })
         metadata: {
           employeeId: data.id,
           changedFields,
+          ...(emailChanged
+            ? { signInEmail: { from: oldEmail, to: data.email, invite } }
+            : {}),
           ...(ignoredFields.length > 0 ? { ignoredFields } : {}),
           ...(bankChange !== "none" ? { bankChange } : {}),
         },
@@ -449,7 +498,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       });
     }
 
-    return { ok: true as const, bankChange, ignoredFields };
+    return { ok: true as const, bankChange, ignoredFields, invite };
   });
 
 export const listBankDetailChanges = createServerFn({ method: "POST" })

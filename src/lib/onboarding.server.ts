@@ -9,7 +9,9 @@ import type { Database } from "@/integrations/supabase/types";
 import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
+import { escapeLike } from "@/lib/audit-log";
 import { isArchivedStatus } from "@/lib/fnf";
+import { isPrivilegedRole } from "@/lib/role-grants";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 
@@ -675,4 +677,96 @@ export async function rehireFormerEmployee(
     serviceStartDate,
     needsInvite: !userId || employee.status === "pending",
   };
+}
+
+export const EMAIL_IN_USE_MESSAGE = "Someone else already uses this email.";
+
+/**
+ * Changes a person's sign-in email and their record together. Sign-in goes first; if the record
+ * then can't be saved, sign-in is put back. A pending invite is sent again to the new address,
+ * which also replaces the link sent to the old one.
+ */
+export async function changeSignInEmail(
+  db: any,
+  input: {
+    employee: {
+      id: string;
+      name: string;
+      email: string;
+      user_id: string | null;
+      status: string | null;
+    };
+    newEmail: string;
+    redirectTo?: string | undefined;
+  },
+  checks: {
+    /** Throws unless the caller may change roles. Asked only for an Admin or HR target. */
+    requireRoleChangePermission: () => Promise<void>;
+    requireTwoStep: () => Promise<unknown>;
+  },
+  writeRecord: () => Promise<void>,
+): Promise<{ invite: "sent" | "failed" | "none" }> {
+  const { employee, newEmail } = input;
+  const { data: taken, error: takenErr } = await db
+    .from("employees")
+    .select("id")
+    .ilike("email", escapeLike(newEmail))
+    .neq("id", employee.id)
+    .limit(1);
+  if (takenErr)
+    throw dbError(takenErr, "Could not check for an existing employee.");
+  if (taken?.length) throw new Error(EMAIL_IN_USE_MESSAGE);
+
+  const userId = employee.user_id;
+  if (userId) {
+    const { data: roles, error: rolesErr } = await db
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
+    if ((roles ?? []).some((r: { role: Role }) => isPrivilegedRole(r.role)))
+      await checks.requireRoleChangePermission();
+  }
+  await checks.requireTwoStep();
+
+  const pending = employee.status === "pending";
+  const setSignIn = async (email: string) => {
+    if (!userId) return null;
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      email,
+      ...(pending ? {} : { email_confirm: true }),
+    });
+    return error;
+  };
+
+  const refused = await setSignIn(newEmail);
+  if (refused)
+    throw new Error(
+      authErrorMessage(refused.message, refused.code) ??
+        "Could not change the sign-in email, so nothing was saved.",
+    );
+  try {
+    await writeRecord();
+  } catch (err) {
+    const undoFailed = await setSignIn(employee.email);
+    if (undoFailed) {
+      console.error("Could not restore the sign-in email", undoFailed.message);
+      throw new Error(
+        `The record was not saved, and sign-in now uses ${newEmail} instead of ${employee.email}. Save again to finish the change.`,
+      );
+    }
+    const why = err instanceof Error ? ` ${err.message}` : "";
+    throw new Error(
+      `Nothing was changed; the sign-in email is still ${employee.email}.${why}`,
+    );
+  }
+
+  if (!pending || !userId) return { invite: "none" };
+  const invite = await db.auth.admin.inviteUserByEmail(newEmail, {
+    data: { name: employee.name },
+    ...(input.redirectTo ? { redirectTo: input.redirectTo } : {}),
+  });
+  if (invite.error)
+    console.error("Could not resend the invitation", invite.error.message);
+  return { invite: invite.error ? "failed" : "sent" };
 }

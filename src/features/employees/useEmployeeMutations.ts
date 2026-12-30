@@ -165,6 +165,7 @@ export function useEmployeeMutations({
         ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
         email: d.email.trim(),
+        redirect_to: `${window.location.origin}/set-password`,
         team_id: (teamChange ? d.initial_team_id : d.team_id) || null,
         join_date: d.join_date,
         phone_number: d.phone_number.trim() || null,
@@ -196,6 +197,12 @@ export function useEmployeeMutations({
       queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       setDraft(null);
       toast.success("Employee saved");
+      if (saved?.invite === "sent")
+        toast.info("The invitation was sent again to the new email.");
+      else if (saved?.invite === "failed")
+        toast.warning(
+          "The email was changed, but the invitation couldn't be sent. Use Resend invite.",
+        );
       if (saved?.bankChange === "pending") {
         toast.info(
           "New bank details are waiting for approval. Someone else with salary permission must approve them before they apply.",
