@@ -74,28 +74,21 @@ const DUE_GRACE_HOURS = 12;
 const STUCK_AFTER_HOURS = 0.25;
 const IST_OFFSET_MS = 5.5 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
-/**
- * Runs on this many different days, this close together, mean a "monthly" job is now scheduled
- * daily. Two scheduled firsts are 28 days apart, so one manual rerun cannot make up the number.
- */
-const DAILY_EVIDENCE_DAYS = 3;
+/** Two scheduled firsts are 28 days apart, so two nights this close mean a daily schedule. */
 const DAILY_EVIDENCE_SPAN_DAYS = 10;
 
-/** `runs` is newest first. */
+/**
+ * Whether a "monthly" job is now scheduled daily. Only the timer's own runs count: they start just
+ * after midnight in India, which a rerun by hand almost never does. The 1st is left out, since the
+ * monthly timer runs then too.
+ */
 function runsDaily(runs: JobRun[]): boolean {
-  const days = [
-    ...new Set(
-      runs.map((r) =>
-        Math.floor((new Date(r.started_at).getTime() + IST_OFFSET_MS) / DAY_MS),
-      ),
-    ),
-  ];
-  const [newest] = days;
-  const earlier = days[DAILY_EVIDENCE_DAYS - 1];
-  return (
-    newest !== undefined &&
-    earlier !== undefined &&
-    newest - earlier <= DAILY_EVIDENCE_SPAN_DAYS
+  const nights = runs
+    .map((r) => new Date(new Date(r.started_at).getTime() + IST_OFFSET_MS))
+    .filter((d) => d.getUTCHours() === 0 && d.getUTCDate() !== 1)
+    .map((d) => Math.floor(d.getTime() / DAY_MS));
+  return nights.some((n) =>
+    nights.some((m) => n !== m && Math.abs(n - m) <= DAILY_EVIDENCE_SPAN_DAYS),
   );
 }
 

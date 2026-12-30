@@ -41,7 +41,7 @@ describe("a calendar job that has never run (item 62)", () => {
 });
 
 describe("the leave credit, monthly or daily (item 62)", () => {
-  it("is judged daily after runs on 3 different days", () => {
+  it("is judged daily after the timer has run on two nights", () => {
     const runs = [at("2027-02-02"), at("2027-02-03"), at("2027-02-04")];
     expect(state("leave_accrual", "2027-02-05T12:00:00Z", runs)).toBe(
       "healthy",
@@ -62,6 +62,69 @@ describe("the leave credit, monthly or daily (item 62)", () => {
         at("2027-02-01"),
       ]),
     ).toBe("healthy");
+  });
+});
+
+/** A leave credit run at the given India time. */
+const credit = (ist: string, status = "success"): JobRun => ({
+  job_name: "leave_accrual",
+  status,
+  started_at: new Date(`${ist}:00+05:30`).toISOString(),
+});
+const creditAt = (ist: string, runs: JobRun[]) =>
+  state("leave_accrual", new Date(`${ist}:00+05:30`).toISOString(), runs);
+
+describe("reruns by hand do not change monthly or daily (item 62)", () => {
+  it("stays monthly after a failed 1st and reruns on the next two days", () => {
+    const runs = [
+      credit("2027-01-03T10:00"),
+      credit("2027-01-02T10:00", "failure"),
+      credit("2027-01-01T00:10", "failure"),
+      credit("2026-12-01T00:10"),
+    ];
+    expect(creditAt("2027-01-05T09:00", runs)).toBe("healthy");
+  });
+
+  it("still sees a daily credit that stopped, after one rerun by hand", () => {
+    const runs = [
+      credit("2027-02-20T10:00"),
+      ...["05", "04", "03", "02", "01"].map((d) =>
+        credit(`2027-02-${d}T00:10`),
+      ),
+    ];
+    expect(creditAt("2027-02-27T12:30", runs)).toBe("overdue");
+  });
+});
+
+describe("the year-end (item 62)", () => {
+  const before = [
+    credit("2026-12-01T00:10"),
+    credit("2027-12-01T00:10"),
+    ok("leave_rollover", "2026-12-31T18:40:00Z"),
+  ];
+  const due = ["leave_accrual", "leave_rollover"];
+
+  it.each(due)("%s is overdue from noon when nothing ran", (job) => {
+    expect(state(job, "2028-01-01T06:29:00Z", before)).toBe("healthy");
+    expect(state(job, "2028-01-01T06:30:00Z", before)).toBe("overdue");
+  });
+
+  const ran = [
+    ...before,
+    credit("2028-01-01T00:10"),
+    ok("leave_rollover", "2027-12-31T18:40:00Z"),
+  ];
+
+  it.each(due)("%s is healthy when it ran", (job) => {
+    for (const ist of [
+      "2028-01-01T00:15",
+      "2028-01-01T12:05",
+      "2028-01-01T13:00",
+      "2028-01-02T13:00",
+    ]) {
+      const now = new Date(`${ist}:00+05:30`).toISOString();
+      expect(state(job, now, ran)).toBe("healthy");
+    }
   });
 });
 
