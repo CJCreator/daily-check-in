@@ -91,3 +91,89 @@ describe("a raised carry limit applies at the next year end only", () => {
     expect("carry_limit" in row).toBe(false);
   });
 });
+
+describe("running the year-end rollover a second time", () => {
+  const ROLLED = "2027-01-01T00:00:00.000Z";
+  const BEFORE = "2026-12-20T00:00:00.000Z";
+  const AFTER = "2027-01-05T00:00:00.000Z";
+
+  /** One person per case: the row the old rollover made (no recorded limit) and last year's. */
+  const cases = [
+    { who: "right", carried: 3, closing: 3, changed: BEFORE, typed: false },
+    { who: "cancelled", carried: 2, closing: 3, changed: AFTER, typed: false },
+    { who: "typed", carried: 8, closing: 3, changed: AFTER, typed: true },
+    {
+      who: "typed-quiet",
+      carried: 8,
+      closing: 3,
+      changed: BEFORE,
+      typed: true,
+    },
+  ];
+
+  test("records the limit and corrects only what last year's changes left wrong", async () => {
+    const fake = fakeDb(
+      {
+        leave_balances: cases.flatMap((c) => [
+          {
+            id: `old-${c.who}`,
+            employee_id: c.who,
+            code_id: "cl",
+            year: 2026,
+            carried_forward_days: 0,
+            accrued_days: c.closing,
+            used_days: 0,
+            updated_at: c.changed,
+          },
+          {
+            id: c.who,
+            employee_id: c.who,
+            code_id: "cl",
+            year: 2027,
+            carried_forward_days: c.carried,
+            accrued_days: 0,
+            used_days: 0,
+            carry_limit: null,
+            created_at: ROLLED,
+            updated_at: ROLLED,
+          },
+        ]),
+        audit_logs: cases
+          .filter((c) => c.typed)
+          .map((c) => ({
+            action: "leave_balance_adjusted",
+            entity_id: c.who,
+            metadata: {
+              before: { carried_forward_days: 3 },
+              after: { carried_forward_days: c.carried },
+            },
+          })),
+        employees: [
+          ...cases.map((c) => ({ id: c.who, name: c.who, active: true })),
+          { id: "hr", user_id: "u-hr", active: true, status: "active" },
+        ],
+        attendance_codes: [
+          { id: "cl", short_code: "CL", label: "Casual Leave" },
+        ],
+        leave_rules: [{ code_id: "cl", team_id: null, max_carry_forward: 3 }],
+        salary_rules: [],
+        user_roles: [{ user_id: "u-hr", role: "hr_admin" }],
+      },
+      // The rows exist already, so the database's rollover creates none.
+      { rpc: async () => ({ data: 0, error: null }) },
+    );
+
+    await rolloverAnnualBalances(fake.client as never, 2026, 2027);
+
+    const rows = fake.tables["leave_balances"]!.filter(
+      (r) => r["year"] === 2027,
+    );
+    expect(
+      Object.fromEntries(rows.map((r) => [r["id"], r["carried_forward_days"]])),
+    ).toEqual({ right: 3, cancelled: 3, typed: 3, "typed-quiet": 8 });
+    expect(rows.map((r) => r["carry_limit"])).toEqual([3, 3, 3, 3]);
+    // HR hears about both figures that moved, and nothing else.
+    const notices = fake.tables["notifications"] ?? [];
+    expect(notices).toHaveLength(2);
+  });
+});

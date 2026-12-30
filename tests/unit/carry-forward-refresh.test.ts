@@ -117,9 +117,16 @@ describe("next year's carried leave stays in step", () => {
     expect(carried(fake)).toBe(3);
   });
 
-  test("a number HR set by hand is left alone by the rollover", async () => {
+  // Owner's rule: the recalculated figure replaces one HR typed, with a notice.
+  test("the rollover replaces a hand figure when last year changed", async () => {
     const fake = db([balance(2026, 0, 2), balance(2027, 8, 0)], [handEdit]);
     await rolloverAnnualBalances(fake.client as never, 2026, 2027);
+    expect(carried(fake)).toBe(2);
+  });
+
+  test("January's credit run leaves a hand figure alone", async () => {
+    const fake = db([balance(2026, 0, 2), balance(2027, 8, 0)], [handEdit]);
+    await accrueMonthlyLeaveBalances(fake.client as never, 2027, 1);
     expect(carried(fake)).toBe(8);
   });
 

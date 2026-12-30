@@ -540,7 +540,8 @@ function changedAfter(
 /**
  * Brings `year`'s carried-forward days back in line for rows that drifted with no event to fix
  * them: created early by a leave application, or rolled over before December leave was decided.
- * A number HR set by hand is left alone.
+ * The nightly run leaves a number HR set by hand alone. The year-end run does not: there the
+ * recalculated figure wins, and HR is told.
  */
 export async function repairCarryForward(
   db: Db,
@@ -608,10 +609,12 @@ export async function repairCarryForward(
   }
   if (drifted.length === 0) return { repaired: 0 };
 
-  const handEdited = await handEditedCarryRows(
-    db,
-    drifted.map((r) => r.id),
-  );
+  const handEdited = atRollover
+    ? new Set<string>()
+    : await handEditedCarryRows(
+        db,
+        drifted.map((r) => r.id),
+      );
   const toRepair = drifted.filter((r) => !handEdited.has(r.id));
   for (const row of toRepair) {
     // Applies the rehire rule too, and tells HR about each number it changes.
