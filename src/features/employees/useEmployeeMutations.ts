@@ -87,10 +87,11 @@ export function useEmployeeMutations({
           : "Salary revision saved with a future effective date.",
       );
       for (const line of result.arrears) {
+        const month = line.overtime ? `overtime in ${line.month}` : line.month;
         toast.info(
           line.direction === "credit"
-            ? `Arrears of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be paid in the next draft payroll run.`
-            : `A recovery of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be taken in the next draft payroll run.`,
+            ? `Arrears of ${formatInr(line.amount, { decimals: "auto" })} for ${month} will be paid in the next draft payroll run.`
+            : `A recovery of ${formatInr(line.amount, { decimals: "auto" })} for ${month} will be taken in the next draft payroll run.`,
         );
       }
     },

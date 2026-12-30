@@ -25,7 +25,11 @@ import { escapeLike } from "@/lib/audit-log";
 import { isPrivilegedRole } from "@/lib/role-grants";
 import { GENDERS } from "@/lib/bulk-employees";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
-import { dayCount } from "@/lib/payroll";
+import {
+  computePayslip,
+  dayCount,
+  resolveSalarySubPeriods,
+} from "@/lib/payroll";
 
 // Same PAN shape tax-declarations.ts checks for a landlord PAN (it is written inline there and
 // not exported, so it is repeated here).
@@ -1562,16 +1566,16 @@ export type SalaryRevisionPaidRun = {
   status: string;
   period_start: string;
   period_end: string;
-  /** What that run actually paid this person. */
-  payslip?:
-    | {
-        gross_pay: number;
-        overtime_allowance: number | null;
-        base_salary: number;
-        payable_days: number;
-      }
-    | undefined;
+  /** The engine's inputs for that month, to price it again with the new salary. */
+  engine?: ArrearsEngineInput | undefined;
+  /** Overtime Allowance that run paid. */
+  paidOvertime?: number | undefined;
 };
+
+export type ArrearsEngineInput = Omit<
+  Parameters<typeof computePayslip>[0],
+  "baseSalary" | "salarySubPeriods"
+> & { periodStart: string; periodEnd: string };
 
 type SalaryArrearsLine = {
   sourceRunId: string;
@@ -1580,6 +1584,8 @@ type SalaryArrearsLine = {
   days: number;
   periodDays: number;
   reason: string;
+  /** The part that tops up overtime already paid. */
+  overtime: boolean;
 };
 
 type SalaryRevisionPlan = {
@@ -1605,6 +1611,35 @@ type SalaryRevisionPlan = {
  * `paidRuns` are the finalized or published runs that paid this employee a payslip for a period
  * ending on or after the effective date.
  */
+/** One month's salary and overtime pay, as a payroll run would work them out from this history. */
+function priceMonth(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+) {
+  const subPeriods = resolveSalarySubPeriods({
+    periodStart: engine.periodStart,
+    periodEnd: engine.periodEnd,
+    defaultBaseSalary: Number(history[0]?.base_salary ?? previousSalary),
+    salaryHistory: history.map((h) => ({
+      effective_from: h.effective_from,
+      base_salary: Number(h.base_salary),
+    })),
+  });
+  const slip = computePayslip({
+    ...engine,
+    salarySubPeriods: subPeriods,
+    baseSalary:
+      subPeriods.length === 1 && subPeriods[0]
+        ? subPeriods[0].baseSalary
+        : Number(history.at(-1)?.base_salary ?? previousSalary),
+  });
+  return {
+    salary: round2(slip.gross_pay - slip.overtime_allowance),
+    overtime: slip.overtime_allowance,
+  };
+}
+
 export function planSalaryRevision(input: {
   employee: {
     name: string;
@@ -1693,6 +1728,10 @@ export function planSalaryRevision(input: {
     if (previousSalary === null) return refuse(SALARY_NO_PREVIOUS_MESSAGE);
 
     const diff = round2(newSalary - previousSalary);
+    const newHistory = [
+      ...history,
+      { effective_from: effectiveFrom, base_salary: newSalary },
+    ];
     for (const run of affected) {
       // The part of the run's period the person was employed for.
       const start =
@@ -1704,40 +1743,54 @@ export function planSalaryRevision(input: {
       const days = dayCount(from, end);
       const periodDays = dayCount(start, end);
       if (days <= 0 || periodDays <= 0) continue;
-      // The share of a month's salary the payslip paid: unpaid days, joining and leaving are
-      // already in it, under whatever day rate that run used.
-      const slip = run.payslip;
-      const paidShare = !slip
-        ? 1
-        : slip.base_salary > 0
-          ? Math.min(
-              1,
+
+      // Both salary histories go through the pay engine; arrears are the difference, so unpaid
+      // days, the day rate and overtime follow whatever a payroll run does.
+      const was = run.engine
+        ? priceMonth(run.engine, history, previousSalary)
+        : null;
+      const now = run.engine
+        ? priceMonth(run.engine, newHistory, previousSalary)
+        : null;
+      const salary =
+        was && now
+          ? round2(now.salary - was.salary)
+          : round2((diff * days) / periodDays);
+      // Only a raise tops up overtime, and never below what has already been paid for it.
+      const overtime =
+        was && now && diff > 0
+          ? round2(
               Math.max(
                 0,
-                (slip.gross_pay - Number(slip.overtime_allowance ?? 0)) /
-                  slip.base_salary,
+                now.overtime - Math.max(was.overtime, run.paidOvertime ?? 0),
               ),
             )
-          : Math.min(1, slip.payable_days / periodDays);
-      const amount = round2((Math.abs(diff) * paidShare * days) / periodDays);
-      if (amount < 0.01) continue;
-      const direction = diff > 0 ? "credit" : "deduction";
-      const what = diff > 0 ? "Salary arrears" : "Salary recovery";
+          : 0;
+
+      const month = formatMonth(run.period_start);
       const covered =
         days === periodDays ? "full month" : `${days} of ${periodDays} days`;
-      const share =
-        slip && paidShare < 1
-          ? `${covered}, ${slip.payable_days} payable days paid`
-          : covered;
-      const text = `${what} for ${formatMonth(run.period_start)} (${share}): base salary revised from ${formatRupees(previousSalary)} to ${formatRupees(newSalary)} effective ${formatDay(effectiveFrom)}. ${reason}`;
-      arrears.push({
-        sourceRunId: run.id,
-        direction,
-        amount,
-        days,
-        periodDays,
-        reason: text.length > 500 ? `${text.slice(0, 499)}…` : text,
-      });
+      const why = `base salary revised from ${formatRupees(previousSalary)} to ${formatRupees(newSalary)} effective ${formatDay(effectiveFrom)}. ${reason}`;
+      const add = (signed: number, what: string, note: string, ot = false) => {
+        if (Math.abs(signed) < 0.01) return;
+        const text = `${what} for ${month} (${note}): ${why}`;
+        arrears.push({
+          sourceRunId: run.id,
+          direction: signed > 0 ? "credit" : "deduction",
+          amount: Math.abs(signed),
+          days,
+          periodDays,
+          overtime: ot,
+          reason: text.length > 500 ? `${text.slice(0, 499)}…` : text,
+        });
+      };
+      add(salary, salary > 0 ? "Salary arrears" : "Salary recovery", covered);
+      add(
+        overtime,
+        "Salary arrears on overtime",
+        "overtime already paid",
+        true,
+      );
     }
   }
 
@@ -1843,7 +1896,12 @@ export async function recordSalaryRevisionCore(
   deps: SalaryRevisionDeps,
 ): Promise<{
   ok: true;
-  arrears: { amount: number; direction: string; month: string }[];
+  arrears: {
+    amount: number;
+    direction: string;
+    month: string;
+    overtime: boolean;
+  }[];
   startingSalaryRecorded: boolean;
   inForceNow: boolean;
 }> {
@@ -1937,6 +1995,7 @@ export async function recordSalaryRevisionCore(
       arrears: plan.arrears.map((a) => ({
         amount: a.amount,
         direction: a.direction,
+        overtime: a.overtime,
         month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
       })),
       startingSalaryRecorded: plan.startingRow !== null,
@@ -1992,6 +2051,7 @@ export async function recordSalaryRevisionCore(
     arrears: plan.arrears.map((a) => ({
       amount: a.amount,
       direction: a.direction,
+      overtime: a.overtime,
       month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
     })),
     startingSalaryRecorded: plan.startingRow !== null,
@@ -2114,9 +2174,7 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     loadPaidRuns: async (employeeId, from) => {
       const { data: slips, error: slipErr } = await db
         .from("payslips")
-        .select(
-          "payroll_run_id, gross_pay, overtime_allowance, base_salary, payable_days",
-        )
+        .select("payroll_run_id, overtime_allowance, overtime_hours")
         .eq("employee_id", employeeId);
       if (slipErr) throw dbError(slipErr, "Could not load the payslips.");
       const runIds = [
@@ -2129,23 +2187,36 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
       if (runIds.length === 0) return [];
       const { data: runs, error: runErr } = await db
         .from("payroll_runs")
-        .select("id, status, period_start, period_end")
+        .select(
+          "id, status, period_start, period_end, rule_snapshot, calculated_at",
+        )
         .in("id", runIds)
         .in("status", ["finalized", "published"])
         .gte("period_end", from);
       if (runErr) throw dbError(runErr, "Could not load the payroll runs.");
-      return (runs ?? []).map((run): SalaryRevisionPaidRun => {
+      const paid = (runs ?? []).map((run) => {
         const slip = (slips ?? []).find((s) => s.payroll_run_id === run.id);
         return {
-          ...(run as SalaryRevisionPaidRun),
-          payslip: slip && {
-            gross_pay: Number(slip.gross_pay),
-            overtime_allowance: Number(slip.overtime_allowance ?? 0),
-            base_salary: Number(slip.base_salary),
-            payable_days: Number(slip.payable_days),
-          },
+          id: run.id as string,
+          status: run.status as string,
+          period_start: run.period_start as string,
+          period_end: run.period_end as string,
+          rule_snapshot: run.rule_snapshot,
+          calculated_at: run.calculated_at as string | null,
+          overtimeHours: Number(slip?.overtime_hours ?? 0),
+          paidOvertime: Number(slip?.overtime_allowance ?? 0),
         };
       });
+      const { loadArrearsInputs } = await import("@/lib/salary-arrears.server");
+      const inputs = await loadArrearsInputs(db, employeeId, paid);
+      return paid.map((run): SalaryRevisionPaidRun => ({
+        id: run.id,
+        status: run.status,
+        period_start: run.period_start,
+        period_end: run.period_end,
+        engine: inputs.get(run.id),
+        paidOvertime: run.paidOvertime,
+      }));
     },
     oneTimeAvailable: async (employeeId) =>
       (await store.listPending([employeeId])).available,
