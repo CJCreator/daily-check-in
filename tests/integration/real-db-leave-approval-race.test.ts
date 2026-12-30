@@ -35,8 +35,8 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       INSERT INTO public.employees (name, email)
       VALUES ('Race Owner', ${`race-owner-${tag}@example.test`}) RETURNING id`;
         [{ id: codeId }] = await tx`
-      INSERT INTO public.attendance_codes (short_code, label, requires_approval)
-      VALUES (${`R${tag}`}, 'Race code', true) RETURNING id`;
+      INSERT INTO public.attendance_codes (short_code, label, requires_approval, payroll_treatment)
+      VALUES (${`R${tag}`}, 'Race code', true, 'leave_deduction') RETURNING id`;
         await tx`
       INSERT INTO public.leave_rules (code_id, requires_balance_check)
       VALUES (${codeId}, true)`;
