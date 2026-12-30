@@ -518,15 +518,12 @@ export function calculateProjectedMonthlyTds(params: {
     const curMonth = parseInt(currentDate.slice(5, 7), 10);
     const curDay = parseInt(currentDate.slice(8, 10), 10);
 
-    if (curMonth === 3) {
-      isPostCutoff = true;
-    } else if (curMonth === cutoffMonth) {
-      isPostCutoff = curDay >= cutoffDay;
-    } else if (curMonth > cutoffMonth && curMonth <= 3) {
-      isPostCutoff = true;
-    } else {
-      isPostCutoff = false;
-    }
+    // Months are compared in tax-year order, April first. March is always past the cut-off.
+    const order = (month: number) => (month + 8) % 12;
+    isPostCutoff =
+      curMonth === 3 ||
+      order(curMonth) > order(cutoffMonth) ||
+      (curMonth === cutoffMonth && curDay >= cutoffDay);
   }
 
   // Post-cutoff, switch from provisional declared amounts to HR-audited verified amounts.
