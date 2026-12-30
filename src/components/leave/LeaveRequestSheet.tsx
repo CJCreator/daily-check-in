@@ -28,8 +28,8 @@ import {
   ownLeaveBalancesQuery,
 } from "@/lib/data";
 import { holidayDatesForEmployee } from "@/lib/holidays";
-import { ownLeaveBalanceDays } from "@/lib/leave-balance-summary";
-import { getTodayInIst, getCurrentYearInIst } from "@/lib/timezone";
+import { leaveFormBalance } from "@/lib/leave-balance-summary";
+import { getTodayInIst } from "@/lib/timezone";
 import {
   getLeavePresetDates,
   calculateProjectedBalance,
@@ -67,7 +67,7 @@ export function LeaveRequestSheet({
 
   const { data: codes = [] } = useQuery(codesQuery);
   // Only the viewer's own balances: the projected balance below must come from their row.
-  const { data: balances = [] } = useQuery({
+  const balancesQuery = useQuery({
     ...ownLeaveBalancesQuery(employeeId),
     enabled: !!employeeId,
   });
@@ -135,15 +135,16 @@ export function LeaveRequestSheet({
     [leaveCodes, selectedCodeId],
   );
 
-  const codeBalance = useMemo(() => {
-    if (!selectedCode || !employeeId) return 0;
-    return ownLeaveBalanceDays(
-      balances,
-      employeeId,
-      selectedCode.id,
-      getCurrentYearInIst(),
-    );
-  }, [balances, selectedCode, employeeId]);
+  const formBalance = leaveFormBalance({
+    balances: balancesQuery.data,
+    failed: balancesQuery.isError,
+    employeeId,
+    codeId: selectedCode?.id,
+    startDate,
+    endDate,
+  });
+  const balanceKnown = formBalance.state === "known";
+  const codeBalance = formBalance.state === "known" ? formBalance.days : 0;
 
   const validation = useMemo(
     () =>
@@ -410,7 +411,7 @@ export function LeaveRequestSheet({
                   Current
                 </div>
                 <div className="font-bold text-xs font-mono">
-                  {codeBalance}d
+                  {balanceKnown ? `${codeBalance}d` : "—"}
                 </div>
               </div>
               <div className="rounded bg-background p-1.5 border border-border/60">
@@ -427,17 +428,42 @@ export function LeaveRequestSheet({
                 </div>
                 <div
                   className={`font-bold text-xs font-mono ${
-                    balancePreview.exceedsBalance
+                    balanceKnown && balancePreview.exceedsBalance
                       ? "text-destructive-text font-black"
                       : "text-success-text"
                   }`}
                 >
-                  {balancePreview.projectedBalance}d
+                  {balanceKnown ? `${balancePreview.projectedBalance}d` : "—"}
                 </div>
               </div>
             </div>
 
-            {balancePreview.exceedsBalance && (
+            {formBalance.state === "error" && (
+              <p role="alert" className="text-destructive-text font-medium">
+                Couldn't load your leave balance.{" "}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => balancesQuery.refetch()}
+                >
+                  Try again
+                </button>
+              </p>
+            )}
+            {formBalance.state === "missing" && (
+              <p className="text-muted-foreground">
+                No balance is recorded for {formBalance.year} yet. It is worked
+                out when you submit.
+              </p>
+            )}
+            {formBalance.state === "two_years" && (
+              <p className="text-muted-foreground">
+                These dates fall in two years. Each year's days come out of that
+                year's balance.
+              </p>
+            )}
+
+            {balanceKnown && balancePreview.exceedsBalance && (
               <div
                 role="alert"
                 className="flex items-start gap-1.5 text-xs text-destructive-text font-medium pt-1"

@@ -80,3 +80,37 @@ export function compOffLastDay(
   const yearEnd = `${workedOn.slice(0, 4)}-12-31`;
   return expiresOn < yearEnd ? expiresOn : yearEnd;
 }
+
+export type LeaveFormBalance =
+  | { state: "loading" | "error" }
+  /** No row for that year yet, or the range spans two years: there is no one number to show. */
+  | { state: "missing" | "two_years"; year: number }
+  | { state: "known"; year: number; days: number };
+
+/** The balance the leave form shows: the one for the leave's own year, never a made-up 0. */
+export function leaveFormBalance(input: {
+  balances: BalanceRow[] | undefined;
+  failed: boolean;
+  employeeId: string | null | undefined;
+  codeId: string | null | undefined;
+  startDate: string;
+  endDate: string;
+}): LeaveFormBalance {
+  const { balances, employeeId, codeId } = input;
+  if (input.failed) return { state: "error" };
+  if (!balances || !employeeId || !codeId) return { state: "loading" };
+  const year = Number(input.startDate.slice(0, 4));
+  if (input.endDate.slice(0, 4) !== input.startDate.slice(0, 4)) {
+    return { state: "two_years", year };
+  }
+  const found = balances.some(
+    (b) =>
+      b.employee_id === employeeId && b.code_id === codeId && b.year === year,
+  );
+  if (!found) return { state: "missing", year };
+  return {
+    state: "known",
+    year,
+    days: ownLeaveBalanceDays(balances, employeeId, codeId, year),
+  };
+}
