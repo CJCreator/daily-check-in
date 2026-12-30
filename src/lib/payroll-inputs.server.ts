@@ -8,13 +8,14 @@ import {
   casualWeightByCodeFromSlots,
   computeAvailableLeaveBalance,
 } from "@/lib/payroll";
-import { leaveSlotWeight } from "@/lib/leave-balance.server";
+import { leaveSlotWeight, resolveLeaveRule } from "@/lib/leave-balance.server";
 import {
   summarize,
   type AttendanceSlot,
   type CodeTreatmentMap,
 } from "@/lib/attendance";
 import { fetchAll } from "@/lib/fetch-all";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -33,9 +34,11 @@ type LeavePools = Map<
 >;
 
 /**
- * Each leave code's pool for the year, with the days used counted from approved leave requests
- * dated on or before `asOf` (not leave_balances.used_days, a whole-year total that also holds
- * leave approved for later months). Codes are the ones that draw on casual-leave-category days.
+ * Each leave code's pool for the year as it stood on `asOf`. Days used are counted from approved
+ * leave requests and from leave marked straight onto attendance, dated on or before `asOf` (not
+ * leave_balances.used_days, a whole-year total that also holds leave approved for later months).
+ * Days earned leave out monthly and comp-off credits for later dates; a balance HR typed in has no
+ * date and always counts. Codes are the ones that draw on casual-leave-category days.
  * `employeeIds` narrows the read; leave it out to read everyone (a payroll run).
  */
 export async function loadLeavePools(
@@ -99,34 +102,157 @@ export async function loadLeavePools(
 
   if (leaveCodeIds.length > 0 && (!employeeIds || employeeIds.length > 0)) {
     const yearStart = `${year}-01-01`;
-    const approvedLeaveRows = await fetchAll<{
-      employee_id: string;
-      date: string;
-      code_id: string;
-      slot?: string | null;
-    }>((rangeFrom, rangeTo) => {
-      let q = db
-        .from("leave_requests")
-        .select("employee_id, date, code_id, slot")
-        .in("code_id", leaveCodeIds)
-        .eq("status", "approved")
-        .gte("date", yearStart)
-        .lte("date", asOf);
-      if (employeeIds) q = q.in("employee_id", [...employeeIds]);
-      return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
-    });
-    for (const row of approvedLeaveRows) {
-      const bal = pools.get(row.employee_id)?.get(row.code_id);
-      if (!bal) continue;
+    const readDatedLeave = (table: "leave_requests" | "attendance_entries") =>
+      fetchAll<{
+        employee_id: string;
+        date: string;
+        code_id: string;
+        slot?: string | null;
+      }>((rangeFrom, rangeTo) => {
+        let q = db
+          .from(table)
+          .select("employee_id, date, code_id, slot")
+          .in("code_id", leaveCodeIds)
+          .gte("date", yearStart)
+          .lte("date", asOf);
+        q =
+          table === "leave_requests"
+            ? q.eq("status", "approved")
+            : q.eq("approval_state", "approved");
+        if (employeeIds) q = q.in("employee_id", [...employeeIds]);
+        return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+      });
+    const countUse = (employeeId: string, codeId: string, days: number) => {
+      const bal = pools.get(employeeId)?.get(codeId);
+      if (bal) bal.used += days;
+    };
+    const weightOf = (row: { code_id: string; slot?: string | null }) => {
       const weight = leaveSlotWeight(
         codeWeightById.get(row.code_id) ?? 1.0,
         row.slot,
       );
-      bal.used += weight;
+      return weight;
+    };
+
+    const requested = new Map<string, { slot: string; weight: number }[]>();
+    for (const row of await readDatedLeave("leave_requests")) {
+      const weight = weightOf(row);
+      countUse(row.employee_id, row.code_id, weight);
+      const day = `${row.employee_id}|${row.date}`;
+      const slots = requested.get(day) ?? [];
+      slots.push({ slot: row.slot ?? "full_day", weight });
+      requested.set(day, slots);
     }
+
+    // An approved leave also has attendance rows; only what no request covers is added.
+    for (const row of await readDatedLeave("attendance_entries")) {
+      const slots = requested.get(`${row.employee_id}|${row.date}`) ?? [];
+      const slot = row.slot ?? "full_day";
+      let weight = weightOf(row);
+      if (slot === "full_day")
+        weight -= slots.reduce((sum, r) => sum + r.weight, 0);
+      else if (slots.some((r) => r.slot === "full_day" || r.slot === slot))
+        weight = 0;
+      if (weight > 0) countUse(row.employee_id, row.code_id, weight);
+    }
+
+    await removeCreditsAfter(db, pools, { year, asOf, employeeIds });
   }
 
   return { pools, shortCodeById };
+}
+
+/** Takes back monthly and comp-off credits dated after `asOf`, so a late run sees what had been earned. */
+async function removeCreditsAfter(
+  db: AdminClient,
+  pools: LeavePools,
+  args: {
+    year: number;
+    asOf: string;
+    employeeIds?: readonly string[] | undefined;
+  },
+): Promise<void> {
+  const { year, asOf, employeeIds } = args;
+  const logRows = await fetchAll<{
+    employee_id: string;
+    code_id: string;
+    month: number;
+    amount: number | string;
+  }>((rangeFrom, rangeTo) => {
+    let q = db
+      .from("leave_accrual_log")
+      .select("employee_id, code_id, month, amount")
+      .eq("year", year);
+    if (employeeIds) q = q.in("employee_id", [...employeeIds]);
+    return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+  });
+
+  const logged = new Map<
+    string,
+    { employeeId: string; codeId: string; total: number; later: number }
+  >();
+  for (const row of logRows) {
+    const key = `${row.employee_id}|${row.code_id}`;
+    const sum = logged.get(key) ?? {
+      employeeId: row.employee_id,
+      codeId: row.code_id,
+      total: 0,
+      later: 0,
+    };
+    sum.total += Number(row.amount);
+    if (`${year}-${String(row.month).padStart(2, "0")}-01` > asOf)
+      sum.later += Number(row.amount);
+    logged.set(key, sum);
+  }
+
+  const takeBack = (employeeId: string, codeId: string, days: number) => {
+    const bal = pools.get(employeeId)?.get(codeId);
+    if (bal) bal.totalEarned = Math.max(0, bal.totalEarned - days);
+  };
+
+  const later = [...logged.values()].filter((s) => s.later > 0);
+  if (later.length > 0) {
+    const { data: rules, error: rulesError } = await db
+      .from("leave_rules")
+      .select("code_id, team_id, monthly_allowance, annual_quota");
+    if (rulesError)
+      throw dbError(rulesError, "Could not load the leave rules.");
+    const people = await fetchAll<{ id: string; team_id: string | null }>(
+      (rangeFrom, rangeTo) =>
+        db
+          .from("employees")
+          .select("id, team_id")
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo),
+    );
+    const teamOf = new Map(people.map((e) => [e.id, e.team_id]));
+    for (const sum of later) {
+      const quota = resolveLeaveRule(
+        (rules ?? []) as Parameters<typeof resolveLeaveRule>[0],
+        sum.codeId,
+        teamOf.get(sum.employeeId),
+      )?.annual_quota;
+      // Credits above the yearly limit were never added to the balance.
+      const capped = quota == null ? 0 : Math.max(0, sum.total - quota);
+      takeBack(sum.employeeId, sum.codeId, Math.max(0, sum.later - capped));
+    }
+  }
+
+  const compOffs = await fetchAll<{
+    employee_id: string;
+    code_id: string;
+  }>((rangeFrom, rangeTo) => {
+    let q = db
+      .from("comp_off_credits")
+      .select("employee_id, code_id")
+      .eq("status", "approved")
+      .gt("date", asOf)
+      .lte("date", `${year}-12-31`);
+    if (employeeIds) q = q.in("employee_id", [...employeeIds]);
+    return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+  });
+  for (const credit of compOffs)
+    takeBack(credit.employee_id, credit.code_id, 1);
 }
 
 /**
