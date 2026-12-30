@@ -618,12 +618,16 @@ export function requestedDeductions(
   const items = Array.isArray(marker.itemized_deductions)
     ? marker.itemized_deductions
     : undefined;
+  const payRanOut =
+    Number(payslip["total_deductions"] ?? 0) >=
+    Number(payslip["gross_pay"] ?? 0) - 0.005;
   for (const key of DEDUCTION_KEYS) {
     const stored = payslip[`deduction_${key}`];
     if (!marker[key] || stored === null || stored === undefined) continue;
     const asked = marker.requested?.[key];
     if (asked !== undefined) out[key] = Number(asked);
-    else if (key === "other" && items)
+    else if (key === "other" && items && payRanOut)
+      // Cut only by low pay: with pay to spare, a lower figure is one HR chose.
       out[key] = Math.max(
         Number(stored),
         round2(items.reduce((sum, i) => sum + Number(i.amount || 0), 0)),

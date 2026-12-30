@@ -121,7 +121,10 @@ describe("a deduction reduced by low pay comes back when the pay does", () => {
   it("recovers an itemised amount a payslip saved before this change still lists", async () => {
     const db = world();
     await calculate(db);
+    // Saved in a month with no pay: nothing could be taken.
     Object.assign(slipOf(db), {
+      gross_pay: 0,
+      total_deductions: 0,
       deduction_other: 0,
       manual_deductions: { other: true, itemized_deductions: [LOAN] },
     });
