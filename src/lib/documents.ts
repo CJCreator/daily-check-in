@@ -1,6 +1,8 @@
 import { addDaysIso } from "@/lib/timezone";
 
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+// Hosting refuses a request over 4.5 MB, and a file grows by a third on the way up.
+export const MAX_DOCUMENT_BYTES = 3 * 1024 * 1024;
+export const MAX_DOCUMENT_LABEL = `${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB`;
 
 export const ALLOWED_DOCUMENT_TYPES = [
   "application/pdf",
@@ -47,7 +49,7 @@ export function validateDocumentFile(input: {
   if (input.size > MAX_DOCUMENT_BYTES)
     return {
       ok: false,
-      error: `The file is larger than ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB.`,
+      error: `The file is larger than ${MAX_DOCUMENT_LABEL}.`,
     };
   if (
     !(ALLOWED_DOCUMENT_TYPES as readonly string[]).includes(input.contentType)

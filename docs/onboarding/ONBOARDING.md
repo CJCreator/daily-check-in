@@ -168,7 +168,7 @@ Scheduled jobs:
 Storage buckets (`scripts/migrate-supabase.ts:40-42`):
 
 - `branding` (public).
-- `employee-documents` and `payslips` (private, 10 MB limit, policy functions control access).
+- `employee-documents` (private, 3 MB limit) and `payslips` (private, 10 MB limit; policy functions control access).
 
 ## 7. Where leave types live
 

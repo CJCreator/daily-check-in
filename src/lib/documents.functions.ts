@@ -6,6 +6,7 @@ import {
   EXPIRY_SOON_DAYS,
   expiringUntil,
   MAX_DOCUMENT_BYTES,
+  MAX_DOCUMENT_LABEL,
 } from "@/lib/documents";
 import { getTodayInIst } from "@/lib/timezone";
 import { dbError } from "@/lib/user-message";
@@ -85,7 +86,7 @@ function parseUpload(input: RawUploadInput | null | undefined): UploadInput {
   const base64 = String(input?.base64 ?? "");
   // 4 base64 characters carry 3 bytes; refuse early so a huge body is never decoded.
   if (base64.length > Math.ceil((MAX_DOCUMENT_BYTES * 4) / 3) + 8)
-    throw new Error("The file is larger than 10 MB.");
+    throw new Error(`The file is larger than ${MAX_DOCUMENT_LABEL}.`);
   return {
     typeKey: text(input?.typeKey, "Document type", 60),
     title: text(input?.title, "Title"),
@@ -98,12 +99,12 @@ function parseUpload(input: RawUploadInput | null | undefined): UploadInput {
 }
 
 /**
- * Validates file magic bytes (%PDF-, PNG, JPEG) and 10MB ceiling before uploading to Supabase Storage.
+ * Validates file magic bytes (%PDF-, PNG, JPEG) and the size ceiling before uploading to Supabase Storage.
  */
 export function validateFileMagicBytes(bytes: Uint8Array): void {
   if (bytes.byteLength === 0) throw new Error("The file is empty.");
   if (bytes.byteLength > MAX_DOCUMENT_BYTES)
-    throw new Error("The file is larger than 10 MB.");
+    throw new Error(`The file is larger than ${MAX_DOCUMENT_LABEL}.`);
 
   const isPdf =
     bytes.byteLength >= 5 &&

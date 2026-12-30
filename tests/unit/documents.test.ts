@@ -53,6 +53,17 @@ describe("validateDocumentFile", () => {
     ).toBe(true);
   });
 
+  test("refuses a file too big to reach the server through hosting", () => {
+    const check = validateDocumentFile({
+      contentType: "application/pdf",
+      size: 3 * 1024 * 1024 + 1,
+    });
+    expect(check).toEqual({
+      ok: false,
+      error: "The file is larger than 3 MB.",
+    });
+  });
+
   test("refuses types outside the allow-list", () => {
     for (const t of ["text/html", "application/zip", "image/svg+xml", ""])
       expect(validateDocumentFile({ contentType: t, size: 10 }).ok).toBe(false);

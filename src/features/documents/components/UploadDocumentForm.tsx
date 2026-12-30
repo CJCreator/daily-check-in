@@ -15,7 +15,7 @@ import {
   fileToBase64,
   useDocumentMutations,
 } from "@/features/documents/hooks/useDocuments";
-import { validateDocumentFile } from "@/lib/documents";
+import { MAX_DOCUMENT_LABEL, validateDocumentFile } from "@/lib/documents";
 import type { DocumentTypeRow } from "@/lib/documents.functions";
 
 export function UploadDocumentForm({
@@ -106,7 +106,9 @@ export function UploadDocumentForm({
         />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="doc-file">File (PDF, PNG or JPEG, up to 10 MB)</Label>
+        <Label htmlFor="doc-file">
+          File (PDF, PNG or JPEG, up to {MAX_DOCUMENT_LABEL})
+        </Label>
         <Input
           key={fileKey}
           id="doc-file"
