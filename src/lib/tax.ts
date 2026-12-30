@@ -154,6 +154,8 @@ type TaxTable = {
   standardDeduction: Record<TaxRegime, number>;
   rebate87A: Record<TaxRegime, { maxTaxable: number; maxRebate: number }>;
   surcharge: typeof SURCHARGE_BRACKETS;
+  /** Cities where the HRA exemption may be 50% of basic (40% elsewhere). */
+  hraHalfCities: string[];
 };
 
 const TABLE_2025_26: TaxTable = {
@@ -162,16 +164,30 @@ const TABLE_2025_26: TaxTable = {
   standardDeduction: STANDARD_DEDUCTION,
   rebate87A: SECTION_87A_LIMITS,
   surcharge: SURCHARGE_BRACKETS,
+  hraHalfCities: ["Delhi", "Mumbai", "Kolkata", "Chennai"],
+};
+
+/** Added by rule 279 of the Income-tax Rules, 2026. */
+export const HRA_CITIES_ADDED_2026_27 = [
+  "Bengaluru",
+  "Hyderabad",
+  "Pune",
+  "Ahmedabad",
+];
+
+const TABLE_2026_27: TaxTable = {
+  ...TABLE_2025_26,
+  hraHalfCities: [...TABLE_2025_26.hraHalfCities, ...HRA_CITIES_ADDED_2026_27],
 };
 
 /**
  * One entry per tax year (April to March), in order. Add a year only from an official source.
- * 2026-27: the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge
+ * 2026-27 rates: the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge
  * and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025.
  */
 const TAX_TABLES: Record<string, TaxTable> = {
   "2025-26": TABLE_2025_26,
-  "2026-27": TABLE_2025_26,
+  "2026-27": TABLE_2026_27,
 };
 
 const LATEST_TAX_YEAR = Object.keys(TAX_TABLES).at(-1)!;
@@ -181,6 +197,13 @@ function taxTableFor(financialYear: string | undefined): TaxTable {
   return (
     TAX_TABLES[financialYear ?? LATEST_TAX_YEAR] ?? TAX_TABLES[LATEST_TAX_YEAR]!
   );
+}
+
+export function hraHalfCities(financialYear?: string): string[] {
+  // A year before the first table must not pick up cities added later.
+  if (financialYear && financialYear < "2025-26")
+    return TABLE_2025_26.hraHalfCities;
+  return taxTableFor(financialYear).hraHalfCities;
 }
 
 export function taxTableWarning(financialYear: string): string | null {

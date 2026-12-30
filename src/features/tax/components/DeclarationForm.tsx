@@ -25,7 +25,9 @@ import {
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import {
+  HRA_CITIES_ADDED_2026_27,
   calculateProjectedMonthlyTds,
+  hraHalfCities,
   taxTableWarning,
   type TaxDeclarations,
   type TaxProofDocument,
@@ -132,6 +134,9 @@ function amountOf(value: string | boolean | number | undefined): number {
   const n = parseAmountText(value ?? 0);
   return Number.isFinite(n) ? n : 0;
 }
+
+const anyOf = new Intl.ListFormat("en-GB", { type: "disjunction" });
+const allOf = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
 const REGIMES = [
   ["new", "New regime", "Lower slab rates. No investment deductions."],
@@ -837,6 +842,16 @@ export function DeclarationForm({
                 Rent for the full year, April to March. The HRA exemption uses
                 only the months you are paid here.
               </p>
+              {/* Ticks saved before these cities counted are still off. */}
+              {financialYear === "2026-27" &&
+                form["metro_city"] !== true &&
+                amountOf(form["annual_rent_paid"]) > 0 && (
+                  <p className="text-xs text-warning-text">
+                    {allOf.format(HRA_CITIES_ADDED_2026_27)} now count as metro
+                    cities. If the rented home is in one, the box below should
+                    be ticked.
+                  </p>
+                )}
               <FieldError id="annual_rent_paid-err">
                 {touched["annual_rent_paid"]
                   ? fieldErrors["annual_rent_paid"]
@@ -864,7 +879,8 @@ export function DeclarationForm({
               checked={form["metro_city"] === true}
               onChange={(e) => set("metro_city", e.target.checked)}
             />
-            I live in a metro city (Delhi, Mumbai, Kolkata or Chennai)
+            I live in a metro city ({anyOf.format(hraHalfCities(financialYear))}
+            )
           </label>
         </fieldset>
       ) : (
