@@ -1165,11 +1165,8 @@ async function calculatePayrollRunBody(
     });
 
     const workingDaysInPeriod = calendar.workingDaysInPeriod;
-    // Rehired part way through. New joiners are left as they are until the owner decides; to
-    // include them, make this `start > run.period_start`.
-    const payWorkingDaysOnly =
-      start > run.period_start &&
-      (employee.service_start_date ?? "") > (employee.join_date ?? "");
+    // Joined or rehired part way through.
+    const payWorkingDaysOnly = start > run.period_start;
     const workingDates = workingDatesInScope({
       periodDates,
       start,
