@@ -17,6 +17,7 @@ export const PROFILE_TAB_FIELDS: Record<
     "cin",
     "gstin",
     "pan",
+    "tan",
     "signatory_name",
     "signatory_designation",
   ],
