@@ -63,12 +63,14 @@ describe("reopening HR's tax check", () => {
     expect(boxValue(html, "hr-section_80c")).toBe("0");
   });
 
-  it("does not take a larger claim made after the check as approved", () => {
+  it("shows HR a claim raised after the check as more than approved, not as approved", () => {
     const html = render({
       section_80c: 90000,
       section_80c_verified: 25000,
       verification_status: "verified",
+      changed_after_check: true,
     });
     expect(boxValue(html, "hr-section_80c")).toBe("25000");
+    expect(html).toContain("Claimed ₹90,000, more than approved");
   });
 });

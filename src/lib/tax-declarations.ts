@@ -3,6 +3,7 @@
  * No database access here, so every rule can be tested directly. The server side is in
  * tax-payroll.server.ts (payroll) and tax.functions.ts (screens).
  */
+import { parseAmountText } from "@/features/tax/amount";
 import type { TaxDeclarations, TaxRegime } from "@/lib/tax";
 
 export function financialYearOf(isoDate: string): string {
@@ -88,7 +89,14 @@ export function normalizeDeclaration(raw: unknown): DeclarationFields {
 
   const out: DeclarationFields = { ...DEFAULT_DECLARATION, regime };
   for (const { key, label, max } of AMOUNT_LIMITS) {
-    const value = Number(input[key] ?? 0);
+    // Text is read as the screen reads it, so "1e5" and "0x10" are refused here too.
+    const raw = input[key] ?? 0;
+    const value =
+      typeof raw === "number"
+        ? raw
+        : typeof raw === "string"
+          ? parseAmountText(raw)
+          : NaN;
     if (!Number.isFinite(value) || value < 0)
       throw new Error(`${label} must be zero or more.`);
     if (max !== null && value > max)

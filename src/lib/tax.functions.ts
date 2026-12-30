@@ -514,6 +514,9 @@ export async function handleUploadTaxProof(
   const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
   assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
   assertStoredDocumentRef(data.fileUrl, employeeId);
+  const amount = data.amount ?? 0;
+  if (!Number.isFinite(amount) || amount < 0)
+    throw new Error("Enter the claimed amount as a number, zero or more.");
 
   const { data: decl, error: declErr } = await db
     .from("employee_tax_declarations")
@@ -533,7 +536,7 @@ export async function handleUploadTaxProof(
     section: data.section,
     fileName: data.fileName,
     fileUrl: data.fileUrl,
-    amount: data.amount,
+    amount,
     uploadedAt: new Date().toISOString(),
   };
 
@@ -745,7 +748,8 @@ export const uploadTaxProof = createServerFn({ method: "POST" })
         section: String(input.section),
         fileName: String(input.fileName),
         fileUrl: String(input.fileUrl),
-        amount: Number(input.amount ?? 0),
+        // Checked in handleUploadTaxProof.
+        amount: input.amount ?? 0,
       };
     },
   )

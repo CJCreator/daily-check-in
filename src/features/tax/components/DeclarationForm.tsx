@@ -458,7 +458,9 @@ export function DeclarationForm({
     declarations: currentDeclarations,
     financialYear,
   });
-  const tableWarning = financialYear ? taxTableWarning(financialYear) : null;
+  const tableWarning = financialYear
+    ? taxTableWarning(financialYear, isHr)
+    : null;
 
   const newAnnualTax = newRegimeSim.annualTaxResult.totalAnnualTax;
   const oldAnnualTax = oldRegimeSim.annualTaxResult.totalAnnualTax;

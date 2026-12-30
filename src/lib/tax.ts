@@ -208,9 +208,16 @@ export function hraHalfCities(financialYear?: string): string[] {
   return taxTableFor(financialYear).hraHalfCities;
 }
 
-export function taxTableWarning(financialYear: string): string | null {
+export function taxTableWarning(
+  financialYear: string,
+  forHr = false,
+): string | null {
   if (financialYear in TAX_TABLES) return null;
-  return `Tax rates for ${financialYear} have not been added yet. These figures use the ${LATEST_TAX_YEAR} rates. Ask your accountant to check them.`;
+  return `Tax rates for ${financialYear} have not been added yet. These figures use the ${LATEST_TAX_YEAR} rates. ${
+    forHr
+      ? "Ask your accountant to check them."
+      : "Treat them as estimates and ask HR if you need to be sure."
+  }`;
 }
 
 export function calculateProgressiveTax(
