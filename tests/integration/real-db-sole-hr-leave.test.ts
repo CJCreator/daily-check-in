@@ -134,6 +134,20 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("sole HR leave (0167)", () => {
     ).toEqual({ status: "cancelled", audited: true });
   });
 
+  for (const [why, options] of [
+    ["a second active HR person exists", { secondHr: true }],
+    ["the caller is not an Admin", { actor: null }],
+  ] as const) {
+    test(`a cancellation is refused when ${why}`, async () => {
+      await expect(
+        decideAs("approve_cancellation", {
+          status: "cancel_requested",
+          ...options,
+        }),
+      ).rejects.toThrow("can't act");
+    });
+  }
+
   test("refused when another active HR person exists", async () => {
     await expect(
       decideAs("approve", { stage: "hr_admin", secondHr: true }),

@@ -349,6 +349,8 @@ export async function listStandInRequests(
   );
   if (nameById.size === 0) return none;
 
+  let needsUpdate: "0171" | null = null;
+
   const { data: rows, error } = await db
     .from("leave_requests")
     .select(
@@ -375,11 +377,11 @@ export async function listStandInRequests(
         (await standsInForSoleHr(db, day.employee_id, actor.userId)) ===
         "needs_update"
       ) {
-        return { needsUpdate: "0171", requests: [] };
+        needsUpdate = "0171";
       }
     }
   }
-  if (waiting.length === 0) return none;
+  if (waiting.length === 0) return { ...none, needsUpdate };
 
   const { data: codes, error: codesError } = await db
     .from("attendance_codes")
@@ -398,7 +400,8 @@ export async function listStandInRequests(
         return { needsUpdate: "0167", requests: [] };
       }
       if (err instanceof Error && err.message === NEEDS_0171) {
-        return { needsUpdate: "0171", requests: [] };
+        needsUpdate = "0171";
+        continue;
       }
       throw err;
     }
@@ -417,7 +420,7 @@ export async function listStandInRequests(
       note: row.note ?? null,
     });
   }
-  return { needsUpdate: null, requests };
+  return { needsUpdate, requests };
 }
 
 /**
@@ -808,6 +811,39 @@ async function cancellationApproverUserIds(
   return ids.size > 0 ? [...ids] : hrEscalationUserIds(db, employeeId);
 }
 
+/**
+ * The Admins who may decide this cancellation because its requester is the only HR person. They
+ * hear it even when a manager or team lead could decide it too. A failed check is logged, so it
+ * never costs the other approvers their notice.
+ */
+async function standInCancellationUserIds(
+  db: Db,
+  requestId: string,
+  employeeId: string,
+): Promise<string[]> {
+  const { usersWithRole, employeeUserId } = await import("@/lib/notify.server");
+  const owner = await employeeUserId(db, employeeId);
+  if (!owner || !(await usersWithRole(db, "hr_admin")).includes(owner)) {
+    return [];
+  }
+  const ids: string[] = [];
+  for (const admin of await usersWithRole(db, "admin")) {
+    if (admin === owner) continue;
+    const { data, error } = await db.rpc("admin_may_decide_request", {
+      _request_id: requestId,
+      _actor_user_id: admin,
+    });
+    if (error) {
+      if (error.code !== "PGRST202") {
+        console.error("Could not check the Admin stand-in:", error);
+      }
+    } else if (data === true) {
+      ids.push(admin);
+    }
+  }
+  return ids;
+}
+
 /** Refuse cancellation when payroll covering the date is finalized (matches SQL check). */
 async function assertPayrollOpen(
   db: Db,
@@ -853,15 +889,18 @@ async function requestCancellation(
     const stages: ChainStage[] = request.chain_id
       ? await loadStages(db, request.chain_id)
       : [];
-    const approverIds = await cancellationApproverUserIds(
-      db,
-      stages,
-      request.employee_id,
-    );
+    const approverIds = new Set([
+      ...(await cancellationApproverUserIds(db, stages, request.employee_id)),
+      ...(await standInCancellationUserIds(
+        db,
+        request.id,
+        request.employee_id,
+      )),
+    ]);
     const { notify } = await import("@/lib/notify.server");
     await notify(
       db,
-      approverIds.map((userId) => ({
+      [...approverIds].map((userId) => ({
         userId,
         type: "cancellation_requested",
         entityType: "leave_request",

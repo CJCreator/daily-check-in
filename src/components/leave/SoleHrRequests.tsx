@@ -75,6 +75,12 @@ export function SoleHrRequests({
       <p className="mb-2 text-xs text-muted-foreground">
         You can decide these only while there is no other active HR person.
       </p>
+      {query.data?.needsUpdate && (
+        <p className="mb-2 text-sm text-muted-foreground">
+          Ask your admin to apply update {query.data.needsUpdate} to decide all
+          of HR's requests here.
+        </p>
+      )}
       {query.isPending ? (
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : query.isError ? (
@@ -84,12 +90,7 @@ export function SoleHrRequests({
             Try again
           </Button>
         </p>
-      ) : query.data.needsUpdate ? (
-        <p className="text-sm text-muted-foreground">
-          Ask your admin to apply update {query.data.needsUpdate} to decide HR's
-          requests here.
-        </p>
-      ) : query.data.requests.length === 0 ? (
+      ) : query.data.requests.length === 0 && !query.data.needsUpdate ? (
         <p className="text-sm text-muted-foreground">
           No requests are waiting for you.
         </p>
