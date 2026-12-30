@@ -514,7 +514,7 @@ export async function decide(
           conversionAudit = async () => {
             const { recordAuditLog } = await import("@/lib/security");
             await recordAuditLog(db, {
-              actorUserId: actor.employeeId,
+              actorUserId: actor.userId ?? actor.employeeId,
               action: "convert_leave_shortfall_to_lwp",
               entityType: "leave_requests",
               entityId: requestId,
