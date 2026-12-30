@@ -64,12 +64,16 @@ const HEADER_ALIASES: Record<string, keyof RawImportRow | "ignored"> = {
 };
 
 export function normalizeHeader(raw: string): string {
-  return raw
-    .replace(/^\uFEFF/, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  return (
+    raw
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .toLowerCase()
+      // A heading may carry a hint in brackets; the column is named by what is outside them.
+      .replace(/\([^)]*\)/g, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+  );
 }
 
 /** RFC 4180 style reader: quoted commas, doubled quotes, CRLF or LF or CR, leading BOM. */
@@ -604,7 +608,14 @@ export function buildTemplateCsv(
       ]);
     }
   }
-  return toCsv(TEMPLATE_HEADERS, rows);
+  return toCsv(
+    TEMPLATE_HEADERS.map((h) =>
+      h === "opening_days"
+        ? "opening_days (balance today, including this month)"
+        : h,
+    ),
+    rows,
+  );
 }
 
 export function buildPreviewCsv(rows: ValidatedRow[]): string {
