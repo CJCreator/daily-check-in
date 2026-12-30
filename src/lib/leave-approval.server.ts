@@ -215,32 +215,96 @@ async function debitBalanceChecked(
 const NEEDS_0167 =
   "An Admin can decide this leave only after update 0167 is applied. Ask your admin to apply update 0167.";
 
+const NEEDS_0171 =
+  "Ask your admin to apply update 0171 so an Admin can decide the HR person's attendance corrections.";
+
+export type StandIn = "yes" | "no" | "needs_update";
+
+/** Whether `employeeId` holds the only HR role. For wording only: it never grants anything. */
+async function isOnlyHrHolder(db: Db, employeeId: string): Promise<boolean> {
+  const { usersWithRole, employeeUserId } = await import("@/lib/notify.server");
+  const hr = await usersWithRole(db, "hr_admin");
+  return hr.length === 1 && hr[0] === (await employeeUserId(db, employeeId));
+}
+
 /**
- * True when an Admin is standing in because the requester is the only HR person (migration 0167,
- * which owns the rule). False for anyone else.
+ * Whether this Admin stands in for this person, the only HR person (migration 0171 owns the rule).
+ */
+export async function standsInForSoleHr(
+  db: Db,
+  employeeId: string,
+  actorUserId: string,
+): Promise<StandIn> {
+  const { data, error } = await db.rpc("admin_stands_in_for_sole_hr", {
+    _employee_id: employeeId,
+    _actor_user_id: actorUserId,
+  });
+  if (error) {
+    if (error.code !== "PGRST202") {
+      throw dbError(error, "Could not check who can decide this request.");
+    }
+    return (await isOnlyHrHolder(db, employeeId)) ? "needs_update" : "no";
+  }
+  return data === true ? "yes" : "no";
+}
+
+/** The Admins to tell about something of this person's that only a stand-in can now decide. */
+export async function standInAdminUserIds(
+  db: Db,
+  employee: { id: string; userId: string | null },
+): Promise<string[]> {
+  const { usersWithRole } = await import("@/lib/notify.server");
+  const hr = await usersWithRole(db, "hr_admin");
+  if (!employee.userId || !hr.includes(employee.userId)) return [];
+  const ids: string[] = [];
+  for (const admin of await usersWithRole(db, "admin")) {
+    if (admin === employee.userId) continue;
+    if ((await standsInForSoleHr(db, employee.id, admin)) === "yes") {
+      ids.push(admin);
+    }
+  }
+  return ids;
+}
+
+/**
+ * True when an Admin is standing in because the requester is the only HR person (migrations 0167
+ * and 0171, which own the rule). False for anyone else.
  */
 async function adminStandsIn(
   db: Db,
-  requestId: string,
+  request: {
+    id: string;
+    employee_id: string;
+    request_kind?: string | null;
+  },
   actor: LeaveDecisionActor,
 ): Promise<boolean> {
   if (!actor.userId || !holdsAtLeast(actor.roles, "roles.assign", "org")) {
     return false;
   }
   const { data, error } = await db.rpc("admin_may_decide_request", {
-    _request_id: requestId,
+    _request_id: request.id,
     _actor_user_id: actor.userId,
   });
   if (error) {
     if (error.code === "PGRST202") throw new Error(NEEDS_0167);
     throw dbError(error, "Could not check who can decide this request.");
   }
-  return data === true;
+  if (data === true) return true;
+  // Before 0171 the database says no to every correction; say which update is missing.
+  if (
+    request.request_kind === "regularization" &&
+    (await standsInForSoleHr(db, request.employee_id, actor.userId)) ===
+      "needs_update"
+  ) {
+    throw new Error(NEEDS_0171);
+  }
+  return false;
 }
 
 export type StandInRequest = {
   id: string;
-  kind: "leave" | "cancellation";
+  kind: "leave" | "cancellation" | "correction";
   employeeName: string;
   codeLabel: string;
   date: string;
@@ -249,14 +313,21 @@ export type StandInRequest = {
 };
 
 /**
- * The HR person's own requests an Admin may decide, and nothing else. `needsUpdate` means some are
- * waiting but migration 0167, which allows the decision, is not applied yet.
+ * The HR person's own requests an Admin may decide, and nothing else. `needsUpdate` names the
+ * migration to apply when something is waiting but the decision is not yet allowed. Missed
+ * check-outs are listed with the other unconfirmed days, not here.
  */
 export async function listStandInRequests(
   db: Db,
   actor: LeaveDecisionActor,
-): Promise<{ needsUpdate: boolean; requests: StandInRequest[] }> {
-  const none = { needsUpdate: false, requests: [] as StandInRequest[] };
+): Promise<{
+  needsUpdate: "0167" | "0171" | null;
+  requests: StandInRequest[];
+}> {
+  const none = {
+    needsUpdate: null as "0167" | "0171" | null,
+    requests: [] as StandInRequest[],
+  };
   if (
     holdsAtLeast(actor.roles, "request.approve", "org") ||
     !holdsAtLeast(actor.roles, "roles.assign", "org")
@@ -281,10 +352,9 @@ export async function listStandInRequests(
   const { data: rows, error } = await db
     .from("leave_requests")
     .select(
-      "id, employee_id, code_id, date, slot, note, status, cancellation_requested_at",
+      "id, employee_id, code_id, date, slot, note, status, cancellation_requested_at, request_kind",
     )
     .in("employee_id", [...nameById.keys()])
-    .eq("request_kind", "leave")
     .in("status", ["pending", "approved"])
     .order("date");
   if (error) throw dbError(error, "Could not load leave requests.");
@@ -292,6 +362,23 @@ export async function listStandInRequests(
     (r: { status: string; cancellation_requested_at: string | null }) =>
       r.status === "pending" || !!r.cancellation_requested_at,
   );
+  // A missed check-out is not a request, but says here which update it is waiting for.
+  if (actor.userId) {
+    const { data: open, error: openError } = await db
+      .from("work_sessions")
+      .select("employee_id")
+      .in("employee_id", [...nameById.keys()])
+      .eq("is_missing_punch", true);
+    if (openError) throw dbError(openError, "Could not load unconfirmed days.");
+    for (const day of open ?? []) {
+      if (
+        (await standsInForSoleHr(db, day.employee_id, actor.userId)) ===
+        "needs_update"
+      ) {
+        return { needsUpdate: "0171", requests: [] };
+      }
+    }
+  }
   if (waiting.length === 0) return none;
 
   const { data: codes, error: codesError } = await db
@@ -305,16 +392,24 @@ export async function listStandInRequests(
   const requests: StandInRequest[] = [];
   for (const row of waiting) {
     try {
-      if (!(await adminStandsIn(db, row.id, actor))) continue;
+      if (!(await adminStandsIn(db, row, actor))) continue;
     } catch (err) {
       if (err instanceof Error && err.message === NEEDS_0167) {
-        return { needsUpdate: true, requests: [] };
+        return { needsUpdate: "0167", requests: [] };
+      }
+      if (err instanceof Error && err.message === NEEDS_0171) {
+        return { needsUpdate: "0171", requests: [] };
       }
       throw err;
     }
     requests.push({
       id: row.id,
-      kind: row.status === "pending" ? "leave" : "cancellation",
+      kind:
+        row.status !== "pending"
+          ? "cancellation"
+          : row.request_kind === "regularization"
+            ? "correction"
+            : "leave",
       employeeName: nameById.get(row.employee_id) ?? "Employee",
       codeLabel: labelById.get(row.code_id) ?? "Leave",
       date: row.date,
@@ -322,7 +417,7 @@ export async function listStandInRequests(
       note: row.note ?? null,
     });
   }
-  return { needsUpdate: false, requests };
+  return { needsUpdate: null, requests };
 }
 
 /**
@@ -340,6 +435,7 @@ async function assertCanDecide(
     employee_id: string;
     status?: string | null;
     chain_id: string | null;
+    request_kind?: string | null;
   },
   stage: ChainStage | null,
   actor: LeaveDecisionActor,
@@ -350,7 +446,7 @@ async function assertCanDecide(
   if (!stage) {
     if (
       !holdsAtLeast(actor.roles, "request.approve", "org") &&
-      !(await adminStandsIn(db, request.id, actor))
+      !(await adminStandsIn(db, request, actor))
     ) {
       throw new Error(
         request.chain_id
@@ -368,7 +464,7 @@ async function assertCanDecide(
     { employeeId: actor.employeeId, roles: actor.roles },
     request.employee_id,
   );
-  if (!allowed && !(await adminStandsIn(db, request.id, actor))) {
+  if (!allowed && !(await adminStandsIn(db, request, actor))) {
     throw new Error("You can't act on this step.");
   }
 }

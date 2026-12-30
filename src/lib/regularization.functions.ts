@@ -53,7 +53,11 @@ export const requestRegularization = createServerFn({ method: "POST" })
 
     // The request is saved: a failed notice is logged, never reported as a failed request.
     try {
-      await notifyApprovers({
+      const { supabaseAdmin } =
+        await import("@/integrations/supabase/client.server");
+      const { notifyCorrectionSubmitted } =
+        await import("@/lib/chain-flow.server");
+      await notifyCorrectionSubmitted(supabaseAdmin, {
         requestId: id,
         employeeId: employee.id,
         employeeUserId: userId,
@@ -66,50 +70,3 @@ export const requestRegularization = createServerFn({ method: "POST" })
 
     return { ok: true as const, requestId: id };
   });
-
-/** Tell the people who can decide this step. Falls back to HR Admins when the chain has no approver. */
-async function notifyApprovers(args: {
-  requestId: string;
-  employeeId: string;
-  employeeUserId: string;
-  date: string;
-  employeeName: string;
-}): Promise<void> {
-  const mod = await import("@/integrations/supabase/client.server");
-  const db = mod.supabaseAdmin;
-  const { loadStages, activeApproverUserIds } =
-    await import("@/lib/chain-flow.server");
-  const { notify, usersWithRole } = await import("@/lib/notify.server");
-
-  const { data: row, error: rowErr } = await db
-    .from("leave_requests")
-    .select("chain_id, current_stage")
-    .eq("id", args.requestId)
-    .maybeSingle();
-  if (rowErr) throw dbError(rowErr, "Could not load leave requests.");
-
-  let approverIds: string[] = [];
-  if (row?.chain_id) {
-    const stages = await loadStages(db, row.chain_id);
-    const stage = stages.find((s) => s.stage_order === row.current_stage);
-    if (stage) {
-      approverIds = await activeApproverUserIds(db, stage, args.employeeId);
-    }
-  }
-  if (approverIds.length === 0) {
-    approverIds = await usersWithRole(db, "hr_admin");
-  }
-
-  await notify(
-    db,
-    approverIds
-      .filter((uid) => uid !== args.employeeUserId)
-      .map((uid) => ({
-        userId: uid,
-        type: "approval_waiting",
-        entityType: "leave_request",
-        entityId: args.requestId,
-        message: `${args.employeeName} asked to correct attendance for ${args.date} — waiting for your decision.`,
-      })),
-  );
-}

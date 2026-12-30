@@ -18,7 +18,12 @@ const SLOT_LABEL: Record<string, string> = {
   second_half: " (second half)",
 };
 
-export function SoleHrRequests() {
+/** `hideWhenEmpty`: for an Admin who has their own queue too, show nothing unless HR is waiting. */
+export function SoleHrRequests({
+  hideWhenEmpty = false,
+}: {
+  hideWhenEmpty?: boolean;
+}) {
   const queryClient = useQueryClient();
   const list = useServerFn(listSoleHrRequests);
   const decide = useServerFn(decideLeaveRequest);
@@ -34,7 +39,7 @@ export function SoleHrRequests() {
   const act = useMutation({
     mutationFn: async (input: {
       id: string;
-      kind: "leave" | "cancellation";
+      kind: "leave" | "cancellation" | "correction";
       action: "approve" | "reject";
     }) => {
       const data = {
@@ -52,10 +57,20 @@ export function SoleHrRequests() {
     onError: (err) => toastError(err, "Couldn't save the decision."),
   });
 
+  if (
+    hideWhenEmpty &&
+    (query.isPending ||
+      (query.data &&
+        !query.data.needsUpdate &&
+        query.data.requests.length === 0))
+  ) {
+    return null;
+  }
+
   return (
     <section>
       <h2 className="mb-2 text-sm font-semibold tracking-tight text-foreground">
-        HR's own leave
+        HR's own requests
       </h2>
       <p className="mb-2 text-xs text-muted-foreground">
         You can decide these only while there is no other active HR person.
@@ -71,11 +86,12 @@ export function SoleHrRequests() {
         </p>
       ) : query.data.needsUpdate ? (
         <p className="text-sm text-muted-foreground">
-          Ask your admin to apply update 0167 to decide HR's leave here.
+          Ask your admin to apply update {query.data.needsUpdate} to decide HR's
+          requests here.
         </p>
       ) : query.data.requests.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing is waiting for you.
+          No requests are waiting for you.
         </p>
       ) : (
         <ul className="space-y-2.5">
@@ -87,6 +103,7 @@ export function SoleHrRequests() {
                   {r.employeeName}: {r.codeLabel}, {formatDayShortIst(r.date)}
                   {SLOT_LABEL[r.slot] ?? ""}
                   {r.kind === "cancellation" ? " (asks to cancel)" : ""}
+                  {r.kind === "correction" ? " (attendance correction)" : ""}
                 </p>
                 {r.note && (
                   <p className="text-xs text-muted-foreground">{r.note}</p>

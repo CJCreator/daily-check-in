@@ -76,7 +76,7 @@ describe("an Admin deciding the only HR person's leave", () => {
       "update 0167",
     );
     expect(await listStandInRequests(fake.client, admin)).toEqual({
-      needsUpdate: true,
+      needsUpdate: "0167",
       requests: [],
     });
   });

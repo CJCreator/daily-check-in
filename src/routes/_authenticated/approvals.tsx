@@ -48,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/approvals")({
   component: ApprovalsRoute,
 });
 
-/** An Admin with no approving role of their own sees only the stand-in list. */
+/** An Admin with no approving role of their own sees only what they stand in for. */
 function ApprovalsRoute() {
   const { data: me } = useQuery(meQuery);
   const roles = me?.roles ?? [];
@@ -63,6 +63,7 @@ function ApprovalsRoute() {
     return (
       <AppShell>
         <SoleHrRequests />
+        <UnconfirmedDaysSection />
       </AppShell>
     );
   }
@@ -71,6 +72,11 @@ function ApprovalsRoute() {
 
 function ApprovalsPage() {
   const { request: deepLinkRequestId } = Route.useSearch();
+  const { data: me } = useQuery(meQuery);
+  // An Admin who also approves a team still stands in for the only HR person.
+  const standsIn =
+    holdsAtLeast(me?.roles ?? [], "roles.assign", "org") &&
+    !holdsAtLeast(me?.roles ?? [], "request.approve", "org");
   const [open, setOpen] = useState<string | null>(deepLinkRequestId ?? null);
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -187,7 +193,6 @@ function ApprovalsPage() {
   }, [visibleWaiting, checkCoverageConflict]);
 
   // Resolve on Behalf is HR only; the server checks the same permission from the session.
-  const { data: me } = useQuery(meQuery);
   const canResolveOnBehalf = holdsAtLeast(
     me?.roles ?? [],
     "request.approve",
@@ -301,6 +306,7 @@ function ApprovalsPage() {
 
       <OvertimeSection />
 
+      {standsIn && <SoleHrRequests hideWhenEmpty />}
       <UnconfirmedDaysSection />
 
       {canApproveCompOff && (

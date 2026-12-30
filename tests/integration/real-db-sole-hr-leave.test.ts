@@ -7,17 +7,25 @@ import { asRole, testDbUrl, type Fixture } from "../fixtures/real-db";
 import { skipWithoutDb } from "./skip-guard";
 
 type Options = {
-  actorRole?: "admin" | null;
   secondHr?: boolean;
   requesterIsHr?: boolean;
   stage?: "hr_admin" | "manager" | null;
   status?: "pending" | "cancel_requested";
+  kind?: "leave" | "regularization";
+  /** Someone manages the requester's team, so a manager step has an approver. */
+  managed?: boolean;
+  /** A second person with the HR role who no longer counts. */
+  goneHr?: "inactive" | "suspended";
+  actor?: "admin" | "team_lead" | null;
 };
 
 /** The signed-in fixture user is the Admin; the fixture colleague is the HR person asking. */
 async function decideAs(action: string, options: Options = {}) {
   const {
-    actorRole = "admin",
+    actor = "admin",
+    kind = "leave",
+    managed = false,
+    goneHr,
     secondHr = false,
     requesterIsHr = true,
     stage = null,
@@ -56,8 +64,26 @@ async function decideAs(action: string, options: Options = {}) {
           await tx`UPDATE public.employees SET user_id = ${other} WHERE id = ${f.teammateEmployeeId}`;
           await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${other}, 'hr_admin')`;
         }
-        if (actorRole) {
-          await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, ${actorRole})`;
+        if (actor) {
+          await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, ${actor})`;
+        }
+        if (managed) {
+          const boss = await newUser(`mgr-${f.userId}@example.test`);
+          await tx`UPDATE public.employees SET user_id = ${boss} WHERE id = ${f.teammateEmployeeId}`;
+          await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${boss}, 'manager')`;
+          await tx`
+            INSERT INTO public.manager_teams (manager_employee_id, team_id)
+            VALUES (${f.teammateEmployeeId}, ${f.otherTeamId})`;
+        }
+        if (goneHr) {
+          const gone = await newUser(`gone-${f.userId}@example.test`);
+          await tx`UPDATE public.employees SET user_id = ${gone} WHERE id = ${f.teammateEmployeeId}`;
+          await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${gone}, 'hr_admin')`;
+          if (goneHr === "inactive") {
+            await tx`UPDATE public.employees SET active = false WHERE id = ${f.teammateEmployeeId}`;
+          } else {
+            await tx`UPDATE public.employees SET status = 'suspended' WHERE id = ${f.teammateEmployeeId}`;
+          }
         }
         let chainId: string | null = null;
         if (stage) {
@@ -76,10 +102,10 @@ async function decideAs(action: string, options: Options = {}) {
           VALUES (${f.colleagueEmployeeId}, 2026, ${f.attendanceCodeId}, 5)`;
         const [{ id }] = await tx`
           INSERT INTO public.leave_requests
-            (employee_id, code_id, date, chain_id, current_stage, status, cancellation_requested_at)
+            (employee_id, code_id, date, chain_id, current_stage, status, cancellation_requested_at, request_kind)
           VALUES (${f.colleagueEmployeeId}, ${f.attendanceCodeId}, '2026-11-10', ${chainId}, 1,
                   ${status === "pending" ? "pending" : "approved"},
-                  ${status === "pending" ? null : new Date().toISOString()})
+                  ${status === "pending" ? null : new Date().toISOString()}, ${kind})
           RETURNING id`;
         requestId = id;
       },
@@ -121,14 +147,14 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("sole HR leave (0167)", () => {
   });
 
   test("refused at a manager step", async () => {
-    await expect(decideAs("approve", { stage: "manager" })).rejects.toThrow(
-      "can't act",
-    );
+    await expect(
+      decideAs("approve", { stage: "manager", managed: true }),
+    ).rejects.toThrow("can't act");
   });
 
   test("refused for someone who is not an Admin", async () => {
     await expect(
-      decideAs("approve", { stage: "hr_admin", actorRole: null }),
+      decideAs("approve", { stage: "hr_admin", actor: null }),
     ).rejects.toThrow("can't act");
   });
 
@@ -158,3 +184,79 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("sole HR leave (0167)", () => {
     ).rejects.toThrow("permission denied");
   });
 });
+
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
+  "sole HR attendance correction (0171)",
+  () => {
+    const correction = (options: Options = {}) =>
+      decideAs("approve", {
+        kind: "regularization",
+        stage: "hr_admin",
+        ...options,
+      });
+    const done = { status: "approved", audited: true };
+
+    test("Admin approves at the HR step, with an audit entry", async () => {
+      expect(await correction()).toEqual(done);
+    });
+
+    test("Admin rejects a correction that has no step", async () => {
+      expect(
+        await decideAs("force_reject", { kind: "regularization" }),
+      ).toEqual({ status: "rejected", audited: true });
+    });
+
+    test("Admin decides a manager step nobody can act on", async () => {
+      expect(await correction({ stage: "manager" })).toEqual(done);
+    });
+
+    test("refused at a step a manager can act on", async () => {
+      await expect(
+        correction({ stage: "manager", managed: true }),
+      ).rejects.toThrow("can't act");
+    });
+
+    test("refused when a second active HR person exists", async () => {
+      await expect(correction({ secondHr: true })).rejects.toThrow("can't act");
+    });
+
+    for (const goneHr of ["inactive", "suspended"] as const) {
+      test(`a ${goneHr} HR person does not count as active`, async () => {
+        expect(await correction({ goneHr })).toEqual(done);
+      });
+    }
+
+    for (const actor of ["team_lead", null] as const) {
+      test(`refused for ${actor ?? "a plain employee"}`, async () => {
+        await expect(correction({ actor })).rejects.toThrow("can't act");
+      });
+    }
+
+    test("nobody decides their own", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx, f) =>
+            tx`SELECT public.transition_request(${f.leaveRequestId}, 'force_approve', 'ok')`,
+          {
+            persona: "hr_admin",
+            extraSeed: async (tx, f) => {
+              await tx`INSERT INTO public.user_roles (user_id, role) VALUES (${f.userId}, 'admin')`;
+              await tx`UPDATE public.leave_requests SET request_kind = 'regularization' WHERE id = ${f.leaveRequestId}`;
+            },
+          },
+        ),
+      ).rejects.toThrow("your own request");
+    });
+
+    test("browsers cannot call the guard directly", async () => {
+      await expect(
+        asRole(
+          "authenticated",
+          async (tx, f) =>
+            tx`SELECT public.admin_stands_in_for_sole_hr(${f.employeeId}, ${f.userId})`,
+        ),
+      ).rejects.toThrow("permission denied");
+    });
+  },
+);
