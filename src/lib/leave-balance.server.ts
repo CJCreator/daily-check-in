@@ -907,16 +907,24 @@ export async function accrueMonthlyLeaveBalances(
     amount: number,
     annualQuota: number | null,
   ): Promise<boolean> => {
-    await getOrInitializeLeaveBalance(db, employeeId, year, codeId);
+    const balance = await getOrInitializeLeaveBalance(
+      db,
+      employeeId,
+      year,
+      codeId,
+    );
+    // accrue_leave_slot caps the whole balance at the quota, which would cut a higher number HR
+    // set. At or above the quota, claim the month and add nothing.
+    const full = annualQuota !== null && balance.accrued_days >= annualQuota;
     const { data, error } = await db.rpc("accrue_leave_slot", {
       p_employee_id: employeeId,
       p_code_id: codeId,
       p_year: year,
       p_month: month,
-      p_amount: amount,
+      p_amount: full ? 0 : amount,
       // NULL means "no annual quota": accrue_leave_slot handles it (migration 0080).
       // The generated type declares this arg non-null, so the cast is needed.
-      p_annual_quota: annualQuota as number,
+      p_annual_quota: (full ? null : annualQuota) as number,
     });
     if (error) throw dbError(error, "Could not process leave rules.");
     return data === true;
