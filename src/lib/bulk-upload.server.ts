@@ -451,13 +451,14 @@ export async function parseBulkWorkbook(
 export async function parseHeaderedWorkbook(
   bytes: Uint8Array,
   limits: BulkUploadLimits = DEFAULT_LIMITS,
+  rowNumberKey?: string,
 ): Promise<Record<string, string>[]> {
   const grid = await readGrid(bytes, limits);
   const [headerRow = [], ...body] = grid;
   const headers = headerRow.map((h) => h.trim());
 
   const rows: Record<string, string>[] = [];
-  for (const raw of body) {
+  for (const [index, raw] of body.entries()) {
     const row: Record<string, string> = {};
     headers.forEach((heading, i) => {
       if (!heading || heading === "__proto__") return;
@@ -465,6 +466,8 @@ export async function parseHeaderedWorkbook(
       row[heading] = (raw[i] ?? "").trim();
     });
     if (Object.values(row).every((v) => v === "")) continue;
+    // Row 1 is the heading row.
+    if (rowNumberKey) row[rowNumberKey] = String(index + 2);
     rows.push(row);
   }
 

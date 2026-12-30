@@ -25,5 +25,10 @@ export const parseHolidayUploadFile = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { decodeUploadPayload, parseHeaderedWorkbook } =
       await import("@/lib/bulk-upload.server");
-    return parseHeaderedWorkbook(decodeUploadPayload(data.contentBase64));
+    const { SHEET_ROW_KEY } = await import("@/lib/holidays-import");
+    return parseHeaderedWorkbook(
+      decodeUploadPayload(data.contentBase64),
+      undefined,
+      SHEET_ROW_KEY,
+    );
   });
