@@ -1,4 +1,5 @@
 import { describe, it, expect } from "bun:test";
+import { builtMigrations } from "../../scripts/built-migrations";
 import {
   loadSystemEvents,
   runDatabaseHealthChecks,
@@ -453,5 +454,63 @@ describe("failed notices in System health (item 64)", () => {
         db({ data: null, error: { code: "57014", message: "timeout" } }),
       ),
     ).rejects.toThrow("Could not load the failed notices.");
+  });
+});
+
+describe("System health does not call an unverified database fine (item 63)", () => {
+  const migrations = [
+    { name: "0149_salary_revision_atomic.sql", hashes: ["a", "a-crlf"] },
+    { name: "0182_system_events.sql", hashes: ["b", "b-crlf"] },
+  ];
+  const report = (result: { data: unknown; error: PgErr | null }) =>
+    runDatabaseHealthChecks(
+      createMockDb({ rpcResponses: { applied_migration_hashes: result } }),
+      undefined,
+      undefined,
+      migrations,
+    );
+  const updates = async (result: { data: unknown; error: PgErr | null }) =>
+    (await report(result)).checks.find((c) => c.id === "migrations_applied")!;
+
+  it("is not healthy when a check could not run", async () => {
+    const down = { code: "57014", message: "statement timeout" };
+    const result = await runDatabaseHealthChecks(
+      createMockDb({
+        rpcResponses: {
+          mark_first_login: { data: null, error: down },
+        },
+      }),
+    );
+    expect(result.summary.failed).toBe(0);
+    expect(result.isHealthy).toBe(false);
+  });
+
+  it("names the updates that have not been applied", async () => {
+    const check = await updates({ data: ["b-crlf"], error: null });
+    expect(check.status).toBe("fail");
+    expect(check.details).toBe("Ask your admin to apply update 0149.");
+  });
+
+  it("passes when every built update is recorded, with either line ending", async () => {
+    expect((await updates({ data: ["a-crlf", "b"], error: null })).status).toBe(
+      "pass",
+    );
+  });
+
+  it("asks for update 0183 when the database cannot say yet", async () => {
+    const check = await updates({
+      data: null,
+      error: { code: "PGRST202", message: "no function" },
+    });
+    expect(check.status).toBe("warn");
+    expect(check.details).toContain("0183");
+  });
+
+  it("fingerprints the update files the app is built with", () => {
+    const built = builtMigrations("drizzle/migrations");
+    const names = built.map((m) => m.name);
+    expect(names).toContain("0183_applied_migration_hashes.sql");
+    expect(names.every((n) => n >= "0083")).toBe(true);
+    expect(built.every((m) => m.hashes.length === 2)).toBe(true);
   });
 });

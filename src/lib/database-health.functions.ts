@@ -2,6 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requirePermission } from "@/lib/authz.server";
 import { dbError } from "@/lib/user-message";
+import type { BuiltMigration } from "../../scripts/built-migrations";
+
+/** Filled in by vite.config.ts at build time. */
+declare const __BUILT_MIGRATIONS__: BuiltMigration[] | undefined;
 
 type HealthStatus = "pass" | "fail" | "warn";
 
@@ -89,8 +93,48 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
       adminDb = supabase;
     }
 
-    return runDatabaseHealthChecks(adminDb, supabase, userId);
+    return runDatabaseHealthChecks(
+      adminDb,
+      supabase,
+      userId,
+      typeof __BUILT_MIGRATIONS__ === "undefined" ? [] : __BUILT_MIGRATIONS__,
+    );
   });
+
+async function checkAppliedMigrations(
+  db: HealthDb,
+  migrations: BuiltMigration[],
+): Promise<HealthCheckItem> {
+  const item = (status: HealthStatus, details: string): HealthCheckItem => ({
+    id: "migrations_applied",
+    category: "tables",
+    categoryLabel: "Database updates",
+    title: "Database updates applied",
+    description: "Every update this version of CheckInDaily was built with",
+    status,
+    details,
+  });
+  const unknown = item("warn", "Could not check which updates are applied.");
+  if (migrations.length === 0) return unknown;
+  try {
+    const { data, error } = await db.rpc("applied_migration_hashes");
+    if (error?.code === "PGRST202" || error?.code === "42883")
+      return item(
+        "warn",
+        "Ask your admin to apply update 0183 to check which updates are applied.",
+      );
+    if (error || !Array.isArray(data)) return unknown;
+    const applied = new Set(data as string[]);
+    const missing = migrations
+      .filter((m) => !m.hashes.some((hash) => applied.has(hash)))
+      .map((m) => m.name.slice(0, 4));
+    return missing.length === 0
+      ? item("pass", "All updates are applied.")
+      : item("fail", `Ask your admin to apply update ${missing.join(", ")}.`);
+  } catch {
+    return unknown;
+  }
+}
 
 export type SystemEvent = {
   id: string;
@@ -148,6 +192,7 @@ export async function runDatabaseHealthChecks(
   adminDb: unknown,
   clientDb?: unknown,
   userId: string = "00000000-0000-0000-0000-000000000000",
+  migrations?: BuiltMigration[],
 ): Promise<DatabaseHealthReport> {
   const db = adminDb as HealthDb;
   const supabase = (clientDb ?? adminDb) as HealthDb;
@@ -673,13 +718,18 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
     });
   }
 
+  if (migrations) checks.push(await checkAppliedMigrations(db, migrations));
+
   const passed = checks.filter((c) => c.status === "pass").length;
   const failed = checks.filter((c) => c.status === "fail").length;
   const warnings = checks.filter((c) => c.status === "warn").length;
 
   return {
     timestamp: new Date().toISOString(),
-    isHealthy: failed === 0,
+    // A warning with no fix script is a check that could not run, which proves nothing.
+    isHealthy:
+      failed === 0 &&
+      !checks.some((c) => c.status === "warn" && !c.remediationSql),
     summary: {
       total: checks.length,
       passed,
