@@ -554,9 +554,19 @@ async function notifyHrCarryForwardChanged(
     const fmt = (n: number) =>
       n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
     const { notify, usersWithRole } = await import("@/lib/notify.server");
+    // HR's notice. Admins hear it only when there is no active HR person.
     const hr = await usersWithRole(db, "hr_admin");
-    const admins = await usersWithRole(db, "admin");
-    const recipients = [...new Set([...hr, ...admins])];
+    const { data: hrPeople, error: hrError } = await db
+      .from("employees")
+      .select("user_id, status, active")
+      .in("user_id", hr);
+    if (hrError) throw dbError(hrError, "Could not load the HR people.");
+    const activeHr = (hrPeople ?? [])
+      .filter((p) => p.active && p.status === "active")
+      .map((p) => p.user_id as string);
+    const recipients = activeHr.length
+      ? activeHr
+      : await usersWithRole(db, "admin");
     await notify(
       db,
       recipients.map((userId) => ({
