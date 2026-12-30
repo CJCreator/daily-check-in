@@ -34,7 +34,11 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-export const requireSupabaseAuth = createMiddleware({
+/**
+ * A verified session at any sign-in level. Only for what a person must reach before entering
+ * their two-step code; everything else uses requireSupabaseAuth.
+ */
+export const requireSignedIn = createMiddleware({
   type: "function",
 }).server(async ({ next }) => {
   const SUPABASE_URL = process.env["SUPABASE_URL"];
@@ -110,3 +114,15 @@ export const requireSupabaseAuth = createMiddleware({
     },
   });
 });
+
+/** requireSignedIn, and HR or Admin must also have passed two-step sign-in. */
+export const requireSupabaseAuth = createMiddleware({ type: "function" })
+  .middleware([requireSignedIn])
+  .server(async ({ next, context }) => {
+    // The role read is only needed for a session that has not passed the code.
+    if (context.claims.aal !== "aal2") {
+      const { requireTwoStepSession } = await import("@/lib/mfa.server");
+      await requireTwoStepSession(context);
+    }
+    return next();
+  });

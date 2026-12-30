@@ -8,7 +8,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  requireSignedIn,
+  requireSupabaseAuth,
+} from "@/integrations/supabase/auth-middleware";
 import { fields, parseInput } from "@/lib/validation";
 
 /** Same text as FEATURE_NOT_READY_PREFIX in mfa-recovery.server.ts and payroll.server.ts. */
@@ -74,7 +77,7 @@ export const mfaBackupCodesRemaining = createServerFn({ method: "POST" })
  * the two-step gate because it exists for users locked out of their authenticator.
  */
 export const redeemMfaBackupCode = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSignedIn])
   .validator(
     parseInput(
       z.object({
