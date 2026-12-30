@@ -198,7 +198,9 @@ export function SalaryRevisionDialog({
                   salary as the starting salary from the joining date.
                 </p>
               ) : (
-                <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
+                <ul
+                  className={`space-y-1 text-xs ${voiding ? "" : "max-h-40 overflow-y-auto"}`}
+                >
                   {(history.data ?? []).map((row, index) => (
                     <li
                       key={row.id}

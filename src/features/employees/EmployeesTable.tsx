@@ -86,6 +86,7 @@ export function EmployeesTable({
   statutoryById,
   setViewingEmployeeId,
   setDraft,
+  onReviseSalary,
 }: {
   employees: Employee[];
   filteredEmployees: Employee[];
@@ -104,6 +105,8 @@ export function EmployeesTable({
   statutoryById: Map<string, StatutoryRow>;
   setViewingEmployeeId: (id: string | null) => void;
   setDraft: (d: Draft | null) => void;
+  /** Left out for someone without salary permission. */
+  onReviseSalary?: ((employee: Employee) => void) | undefined;
 }) {
   const queryClient = useQueryClient();
   const resendFn = useServerFn(resendInvitation);
@@ -529,6 +532,15 @@ export function EmployeesTable({
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
+                                    {employee.active && onReviseSalary && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onReviseSalary(employee)
+                                        }
+                                      >
+                                        Revise salary…
+                                      </DropdownMenuItem>
+                                    )}
                                     {/* L11: one offboarding path, the settlement flow. */}
                                     {employee.active && (
                                       <DropdownMenuItem
