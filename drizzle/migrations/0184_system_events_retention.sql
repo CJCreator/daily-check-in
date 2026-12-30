@@ -56,6 +56,10 @@ BEGIN
   ELSIF _type = 'cron_job_runs' THEN
     RETURN QUERY SELECT c.id FROM public.cron_job_runs c WHERE c.started_at < v_ts;
   ELSIF _type = 'system_events' THEN
+    -- 0182 can be undone on its own; the rest of the clean-up must still run.
+    IF to_regclass('public.system_events') IS NULL THEN
+      RETURN;
+    END IF;
     RETURN QUERY SELECT e.id FROM public.system_events e WHERE e.created_at < v_ts;
   ELSE
     RAISE EXCEPTION 'Retention is not implemented for record type %.', _type;

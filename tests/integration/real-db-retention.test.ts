@@ -322,6 +322,20 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(left.map((r: { detail: string }) => r.detail)).toEqual(["recent"]);
     });
 
+    test("the clean-up still runs when the failed notice log is missing (item 64)", async () => {
+      const update = await Bun.file(
+        "drizzle/migrations/0184_system_events_retention.sql",
+      ).text();
+      const runs = await asRole("owner", async (tx, f) => {
+        await tx`DROP TABLE public.system_events`;
+        await tx.unsafe(update);
+        await tx`SELECT public.retention_run('dry_run', ${f.userId})`;
+        await tx`SELECT public.retention_run('execute', ${f.userId})`;
+        return tx`SELECT counts FROM public.retention_runs WHERE mode = 'execute' AND started_by = ${f.userId}`;
+      });
+      expect(runs.map((r: any) => r.counts.system_events)).toEqual([0]);
+    });
+
     describe("dry run then purge", () => {
       test("a purge is refused without a fresh dry run", async () => {
         await expect(
