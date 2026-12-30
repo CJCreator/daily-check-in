@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { companyWeekOffTest } from "@/lib/week-off";
 import { weekOffRulesQuery } from "@/lib/week-off.functions";
-import { summarize } from "@/lib/attendance";
+import { summarizeEntries } from "@/lib/attendance";
 import type { VisibleStatus } from "@/lib/approval";
 import {
   codesQuery,
@@ -19,6 +19,10 @@ import { daysInMonth, isoDate, monthRange } from "@/lib/month";
 import { canEditEmployeeAttendance } from "@/lib/nav";
 
 import type { Cell } from "./types";
+
+function slotRank(slot: Cell["slot"]): number {
+  return slot === "second_half" ? 1 : 0;
+}
 
 /** All queries and derived maps behind the attendance report grid. */
 export function useReportData(month: string, team: string, search: string) {
@@ -121,15 +125,25 @@ export function useReportData(month: string, team: string, search: string) {
   );
 
   const grid = useMemo(() => {
-    const map = new Map<string, Map<string, Cell>>();
+    const map = new Map<string, Map<string, Cell[]>>();
     for (const e of entries) {
       if (!map.has(e.employee_id)) map.set(e.employee_id, new Map());
-      map.get(e.employee_id)!.set(e.date, {
+      const byDate = map.get(e.employee_id)!;
+      const cells = byDate.get(e.date) ?? [];
+      cells.push({
         codeId: e.code_id,
+        slot: e.slot ?? "full_day",
         state: (e.approval_state ?? "approved") as VisibleStatus,
         leaveRequestId: e.leave_request_id ?? null,
         createdBy: e.created_by ?? null,
       });
+      byDate.set(e.date, cells);
+    }
+    // First half before second half, so a day reads "P/CL" in that order.
+    for (const byDate of map.values()) {
+      for (const cells of byDate.values()) {
+        cells.sort((a, b) => slotRank(a.slot) - slotRank(b.slot));
+      }
     }
     return map;
   }, [entries]);
@@ -149,13 +163,16 @@ export function useReportData(month: string, team: string, search: string) {
   const rows = useMemo(
     () =>
       filtered.map((employee) => {
-        const byDate = grid.get(employee.id) ?? new Map<string, Cell>();
-        const shortCodes = days
-          .map((d) => byDate.get(isoDate(d)))
-          .filter((c): c is Cell => !!c && c.state === "approved")
-          .map((c) => codeById.get(c.codeId)?.short_code)
-          .filter((c): c is string => !!c);
-        return { employee, byDate, summary: summarize(shortCodes) };
+        const byDate = grid.get(employee.id) ?? new Map<string, Cell[]>();
+        const counted = days.flatMap((d) =>
+          (byDate.get(isoDate(d)) ?? []).flatMap((c) => {
+            const code = codeById.get(c.codeId)?.short_code;
+            return c.state === "approved" && code
+              ? [{ code, slot: c.slot }]
+              : [];
+          }),
+        );
+        return { employee, byDate, summary: summarizeEntries(counted) };
       }),
     [filtered, grid, days, codeById],
   );

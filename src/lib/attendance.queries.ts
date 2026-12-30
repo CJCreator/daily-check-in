@@ -33,12 +33,13 @@ export function monthEntriesQuery(month: string, employeeId?: string | null) {
         let q = supabase
           .from("attendance_entries")
           .select(
-            "id, employee_id, date, code_id, note, approval_state, leave_request_id, created_by",
+            "id, employee_id, date, code_id, slot, note, approval_state, leave_request_id, created_by",
           )
           .gte("date", from)
           .lte("date", to)
           .order("date", { ascending: true })
           .order("employee_id", { ascending: true })
+          .order("id", { ascending: true })
           .range(rangeFrom, rangeTo);
         if (employeeId) q = q.eq("employee_id", employeeId);
         return q as unknown as PromiseLike<{
@@ -61,7 +62,7 @@ export function dayEntriesQuery(date: string) {
         const q = supabase
           .from("attendance_entries")
           .select(
-            "id, employee_id, date, code_id, note, approval_state, leave_request_id",
+            "id, employee_id, date, code_id, slot, note, approval_state, leave_request_id",
           )
           .eq("date", date)
           .order("id", { ascending: true })
@@ -156,11 +157,11 @@ export const chainsQuery = queryOptions({
 export type RequestWithEvents = LeaveRequest & { events: RequestEvent[] };
 
 /** A leave_requests row as selected by REQUEST_SELECT, with its embedded events. */
-type RequestRow = LeaveRequest & {
+export type RequestRow = LeaveRequest & {
   leave_request_events?: RequestEvent[] | null;
 };
 
-function mapRequests(rows: RequestRow[]): RequestWithEvents[] {
+export function mapRequests(rows: RequestRow[]): RequestWithEvents[] {
   return rows
     .map((row) => ({
       ...(row as LeaveRequest),
@@ -171,7 +172,7 @@ function mapRequests(rows: RequestRow[]): RequestWithEvents[] {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
-const REQUEST_SELECT =
+export const REQUEST_SELECT =
   "id, employee_id, code_id, date, note, chain_id, current_stage, status, visible_status, stage_entered_at, created_at, request_kind, cancellation_requested_at, cancellation_requested_by, leave_request_events(id, request_id, stage_order, action, actor_employee_id, actor_role, comment, created_at)";
 
 export function myRequestsQuery(employeeId?: string | null) {
@@ -196,27 +197,6 @@ export function myRequestsQuery(employeeId?: string | null) {
     },
   });
 }
-
-/** Every request visible to me (RLS already scopes this to my team / org). */
-export const scopedRequestsQuery = queryOptions({
-  queryKey: queryKeys.requests.scoped(),
-  queryFn: async (): Promise<RequestWithEvents[]> => {
-    // F35: page — the number of requests visible to a manager/HR viewer
-    // can exceed the 1,000-row cap.
-    const rows = await fetchAll<RequestRow>((rangeFrom, rangeTo) => {
-      const q = supabase
-        .from("leave_requests")
-        .select(REQUEST_SELECT)
-        .order("id", { ascending: true })
-        .range(rangeFrom, rangeTo);
-      return q as unknown as PromiseLike<{
-        data: RequestRow[] | null;
-        error: { message: string } | null;
-      }>;
-    });
-    return mapRequests(rows);
-  },
-});
 
 export type LeaveBalance = {
   id: string;

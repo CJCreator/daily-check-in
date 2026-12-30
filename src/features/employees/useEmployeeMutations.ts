@@ -143,6 +143,24 @@ export function useEmployeeMutations({
       // and it clears the lead of a team the person leaves), so the profile
       // write keeps the stored team and the move follows it.
       const teamChange = pendingTeamChange(d);
+      // Statutory and bank fields are left out when their details never loaded, so a blank
+      // here doesn't overwrite what is stored.
+      const statutory =
+        d.id && !d.statutory_loaded
+          ? {}
+          : {
+              pan: d.pan.trim() || null,
+              uan: d.uan.trim() || null,
+              esi_number: d.esi_number.trim() || null,
+              monthly_tds: d.monthly_tds.trim()
+                ? Number(d.monthly_tds.trim())
+                : 0,
+              bank_name: d.bank_name.trim() || null,
+              bank_account_number: d.bank_account_number.trim() || null,
+              bank_ifsc: d.bank_ifsc.trim().toUpperCase() || null,
+              bank_account_holder_name:
+                d.bank_account_holder_name.trim() || null,
+            };
       const payload = {
         ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
@@ -155,17 +173,10 @@ export function useEmployeeMutations({
         skip_level_manager_id: d.skip_level_manager_id || null,
         hr_contact_id: d.hr_contact_id || null,
         location_id: d.location_id || null,
-        pan: d.pan.trim() || null,
-        uan: d.uan.trim() || null,
-        esi_number: d.esi_number.trim() || null,
         is_pf_eligible: d.is_pf_eligible,
         pf_capped: d.pf_capped,
         is_esi_eligible: d.is_esi_eligible,
-        monthly_tds: d.monthly_tds.trim() ? Number(d.monthly_tds.trim()) : 0,
-        bank_name: d.bank_name.trim() || null,
-        bank_account_number: d.bank_account_number.trim() || null,
-        bank_ifsc: d.bank_ifsc.trim().toUpperCase() || null,
-        bank_account_holder_name: d.bank_account_holder_name.trim() || null,
+        ...statutory,
       };
       const saved = await saveEmployeeServer({ data: payload });
       if (teamChange) await assignTeamServer({ data: teamChange });

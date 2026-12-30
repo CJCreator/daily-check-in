@@ -6,7 +6,6 @@ const FILES = [
   "src/routes/_authenticated/system-health.tsx",
   "src/features/system-health/SweepsTab.tsx",
   "src/features/system-health/DbHealthTab.tsx",
-  "src/features/system-health/PerformanceTab.tsx",
   "src/components/ScheduledJobsHealth.tsx",
 ];
 const read = (p: string) =>
@@ -30,6 +29,10 @@ describe("audit health: system health page", () => {
     expect(read(FILES[2])).toContain("Advanced: fix script");
   });
 
+  it("does not show page speed numbers that nothing records", () => {
+    expect(read(FILES[0])).not.toContain("Page speed");
+  });
+
   it("ADM-23: no text-[11px]", () => {
     expect(all).not.toContain("text-[11px]");
   });
@@ -44,7 +47,6 @@ describe("audit health: system health page", () => {
     expect(read(FILES[0])).toContain("toastError(");
     expect(read(FILES[0])).not.toContain("err.message");
     expect(read(FILES[2])).toContain("<ToggleGroup");
-    expect(read(FILES[3])).toContain("<ToggleGroup");
   });
 
   it("keeps the IST schedule and focusable log region", () => {

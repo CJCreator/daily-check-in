@@ -1,138 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-// Mirroring the exact functions from src/lib/attendance.ts and src/lib/payroll.ts
-const CODE_WEIGHT = {
-  HCL: 0.5,
-};
+import { computePayslip as compute, DEFAULT_RULE } from "@/lib/payroll";
 
-const CODE_CATEGORY = {
-  P: "present",
-  WO: "week_off",
-  PH: "paid_holiday",
-  CL: "casual_leave",
-  WFH: "on_duty",
-  LA: "late",
-  HCL: "comp_leave",
-  CCL: "comp_leave",
-  OD: "on_duty",
-};
-
-const PAYABLE_CATEGORIES = [
-  "present",
-  "paid_holiday",
-  "week_off",
-  "on_duty",
-  "comp_leave",
-  "casual_leave",
-];
-
-function categoryOf(code) {
-  return CODE_CATEGORY[code] ?? "other";
-}
-
-function weightOf(code) {
-  return CODE_WEIGHT[code] ?? 1;
-}
-
-function summarize(codes) {
-  const summary = {
-    present: 0,
-    week_off: 0,
-    paid_holiday: 0,
-    on_duty: 0,
-    comp_leave: 0,
-    casual_leave: 0,
-    late: 0,
-    other: 0,
-    payable: 0,
-  };
-  for (const c of codes) {
-    const cat = categoryOf(c);
-    const w = weightOf(c);
-    summary[cat] += w;
-    if (PAYABLE_CATEGORIES.includes(cat)) {
-      summary.payable += w;
-    }
-  }
-  return summary;
-}
-
-function round2(v) {
-  return Math.round((Number.isFinite(v) ? v : 0) * 100) / 100;
-}
-
-function computePayslip(input) {
-  const rule = {
-    standard_days_per_period: 30,
-    cl_monthly_allowance: 1,
-    late_arrivals_per_lop: 4,
-    basic_percentage: 50,
-    pt_amount: 200,
-    pt_threshold_gross: 15000,
-    max_cl_carry_forward: 3,
-    ...input.rule,
-  };
-
-  const summary = summarize(input.approvedCodes);
-  const markedDays = input.approvedCodes.reduce(
-    (total, c) => total + weightOf(c),
-    0,
-  );
-  const absentDays = Math.max(0, round2(input.scopedDays - markedDays));
-
-  const clAllowance =
-    input.availableLeaveBalance !== undefined
-      ? input.availableLeaveBalance
-      : rule.cl_monthly_allowance;
-  const casualExcess = Math.max(0, round2(summary.casual_leave - clAllowance));
-  const lateLop = Math.floor(
-    summary.late / Math.max(1, rule.late_arrivals_per_lop),
-  );
-
-  const lossOfPay = round2(absentDays + casualExcess + lateLop);
-  const payable = Math.max(0, round2(input.scopedDays - lossOfPay));
-
-  const baseSalary = round2(input.baseSalary || 0);
-  const perDay = baseSalary / Math.max(1, rule.standard_days_per_period);
-  const gross = round2(perDay * payable);
-  const basicWage = round2((gross * (rule.basic_percentage || 50)) / 100);
-
-  let autoPf = 0;
-  if (input.isPfEligible !== false) {
-    const pfWage =
-      input.pfCapped !== false ? Math.min(basicWage, 15000) : basicWage;
-    autoPf = round2(pfWage * 0.12);
-  }
-
-  let autoEsi = 0;
-  if (input.isEsiEligible !== false && gross <= 21000) {
-    autoEsi = round2(gross * 0.0075);
-  }
-
-  let autoPt = 0;
-  if (gross >= rule.pt_threshold_gross) {
-    autoPt = round2(rule.pt_amount);
-  }
-
-  const autoTds = round2(input.monthlyTds ?? 0);
-  const totalDeductions = round2(autoPf + autoEsi + autoPt + autoTds);
-  const netPay = round2(gross - totalDeductions);
-
-  return {
-    summary,
-    loss_of_pay_days: lossOfPay,
-    payable_days: payable,
-    gross_pay: gross,
-    basic_wage: basicWage,
-    deduction_pf: autoPf,
-    deduction_esi: autoEsi,
-    deduction_pt: autoPt,
-    deduction_tds: autoTds,
-    total_deductions: totalDeductions,
-    net_pay: netPay,
-  };
-}
+/** The real calculation, with one casual leave a month unless the test sets its own rule. */
+const computePayslip = (input) =>
+  compute({
+    ...input,
+    rule: { ...DEFAULT_RULE, cl_monthly_allowance: 1, ...input.rule },
+  });
 
 test("Full attendance with 22P, 4WO, 2PH, 2CL (with 2 allowance)", () => {
   const codes = [

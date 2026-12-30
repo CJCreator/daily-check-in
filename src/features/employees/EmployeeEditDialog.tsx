@@ -13,11 +13,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Employee, Team } from "@/lib/data";
 import { locationsQuery } from "@/lib/locations.queries";
+import { meQuery } from "@/lib/employees.queries";
 import {
   ARCHIVED_EMPLOYEE_MESSAGE,
   isEmployeeArchived,
+  listStatutoryDetails,
   validateStatutoryFields,
 } from "@/lib/employee.functions";
+import { holdsAtLeast } from "@/lib/permissions";
 import { ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -27,6 +30,11 @@ import {
   roleShownChecked,
   roleToggleDisabledReason,
 } from "./employee-table-format";
+import {
+  statutoryLockReason,
+  withStatutoryDetails,
+  type StatutoryStatus,
+} from "./employee-draft";
 import { BankDetailChangesPanel } from "./BankDetailChangesPanel";
 import { ASSIGNEE_ROLES, type Draft } from "./types";
 
@@ -85,6 +93,28 @@ export function EmployeeEditDialog({
   isSoleActiveAdmin?: (empId?: string) => boolean;
 }) {
   const { data: locations = [] } = useQuery(locationsQuery);
+  const { data: me } = useQuery(meQuery);
+  // The statutory and bank details come from the same cached query as the People table.
+  const canSeeStatutory = holdsAtLeast(me?.roles ?? [], "salary.edit", "org");
+  const statutoryQuery = useQuery({
+    queryKey: ["statutory-details"],
+    enabled: isHr && canSeeStatutory && !!draft?.id,
+    queryFn: async () => listStatutoryDetails({}),
+  });
+  const statutory = draft?.id
+    ? statutoryQuery.data?.find((row) => row.id === draft.id)
+    : undefined;
+  // A viewer without salary permission never gets these details; the form then saves as before.
+  const statutoryStatus: StatutoryStatus =
+    !isHr || !canSeeStatutory
+      ? "not_permitted"
+      : statutoryQuery.isError
+        ? "error"
+        : statutoryQuery.isSuccess
+          ? statutory
+            ? "ready"
+            : "error"
+          : "loading";
   // Snapshot taken when the dialog opens; any difference is an unsaved change.
   const [baseline, setBaseline] = useState<string | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -98,6 +128,23 @@ export function EmployeeEditDialog({
   const dirty =
     baseline !== null && !!draft && JSON.stringify(draft) !== baseline;
   useUnsavedChangesWarning(dirty);
+  // Details that load after the form opened fill in the draft, and the baseline too, so they
+  // are not counted as edits.
+  useEffect(() => {
+    if (!draft || !statutory || draft.statutory_loaded) return;
+    setDraft(withStatutoryDetails(draft, statutory));
+    setBaseline((base) =>
+      base === null
+        ? base
+        : JSON.stringify(
+            withStatutoryDetails(JSON.parse(base) as Draft, statutory),
+          ),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, statutory]);
+  const statutoryLock = draft
+    ? statutoryLockReason({ draft, status: statutoryStatus })
+    : null;
   /** Every way out (Cancel, the X, Escape, a click outside) asks first when there are edits. */
   const requestClose = () => {
     if (dirty) setDiscardOpen(true);
@@ -372,11 +419,17 @@ export function EmployeeEditDialog({
                 title="Pay and statutory details"
                 description="Used when payroll is calculated. Changing PAN, tax or bank details needs salary permission."
               >
+                {statutoryLock && (
+                  <p className="text-xs text-muted-foreground">
+                    {statutoryLock}
+                  </p>
+                )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="epan">PAN</Label>
                     <Input
                       id="epan"
+                      disabled={!!statutoryLock}
                       aria-invalid={errors.pan ? true : undefined}
                       aria-describedby={errors.pan ? "epan-error" : undefined}
                       value={draft.pan}
@@ -395,6 +448,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="euan">UAN</Label>
                     <Input
                       id="euan"
+                      disabled={!!statutoryLock}
                       value={draft.uan}
                       maxLength={20}
                       placeholder="12 digits"
@@ -407,6 +461,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="eesi">ESI number</Label>
                     <Input
                       id="eesi"
+                      disabled={!!statutoryLock}
                       value={draft.esi_number}
                       maxLength={20}
                       placeholder="17 digits"
@@ -422,6 +477,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="etds">Monthly TDS (₹)</Label>
                     <Input
                       id="etds"
+                      disabled={!!statutoryLock}
                       type="number"
                       min={0}
                       value={draft.monthly_tds}
@@ -488,11 +544,17 @@ export function EmployeeEditDialog({
                     someone else with salary permission approves them.
                   </p>
                 )}
+                {statutoryLock && (
+                  <p className="text-xs text-muted-foreground">
+                    {statutoryLock}
+                  </p>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="ebankname">Bank name</Label>
                     <Input
                       id="ebankname"
+                      disabled={!!statutoryLock}
                       value={draft.bank_name}
                       placeholder="e.g. HDFC Bank, ICICI Bank"
                       onChange={(e) =>
@@ -504,6 +566,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="ebankaccname">Account holder name</Label>
                     <Input
                       id="ebankaccname"
+                      disabled={!!statutoryLock}
                       value={draft.bank_account_holder_name}
                       placeholder="Name as registered on account"
                       onChange={(e) =>
@@ -518,6 +581,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="ebankacc">Bank account number</Label>
                     <Input
                       id="ebankacc"
+                      disabled={!!statutoryLock}
                       aria-invalid={
                         errors.bank_account_number ? true : undefined
                       }
@@ -543,6 +607,7 @@ export function EmployeeEditDialog({
                     <Label htmlFor="ebankifsc">IFSC code</Label>
                     <Input
                       id="ebankifsc"
+                      disabled={!!statutoryLock}
                       aria-invalid={errors.bank_ifsc ? true : undefined}
                       aria-describedby={
                         errors.bank_ifsc ? "ebankifsc-error" : undefined

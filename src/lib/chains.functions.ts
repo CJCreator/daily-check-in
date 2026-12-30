@@ -7,12 +7,14 @@
  * 3. Editing chains in ways that invalidate active requests without impact preview.
  */
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { Role } from "@/lib/roles";
 import { validateChain } from "@/lib/approval";
 import { requirePermission } from "@/lib/authz.server";
 import { dbError } from "@/lib/user-message";
+import { fields, parseInput } from "@/lib/validation";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -75,30 +77,38 @@ export const previewChainImpact = createServerFn({ method: "POST" })
     };
   });
 
+export type ApprovalChainInput = {
+  codeId: string;
+  teamId?: string | null;
+  chainId?: string | null;
+  stages: { approver_role: Role; timeout_days: number | null }[];
+};
+
+const timeoutDays = z
+  .number({ invalid_type_error: "Timeout must be a whole number of days." })
+  .int("Timeout must be a whole number of days.")
+  .min(0, "Timeout must be a whole number of days.")
+  .nullable();
+
+export function parseApprovalChainInput(input: ApprovalChainInput) {
+  if (!input?.codeId) throw new Error("Missing attendance code.");
+  if (!Array.isArray(input.stages) || input.stages.length === 0) {
+    throw new Error("At least one approval stage is required.");
+  }
+  return {
+    codeId: String(input.codeId),
+    teamId: input.teamId ? String(input.teamId) : null,
+    chainId: input.chainId ? String(input.chainId) : null,
+    stages: input.stages.map((s) => ({
+      approver_role: parseInput(fields.role())(s.approver_role),
+      timeout_days: parseInput(timeoutDays)(s.timeout_days),
+    })),
+  };
+}
+
 export const saveApprovalChain = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      codeId: string;
-      teamId?: string | null;
-      chainId?: string | null;
-      stages: { approver_role: Role; timeout_days: number | null }[];
-    }) => {
-      if (!input?.codeId) throw new Error("Missing attendance code.");
-      if (!Array.isArray(input.stages) || input.stages.length === 0) {
-        throw new Error("At least one approval stage is required.");
-      }
-      return {
-        codeId: String(input.codeId),
-        teamId: input.teamId ? String(input.teamId) : null,
-        chainId: input.chainId ? String(input.chainId) : null,
-        stages: input.stages.map((s) => ({
-          approver_role: s.approver_role,
-          timeout_days: s.timeout_days === null ? null : Number(s.timeout_days),
-        })),
-      };
-    },
-  )
+  .validator((input: ApprovalChainInput) => parseApprovalChainInput(input))
   .handler(async ({ data, context }) => {
     await requirePermission(
       context.supabase,
@@ -132,7 +142,10 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         query = query.is("team_id", null);
       }
 
-      const { data: existingChain } = await query.maybeSingle();
+      const { data: existingChain, error: existingChainErr } =
+        await query.maybeSingle();
+      if (existingChainErr)
+        throw dbError(existingChainErr, "Could not load approval chains.");
       if (existingChain) {
         chainId = existingChain.id;
       } else {
@@ -268,11 +281,14 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     const userId = context.userId;
 
     // Check for pending requests on this chain
-    const { count: pendingCount } = await db
+    const { count: pendingCount, error: pendingError } = await db
       .from("leave_requests")
       .select("id", { count: "exact", head: true })
       .eq("chain_id", data.chainId)
       .eq("status", "pending");
+
+    if (pendingError)
+      throw dbError(pendingError, "Could not check the pending requests.");
 
     if ((pendingCount ?? 0) > 0) {
       throw new Error(
@@ -281,10 +297,13 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     }
 
     // Delete stages then chain
-    await db
+    const { error: stagesError } = await db
       .from("approval_chain_stages")
       .delete()
       .eq("chain_id", data.chainId);
+
+    if (stagesError)
+      throw dbError(stagesError, "Could not delete approval chains.");
 
     const { error: delError } = await db
       .from("approval_chains")

@@ -91,11 +91,12 @@ export async function storeEmployeeDocument(
   if (type.requires_expiry && !input.expiresOn)
     throw new Error("This document type requires an expiry date.");
 
-  const { data: employee } = await db
+  const { data: employee, error: employeeErr } = await db
     .from("employees")
     .select("id")
     .eq("id", input.employeeId)
     .maybeSingle();
+  if (employeeErr) throw dbError(employeeErr, "Could not load the employee.");
   if (!employee) throw new Error("Employee not found.");
 
   const rawName = input.fileName?.trim() || title;
@@ -135,7 +136,11 @@ export async function storeEmployeeDocument(
     .select("id")
     .single();
   if (insertErr || !row) {
-    await db.storage.from(DOCUMENT_BUCKET).remove([storagePath]);
+    const { error: removeErr } = await db.storage
+      .from(DOCUMENT_BUCKET)
+      .remove([storagePath]);
+    if (removeErr)
+      console.error("Could not remove the orphaned document file", removeErr);
     throw new Error(
       `Could not record the document: ${insertErr?.message ?? "unknown error"}`,
     );
@@ -170,11 +175,12 @@ export async function archiveEmployeeDocument(
   db: AdminClient,
   args: { documentId: string; archivedBy: string; reason?: string | null },
 ): Promise<{ employeeId: string }> {
-  const { data: doc } = await db
+  const { data: doc, error: docErr } = await db
     .from("employee_documents")
     .select("id, employee_id, title, archived_at")
     .eq("id", args.documentId)
     .maybeSingle();
+  if (docErr) throw dbError(docErr, "Could not load employee documents.");
   if (!doc) throw new Error("Document not found.");
   if (doc.archived_at) throw new Error("This document is already archived.");
 
@@ -213,7 +219,7 @@ export async function userIdsWithOrgPermission(
   permission: string,
 ): Promise<string[]> {
   // role_permissions is not in the generated types, so the query is typed by hand.
-  const { data: grants } = (await (
+  const { data: grants, error: grantsErr } = (await (
     db as unknown as {
       from: (t: "role_permissions") => {
         select: (c: string) => {
@@ -224,7 +230,10 @@ export async function userIdsWithOrgPermission(
             eq: (
               c: string,
               v: string,
-            ) => PromiseLike<{ data: { role_key: string }[] | null }>;
+            ) => PromiseLike<{
+              data: { role_key: string }[] | null;
+              error: { code?: string | null; message?: string | null } | null;
+            }>;
           };
         };
       };
@@ -233,19 +242,26 @@ export async function userIdsWithOrgPermission(
     .from("role_permissions")
     .select("role_key")
     .eq("permission_key", permission)
-    .eq("scope", "org")) as { data: { role_key: string }[] | null };
+    .eq("scope", "org")) as {
+    data: { role_key: string }[] | null;
+    error: { code?: string | null; message?: string | null } | null;
+  };
+  if (grantsErr)
+    throw dbError(grantsErr, "Could not load the permission grants.");
   const roleKeys = [...new Set((grants ?? []).map((g) => g.role_key))];
   if (roleKeys.length === 0) return [];
-  const { data: holders } = await db
+  const { data: holders, error: holdersErr } = await db
     .from("user_roles")
     .select("user_id, role")
     .in("role", roleKeys as never[]);
+  if (holdersErr) throw dbError(holdersErr, "Could not load the role holders.");
   const userIds = [...new Set((holders ?? []).map((h) => h.user_id))];
   if (userIds.length === 0) return [];
-  const { data: people } = await db
+  const { data: people, error: peopleErr } = await db
     .from("employees")
     .select("user_id, active, offboarding_status")
     .in("user_id", userIds);
+  if (peopleErr) throw dbError(peopleErr, "Could not load the employees.");
   const blocked = new Set(
     (people ?? [])
       .filter(

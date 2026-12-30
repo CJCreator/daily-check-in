@@ -104,21 +104,23 @@ async function verifyHrOrSelf(
 ) {
   const { userId } = context;
   const db = await admin();
-  const { data: roleRows } = await db
+  const { data: roleRows, error: roleErr } = await db
     .from("user_roles")
     .select("role")
     .eq("user_id", userId);
+  if (roleErr) throw dbError(roleErr, "Could not load user roles.");
   const isHr = ((roleRows ?? []) as { role: Role }[]).some(
     (r) => r.role === "hr_admin",
   );
   if (isHr) return;
-  const { data: emp } = await db
+  const { data: emp, error: empErr } = await db
     .from("employees")
     .select(
       "id, offboarding_status, last_working_day, exit_date, alumni_access_until",
     )
     .eq("user_id", userId)
     .maybeSingle();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
   if (!emp || emp.id !== employeeId) {
     throw new Error(
       "You are not authorized to access this separation document.",
@@ -129,11 +131,13 @@ async function verifyHrOrSelf(
       "Your separation documents are not available until your Full & Final settlement is finalized.",
     );
   }
-  const { data: fnfSettings } = await db
+  const { data: fnfSettings, error: fnfSettingsErr } = await db
     .from("fnf_settings")
     .select("alumni_portal_days")
     .eq("id", 1)
     .maybeSingle();
+  if (fnfSettingsErr)
+    throw dbError(fnfSettingsErr, "Could not load fnf settings.");
   const allowedDays =
     fnfSettings?.alumni_portal_days ?? DEFAULT_FNF_SETTINGS.alumni_portal_days;
   if (!alumniWindowOpen(emp, allowedDays)) {
@@ -164,14 +168,17 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (empErr || !employee) return null;
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
+    if (!employee) return null;
 
     if (isArchivedStatus(employee.offboarding_status)) {
-      const { data: fnfSettings } = await db
+      const { data: fnfSettings, error: fnfSettingsErr } = await db
         .from("fnf_settings")
         .select("alumni_portal_days")
         .eq("id", 1)
         .maybeSingle();
+      if (fnfSettingsErr)
+        throw dbError(fnfSettingsErr, "Could not load fnf settings.");
       const allowedDays =
         fnfSettings?.alumni_portal_days ??
         DEFAULT_FNF_SETTINGS.alumni_portal_days;
@@ -185,7 +192,7 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
       }
     }
 
-    const { data: settlement } = await db
+    const { data: settlement, error: setErr } = await db
       .from("fnf_settlements")
       .select("*")
       .eq("employee_id", employee.id)
@@ -193,6 +200,7 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
 
     return {
       employee,
@@ -545,11 +553,13 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     const { assertNotOwnSettlement } = await import("@/lib/fnf.server");
     await assertNotOwnSettlement(db, data.employee_id, context.userId);
 
-    const { data: existingEmp } = await db
+    const { data: existingEmp, error: existingEmpErr } = await db
       .from("employees")
       .select("id, offboarding_status")
       .eq("id", data.employee_id)
-      .single();
+      .maybeSingle();
+    if (existingEmpErr)
+      throw dbError(existingEmpErr, "Could not load employee details.");
     if (!existingEmp) throw new Error("Employee not found.");
     if (isArchivedStatus(existingEmp.offboarding_status)) {
       throw new Error(
@@ -592,17 +602,24 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
     });
 
     // 3. Populate clearances from catalog if not already populated
-    const { data: existingClearances } = await db
+    const { data: existingClearances, error: existingClearErr } = await db
       .from("fnf_clearances")
       .select("id")
       .eq("settlement_id", settlement.id)
       .is("asset_assignment_id", null);
+    if (existingClearErr)
+      throw dbError(existingClearErr, "Could not load fnf clearances.");
 
     if (!existingClearances || existingClearances.length === 0) {
-      const { data: catalog } = await db
+      const { data: catalog, error: catalogErr } = await db
         .from("clearance_checkpoints_catalog")
         .select("*")
         .order("sort_order", { ascending: true });
+      if (catalogErr)
+        throw dbError(
+          catalogErr,
+          "Could not load clearance checkpoints catalog.",
+        );
 
       if (catalog && catalog.length > 0) {
         const rows = catalog.map((c) => ({
@@ -612,7 +629,11 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
           status: "pending",
           recovery_amount: 0,
         }));
-        await db.from("fnf_clearances").insert(rows);
+        const { error: insertErr } = await db
+          .from("fnf_clearances")
+          .insert(rows);
+        if (insertErr)
+          throw dbError(insertErr, "Could not save the fnf clearances.");
       }
     }
 
@@ -763,10 +784,11 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     }
 
     // Recalculate total asset recovery on settlement
-    const { data: allClearances } = await db
+    const { data: allClearances, error: allErr } = await db
       .from("fnf_clearances")
       .select("recovery_amount")
       .eq("settlement_id", data.settlement_id);
+    if (allErr) throw dbError(allErr, "Could not load fnf clearances.");
 
     const totalAssetRecovery = (allClearances ?? []).reduce(
       (sum, c) => sum + Number(c.recovery_amount || 0),
@@ -779,7 +801,7 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     }
 
     if (figuresChanged) {
-      await db
+      const { error: setUpdErr } = await db
         .from("fnf_settlements")
         .update({
           asset_recovery_amount: totalAssetRecovery,
@@ -788,6 +810,8 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
           updated_at: new Date().toISOString(),
         })
         .eq("id", data.settlement_id);
+      if (setUpdErr)
+        throw dbError(setUpdErr, "Could not update F&F settlements.");
     }
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -942,11 +966,12 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     if (updErr) throw dbError(updErr, "Could not update F&F settlements.");
 
     // 3. Advance employee status to settlement_drafted
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("id, offboarding_status")
       .eq("id", calculated.employee_id)
       .single();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
 
     if (isArchivedStatus(emp?.offboarding_status)) {
       throw new Error(
@@ -954,10 +979,12 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       );
     }
 
-    await db
+    const { error: statusErr } = await db
       .from("employees")
       .update({ offboarding_status: "settlement_drafted" })
       .eq("id", calculated.employee_id);
+    if (statusErr)
+      throw dbError(statusErr, "Could not update employee details.");
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     await recordCriticalAudit(db, {
@@ -1009,11 +1036,13 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
     // Wave 4: the preparer confirming their own settlement (payroll owner only) gives a reason,
     // stored while the row is still a draft (a settled row is locked). Before 0129 it is kept in
     // the audit log only. finalizeAndSettleFnfCore still decides whether the self-confirm is allowed.
-    const { data: current } = await db
+    const { data: current, error: currentErr } = await db
       .from("fnf_settlements")
       .select("*")
       .eq("id", data.settlement_id)
       .maybeSingle();
+    if (currentErr)
+      throw dbError(currentErr, "Could not load F&F settlements.");
     // The leaver never confirms their own exit, not even as the payroll owner. Checked before the
     // owner's reason is stored.
     if (current) {
@@ -1098,26 +1127,30 @@ export const renderFnfStatementPdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db
+    const { data: settlement, error: setErr } = await db
       .from("fnf_settlements")
       .select("*")
       .eq("id", data.settlement_id)
-      .single();
+      .maybeSingle();
+    if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
-    const { data: employee } = await db
+    const { data: employee, error: empErr } = await db
       .from("employees")
       .select("*")
       .eq("id", settlement.employee_id)
-      .single();
+      .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!employee)
       throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db
+    const { data: companyProfile, error: profileErr } = await db
       .from("company_profile")
       .select("*")
       .eq("id", 1)
       .maybeSingle();
+    if (profileErr)
+      throw dbError(profileErr, "Could not load the company profile.");
 
     const { buildPdf, loadLogoBytes } = await import("@/lib/pdf.server");
     const lines: PdfLine[] = [];
@@ -1306,26 +1339,30 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db
+    const { data: settlement, error: setErr } = await db
       .from("fnf_settlements")
       .select("*")
       .eq("id", data.settlement_id)
-      .single();
+      .maybeSingle();
+    if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
-    const { data: employee } = await db
+    const { data: employee, error: empErr } = await db
       .from("employees")
       .select("*")
       .eq("id", settlement.employee_id)
-      .single();
+      .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!employee)
       throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db
+    const { data: companyProfile, error: profileErr } = await db
       .from("company_profile")
       .select("*")
       .eq("id", 1)
       .maybeSingle();
+    if (profileErr)
+      throw dbError(profileErr, "Could not load the company profile.");
 
     const todayStr = formatLetterDate(new Date());
 
@@ -1367,10 +1404,12 @@ export const renderRelievingLetterPdf = createServerFn({ method: "POST" })
     lines.push({ kind: "gap", height: 8 });
     lines.push({ kind: "text", text: `Date: ${todayStr}`, size: 10 });
     lines.push({ kind: "gap", height: 6 });
-    const { data: clearanceRows } = await db
+    const { data: clearanceRows, error: clearanceRowsErr } = await db
       .from("fnf_clearances")
       .select("status")
       .eq("settlement_id", settlement.id);
+    if (clearanceRowsErr)
+      throw dbError(clearanceRowsErr, "Could not load fnf clearances.");
     const letter = buildRelievingLetterText({
       employeeName: employee.name,
       employeeCode: employee.employee_code,
@@ -1427,30 +1466,36 @@ export const renderNoDuesCertificatePdf = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: settlement } = await db
+    const { data: settlement, error: setErr } = await db
       .from("fnf_settlements")
       .select("*")
       .eq("id", data.settlement_id)
-      .single();
+      .maybeSingle();
+    if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
     if (!settlement) throw new Error("Settlement not found");
     await verifyHrOrSelf(context, settlement.employee_id, settlement);
 
-    const { data: employee } = await db
+    const { data: employee, error: empErr } = await db
       .from("employees")
       .select("*")
       .eq("id", settlement.employee_id)
-      .single();
+      .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!employee)
       throw new Error("Employee record not found for this settlement.");
-    const { data: companyProfile } = await db
+    const { data: companyProfile, error: profileErr } = await db
       .from("company_profile")
       .select("*")
       .eq("id", 1)
       .maybeSingle();
-    const { data: clearances } = await db
+    if (profileErr)
+      throw dbError(profileErr, "Could not load the company profile.");
+    const { data: clearances, error: clearancesErr } = await db
       .from("fnf_clearances")
       .select("*")
       .eq("settlement_id", settlement.id);
+    if (clearancesErr)
+      throw dbError(clearancesErr, "Could not load fnf clearances.");
 
     const todayStr = new Date().toLocaleDateString("en-IN", {
       day: "numeric",

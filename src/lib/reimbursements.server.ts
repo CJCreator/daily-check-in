@@ -106,11 +106,12 @@ export async function loadRunReimbursements(
 
 /** After a finalize: tell each employee which of their claims the run paid. */
 export async function notifyClaimsPaid(db: Db, runId: string): Promise<void> {
-  const { data } = await db
+  const { data, error } = await db
     .from("reimbursement_claims")
     .select("id, employee_id, amount")
     .eq("payroll_run_id", runId)
     .eq("status", "paid");
+  if (error) throw dbError(error, "Could not load the paid claims.");
   const claims = (data ?? []) as {
     id: string;
     employee_id: string;
@@ -136,11 +137,12 @@ export async function claimsPaidByRun(
   db: Db,
   runId: string,
 ): Promise<{ id: string; employee_id: string; amount: number | string }[]> {
-  const { data } = await db
+  const { data, error } = await db
     .from("reimbursement_claims")
     .select("id, employee_id, amount")
     .eq("payroll_run_id", runId)
     .eq("status", "paid");
+  if (error) throw dbError(error, "Could not load the paid claims.");
   return (data ?? []) as {
     id: string;
     employee_id: string;

@@ -212,11 +212,12 @@ async function myEmployeeId(
   supabase: UntypedDb,
   userId: string,
 ): Promise<string> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("employees")
     .select("id")
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load your employee record.");
   if (!data?.id)
     throw new Error("Your account isn't linked to an employee record.");
   return data.id as string;
@@ -272,11 +273,12 @@ export const listMyClaims = createServerFn({ method: "GET" })
 export const listClaimsToApprove = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ClaimRow[]> => {
-    const { data: me } = await context.supabase
+    const { data: me, error: meErr } = await context.supabase
       .from("employees")
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not load your employee record.");
     const all = await readClaims(context.supabase, true, (q) =>
       q.eq("status", "pending").order("created_at", { ascending: true }),
     );
@@ -541,11 +543,13 @@ export const submitClaim = createServerFn({ method: "POST" })
     });
 
     try {
-      const { data: me } = await db
+      const { data: me, error: meErr } = await db
         .from("employees")
         .select("name")
         .eq("id", employeeId)
         .maybeSingle();
+      // The claim is saved; a missing name only changes the notice text.
+      if (meErr) console.error("Could not load the claimant's name:", meErr);
       const { notifyClaimSubmitted } =
         await import("@/lib/reimbursements.server");
       await notifyClaimSubmitted(
@@ -761,9 +765,10 @@ export const saveClaimRules = createServerFn({ method: "POST" })
     const db = (await admin()) as UntypedDb;
     if (!(await claimRulesReady(db))) throw new Error(CLAIM_RULES_NOT_READY);
 
-    const { data: before } = await db
+    const { data: before, error: beforeErr } = await db
       .from("reimbursement_categories")
       .select("id, label, cap_amount, taxable");
+    if (beforeErr) throw dbError(beforeErr, "Could not load the claim rules.");
     const previous = new Map<string, CategoryDbRow>(
       rowsAs<CategoryDbRow>(before).map((c): [string, CategoryDbRow] => [
         c.id,
@@ -832,18 +837,22 @@ export const claimReceiptUrl = createServerFn({ method: "POST" })
     claimId: text(input?.claimId, "Claim", 60),
   }))
   .handler(async ({ data, context }) => {
-    const { data: claim } = await (context.supabase as UntypedDb)
+    const { data: claim, error: claimErr } = await (
+      context.supabase as UntypedDb
+    )
       .from("reimbursement_claims")
       .select("id, employee_id, receipt_document_id")
       .eq("id", data.claimId)
       .maybeSingle();
+    if (claimErr) throw dbError(claimErr, "Could not open the receipt.");
     if (!claim) throw new Error("You can't open this receipt.");
 
-    const { data: me } = await context.supabase
+    const { data: me, error: meErr } = await context.supabase
       .from("employees")
       .select("id")
       .eq("user_id", context.userId)
       .maybeSingle();
+    if (meErr) throw dbError(meErr, "Could not open the receipt.");
     const isOwner = me?.id === claim.employee_id;
     if (!isOwner) {
       const allowed =
@@ -858,11 +867,12 @@ export const claimReceiptUrl = createServerFn({ method: "POST" })
     }
 
     const db = await admin();
-    const { data: doc } = await db
+    const { data: doc, error: docErr } = await db
       .from("employee_documents")
       .select("id, storage_path, file_name")
       .eq("id", claim.receipt_document_id)
       .maybeSingle();
+    if (docErr) throw dbError(docErr, "Could not open the receipt.");
     if (!doc) throw new Error("The receipt could not be found.");
 
     if (!isOwner) {

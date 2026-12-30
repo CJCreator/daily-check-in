@@ -95,11 +95,12 @@ export const updateLetterTemplate = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireOrgPermission(context.supabase, "letters.issue", DENIED);
     const db = await admin();
-    const { data: before } = await db
+    const { data: before, error: beforeErr } = await db
       .from("letter_templates")
       .select("body, enabled")
       .eq("key", data.key)
       .maybeSingle();
+    if (beforeErr) throw dbError(beforeErr, "Could not load letter templates.");
     if (!before) throw new Error("That letter type has no template.");
     const { error } = await db
       .from("letter_templates")
@@ -196,13 +197,14 @@ export const issuedLetterDownloadUrl = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await requireOrgPermission(context.supabase, "letters.issue", DENIED);
     const db = await admin();
-    const { data: letter } = await db
+    const { data: letter, error: letterErr } = await db
       .from("issued_letters")
       .select(
         "id, employee_id, letter_number, document:employee_documents(storage_path, file_name)",
       )
       .eq("id", data.letterId)
       .maybeSingle();
+    if (letterErr) throw dbError(letterErr, "Could not load issued letters.");
     const doc = letter?.document as unknown as {
       storage_path: string;
       file_name: string;

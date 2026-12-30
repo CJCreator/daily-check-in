@@ -251,6 +251,12 @@ export function calculateAnnualIncomeTax(params: {
   declarations?: Partial<TaxDeclarations> | undefined;
   annualBasicWage?: number | undefined;
   annualHra?: number | undefined;
+  /**
+   * Months of the year paid by this employer (12 when left out). Basic and HRA cover only these
+   * months, so only their share of the year's rent counts. HRA from an earlier employer is left
+   * out: its exemption belongs in the earlier employer's own figures (Form 12B).
+   */
+  monthsPaidHere?: number | undefined;
   employerNps?: number | undefined; // Section 80CCD(2)
   /**
    * Professional Tax paid in the year. Deducted under section 16(iii) in the old regime only
@@ -264,6 +270,7 @@ export function calculateAnnualIncomeTax(params: {
     declarations,
     annualBasicWage = grossSalary * 0.5,
     annualHra = grossSalary * 0.2,
+    monthsPaidHere = 12,
     employerNps = 0,
     professionalTax = 0,
   } = params;
@@ -278,7 +285,10 @@ export function calculateAnnualIncomeTax(params: {
       hraExemption = calculateHraExemption({
         annualHra,
         annualBasic: annualBasicWage,
-        annualRentPaid: declarations.annual_rent_paid,
+        annualRentPaid:
+          (declarations.annual_rent_paid *
+            Math.min(12, Math.max(0, monthsPaidHere))) /
+          12,
         isMetro: declarations.metro_city,
       });
     }
@@ -394,6 +404,15 @@ export function calculateProjectedMonthlyTds(params: {
   declarations?: Partial<TaxDeclarations> | undefined;
   basicWageMonthly?: number | undefined;
   hraMonthly?: number | undefined;
+  /**
+   * Basic and HRA already paid this financial year (before this month). When given, the year's
+   * basic and HRA are projected like gross: paid so far + this month's x months remaining.
+   * When left out, the month's figure x 12 is used (year-end callers pass the year's total / 12).
+   */
+  ytdBasic?: number | undefined;
+  ytdHra?: number | undefined;
+  /** See calculateAnnualIncomeTax. */
+  monthsPaidHere?: number | undefined;
   employerNpsMonthly?: number | undefined;
   /** Professional Tax already deducted this financial year (before this month). */
   ytdPt?: number | undefined;
@@ -412,6 +431,9 @@ export function calculateProjectedMonthlyTds(params: {
     declarations,
     basicWageMonthly,
     hraMonthly,
+    ytdBasic,
+    ytdHra,
+    monthsPaidHere,
     employerNpsMonthly = 0,
     ytdPt = 0,
     ptMonthly = 0,
@@ -472,10 +494,14 @@ export function calculateProjectedMonthlyTds(params: {
 
   const basicMonthly =
     basicWageMonthly !== undefined ? basicWageMonthly : currentMonthGross * 0.5;
-  const annualBasic = basicMonthly * 12;
+  const annualBasic =
+    ytdBasic !== undefined
+      ? ytdBasic + basicMonthly * monthsRemaining
+      : basicMonthly * 12;
 
   const hraM = hraMonthly !== undefined ? hraMonthly : currentMonthGross * 0.2;
-  const annualHra = hraM * 12;
+  const annualHra =
+    ytdHra !== undefined ? ytdHra + hraM * monthsRemaining : hraM * 12;
 
   const annualTaxResult = calculateAnnualIncomeTax({
     grossSalary: projectedAnnualGross,
@@ -483,6 +509,7 @@ export function calculateProjectedMonthlyTds(params: {
     declarations: effectiveDeclarations,
     annualBasicWage: annualBasic,
     annualHra,
+    monthsPaidHere,
     employerNps: employerNpsMonthly * 12,
     // Old regime only (section 16(iii)); calculateAnnualIncomeTax ignores it under the new regime.
     professionalTax: ytdPt + ptMonthly * monthsRemaining,
@@ -600,6 +627,8 @@ export function generateForm16Data(params: {
   ytdHra: number;
   ytdPt: number;
   ytdTds: number;
+  /** See calculateAnnualIncomeTax. */
+  monthsPaidHere?: number | undefined;
   declarations?: Partial<TaxDeclarations> | undefined;
   employerNps?: number | undefined;
 }): Form16Document {
@@ -611,6 +640,7 @@ export function generateForm16Data(params: {
     ytdHra,
     ytdPt,
     ytdTds,
+    monthsPaidHere,
     declarations,
     employerNps = 0,
   } = params;
@@ -621,6 +651,7 @@ export function generateForm16Data(params: {
     declarations,
     annualBasicWage: ytdBasic,
     annualHra: ytdHra,
+    monthsPaidHere,
     employerNps,
     professionalTax: ytdPt,
   });

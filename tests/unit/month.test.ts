@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 
 import {
   currentMonthKey,
+  daysInMonth,
   isValidMonthKey,
   monthKey,
   monthLabel,
+  monthRange,
+  monthStart,
   previousMonthKey,
   sanitizeMonthParam,
   shiftMonth,
@@ -43,12 +46,35 @@ test("FE-08: sanitizeMonthParam keeps valid keys and drops everything else", () 
 });
 
 test("FE-08: a malformed month never reaches date formatting as Invalid Date", () => {
-  // Before the fix, monthLabel("abc") threw a RangeError from date-fns format.
+  // A malformed key used to throw a RangeError from date-fns format.
   assert.doesNotThrow(() => monthLabel(currentMonthKey()));
   assert.equal(
     sanitizeMonthParam("abc") ?? currentMonthKey(),
     currentMonthKey(),
   );
+});
+
+test("month helpers: a leap February ends on the 29th", () => {
+  assert.deepEqual(monthRange("2028-02"), {
+    from: "2028-02-01",
+    to: "2028-02-29",
+  });
+});
+
+test("month helpers: shifting back across a year keeps the month", () => {
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+});
+
+test("month helpers: the label is the English month name and year", () => {
+  assert.equal(monthLabel("2026-08"), "August 2026");
+});
+
+test("month helpers: February has 28 days in a common year", () => {
+  assert.equal(daysInMonth("2026-02").length, 28);
+});
+
+test("month helpers: a malformed key throws instead of returning a bad date", () => {
+  assert.throws(() => monthStart("abc"), RangeError);
 });
 
 test("FE-46: self-punch eligibility keeps the existing check order and messages", () => {

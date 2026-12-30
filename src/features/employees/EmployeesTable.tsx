@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { MoreHorizontal, Users } from "lucide-react";
 import { toast } from "sonner";
 
+import { useWindowedRows } from "@/hooks/useWindowedRows";
 import { StatusChip } from "@/components/StatusChip";
 import { Button } from "@/components/ui/button";
 import { DataTableFrame } from "@/components/ui/data-table-frame";
@@ -162,70 +163,22 @@ export function EmployeesTable({
     setExitAction({ kind, employee });
   };
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(600);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    setViewportHeight(el.clientHeight || 600);
-
-    let frameId: number | null = null;
-    const onScroll = () => {
-      if (frameId !== null) return;
-      frameId = requestAnimationFrame(() => {
-        frameId = null;
-        setScrollTop(el.scrollTop);
-      });
-    };
-
-    const onResize = () => {
-      setViewportHeight(el.clientHeight || 600);
-    };
-    const observer =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(onResize)
-        : null;
-    if (observer) {
-      observer.observe(el);
-    } else {
-      window.addEventListener("resize", onResize);
-    }
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      if (observer) {
-        observer.disconnect();
-      } else {
-        window.removeEventListener("resize", onResize);
-      }
-      if (frameId !== null) cancelAnimationFrame(frameId);
-    };
-  }, []);
-
-  const OVERSCAN = 10;
   // Rows are taller on phones (44px buttons), so the real height is measured
   // from a rendered row instead of assumed.
-  const [ROW_HEIGHT, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
-  const totalRows = filteredEmployees.length;
-  const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endIndex = Math.min(
-    totalRows,
-    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
-  );
-  const topSpacerHeight = startIndex * ROW_HEIGHT;
-  const bottomSpacerHeight = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
-
-  const visibleRows = useMemo(() => {
-    return filteredEmployees.slice(startIndex, endIndex);
-  }, [filteredEmployees, startIndex, endIndex]);
+  const [rowHeight, setRowHeight] = useState(DEFAULT_ROW_HEIGHT);
+  const {
+    containerRef,
+    container,
+    viewportHeight,
+    visibleRows,
+    topSpacerHeight,
+    bottomSpacerHeight,
+  } = useWindowedRows(filteredEmployees, rowHeight);
 
   const measuredRows = visibleRows.length;
   useEffect(() => {
     const measure = () => {
-      const row = containerRef.current?.querySelector<HTMLElement>(
+      const row = container?.querySelector<HTMLElement>(
         "tr[data-employee-row]",
       );
       const height = row?.getBoundingClientRect().height ?? 0;
@@ -238,7 +191,7 @@ export function EmployeesTable({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [measuredRows, viewportHeight]);
+  }, [container, measuredRows, viewportHeight]);
 
   const totalColumns = isHr ? 11 : 10;
 

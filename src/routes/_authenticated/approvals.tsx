@@ -37,13 +37,6 @@ export const Route = createFileRoute("/_authenticated/approvals")({
         name: "description",
         content: "Review and sign off leave requests waiting at your stage.",
       },
-      { property: "og:title", content: "Approvals" },
-      {
-        property: "og:description",
-        content: "Leave requests waiting for your decision.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   // ?request=<id> opens and highlights that request (deep link from Home).
@@ -272,6 +265,7 @@ function ApprovalsPage() {
         batchApproveComment={batchApproveComment}
         setBatchApproveComment={setBatchApproveComment}
         batchAct={batchAct}
+        checkCoverageConflict={checkCoverageConflict}
       />
 
       <CancellationSection

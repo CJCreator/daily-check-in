@@ -20,6 +20,7 @@ import type { Employee } from "@/lib/data";
 import { isoDate, monthLabel } from "@/lib/month";
 import { cn } from "@/lib/utils";
 
+import { dayLabel, dayState, dayText } from "./cell-display";
 import type { Cell } from "./types";
 
 export interface ReportCellTarget {
@@ -45,7 +46,7 @@ interface ReportDialogsProps {
   teamById: Map<string, string>;
   month: string;
   days: Date[];
-  grid: Map<string, Map<string, Cell>>;
+  grid: Map<string, Map<string, Cell[]>>;
   isLocked: (employeeId: string, date: string) => boolean;
   canEdit: (employeeId: string, date: string) => boolean;
   today: string;
@@ -225,14 +226,16 @@ export function ReportDialogs({
             {days.map((d) => {
               if (!drawerEmployee) return null;
               const date = isoDate(d);
-              const cellValue = grid.get(drawerEmployee.id)?.get(date);
-              const code = cellValue
-                ? codeById.get(cellValue.codeId)
+              const cells = grid.get(drawerEmployee.id)?.get(date);
+              const code = cells?.[0]
+                ? codeById.get(cells[0].codeId)
                 : undefined;
+              const leaveRequestId =
+                cells?.find((c) => c.leaveRequestId)?.leaveRequestId ?? null;
               const locked = isLocked(drawerEmployee.id, date);
               const canEditCell = canEdit(drawerEmployee.id, date);
               const future = date > today;
-              const state = cellValue?.state ?? null;
+              const state = cells?.length ? dayState(cells) : null;
               const weekday = d.toLocaleDateString("en-IN", {
                 weekday: "short",
               });
@@ -248,7 +251,7 @@ export function ReportDialogs({
                       employeeId: drawerEmployee.id,
                       date,
                       name: drawerEmployee.name,
-                      leaveRequestId: cellValue?.leaveRequestId ?? null,
+                      leaveRequestId,
                     });
                   }}
                   className={cn(
@@ -276,7 +279,7 @@ export function ReportDialogs({
                           neutralCellClass(state),
                         )}
                       >
-                        {code.short_code} — {code.label}
+                        {dayText(cells, codeById)} — {dayLabel(cells, codeById)}
                       </span>
                     ) : (
                       <span className="text-xs text-muted-foreground">

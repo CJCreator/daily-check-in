@@ -22,6 +22,12 @@ export const Route = createFileRoute("/api/public/cron/offboarding-advance")({
             supabaseAdmin,
             today,
           );
+          // The people were moved already; the asset sync failure is raised only after all of them.
+          if (result.assetSyncFailed > 0) {
+            throw new Error(
+              `Asset clearance sync failed for ${result.assetSyncFailed} of ${result.advanced} people`,
+            );
+          }
 
           return {
             itemsProcessed: result.advanced,

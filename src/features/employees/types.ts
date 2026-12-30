@@ -32,6 +32,11 @@ export type Draft = {
   initial_team_id: string;
   /** False when the viewer may not move this person between teams. */
   can_edit_team: boolean;
+  /**
+   * False when the statutory details (PAN, UAN, ESI, TDS, bank) were not loaded for this person.
+   * Those fields are then left out of the save, so blanks never overwrite stored values.
+   */
+  statutory_loaded: boolean;
 };
 
 export const ASSIGNEE_ROLES: Role[] = [

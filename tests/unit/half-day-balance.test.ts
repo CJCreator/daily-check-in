@@ -304,6 +304,77 @@ describe("Overriding a day with two half-day rows", () => {
   });
 });
 
+describe("Overriding a pending leave day", () => {
+  it("does not give back a day that was never deducted", async () => {
+    const { dayOverrideBalanceMoves } =
+      await import("@/lib/approvals.functions");
+    const codeById = new Map<
+      string,
+      { id: string; short_code: string; requires_approval: boolean }
+    >([
+      [CL, { id: CL, short_code: "CL", requires_approval: true }],
+      ["code-p", { id: "code-p", short_code: "P", requires_approval: false }],
+    ]);
+    const none = { requestIds: new Set<string>(), codeIds: new Set<string>() };
+    // A pending request's row is stored as 'applied' and its balance moves only on approval.
+    const pending = dayOverrideBalanceMoves(
+      [
+        {
+          code_id: CL,
+          leave_request_id: "req-pending",
+          slot: "full_day",
+          approval_state: "applied",
+        },
+      ],
+      { id: "code-p", shortCode: "P", requiresApproval: false },
+      codeById,
+      none,
+    );
+    expect(pending).toEqual({ restores: [], consume: null });
+  });
+
+  it("still gives back an approved leave and a row an earlier override wrote", async () => {
+    const { dayOverrideBalanceMoves } =
+      await import("@/lib/approvals.functions");
+    const codeById = new Map<
+      string,
+      { id: string; short_code: string; requires_approval: boolean }
+    >([
+      [CL, { id: CL, short_code: "CL", requires_approval: true }],
+      ["code-p", { id: "code-p", short_code: "P", requires_approval: false }],
+    ]);
+    const none = { requestIds: new Set<string>(), codeIds: new Set<string>() };
+    const approved = dayOverrideBalanceMoves(
+      [
+        {
+          code_id: CL,
+          leave_request_id: "req-approved",
+          slot: "full_day",
+          approval_state: "approved",
+        },
+      ],
+      { id: "code-p", shortCode: "P", requiresApproval: false },
+      codeById,
+      none,
+    );
+    expect(approved.restores).toEqual([{ codeId: CL, days: 1 }]);
+    const earlierOverride = dayOverrideBalanceMoves(
+      [
+        {
+          code_id: CL,
+          leave_request_id: null,
+          slot: "full_day",
+          approval_state: "approved",
+        },
+      ],
+      { id: "code-p", shortCode: "P", requiresApproval: false },
+      codeById,
+      none,
+    );
+    expect(earlierOverride.restores).toEqual([{ codeId: CL, days: 1 }]);
+  });
+});
+
 describe("Leave before the join date is refused on the server", () => {
   it("refuses a request that starts before the employee joined, in plain English", async () => {
     const { submitLeaveRequestRangeCore } =

@@ -1031,6 +1031,11 @@ export function computePayslip(input: {
     regime: TaxRegime;
     ytdGross?: number;
     ytdTdsDeducted?: number;
+    /** Basic and HRA paid earlier this financial year; projected the same way as gross. */
+    ytdBasic?: number;
+    ytdHra?: number;
+    /** Months of the year paid by this employer; limits the rent counted for HRA. */
+    monthsPaidHere?: number;
     monthsCompleted?: number;
     declarations?: Partial<TaxDeclarations>;
     employerNpsMonthly?: number;
@@ -1515,6 +1520,9 @@ export function computePayslip(input: {
       declarations: input.taxProfile.declarations,
       basicWageMonthly: basicWage,
       hraMonthly: hra,
+      ytdBasic: input.taxProfile.ytdBasic,
+      ytdHra: input.taxProfile.ytdHra,
+      monthsPaidHere: input.taxProfile.monthsPaidHere,
       employerNpsMonthly: input.taxProfile.employerNpsMonthly ?? 0,
       ...(input.taxProfile.ytdPt !== undefined
         ? { ytdPt: Number(input.taxProfile.ytdPt) || 0, ptMonthly: ptForTax }

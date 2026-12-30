@@ -39,10 +39,6 @@ async function admin(): Promise<AdminClient> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
 
-const ROLE = z.enum(["employee", "team_lead", "manager", "hr_admin", "admin"], {
-  errorMap: () => ({ message: "Invalid role." }),
-});
-
 const ACCESS_DENIED = "You do not have access to Roles & access.";
 const HISTORY_DENIED = "Only people who can assign roles can read the history.";
 
@@ -163,7 +159,7 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
     parseInput(
       z.object({
         employeeId: fields.id("Employee"),
-        role: ROLE,
+        role: fields.role(),
         action: z.enum(["grant", "revoke"]),
         reason: z.string().max(500, "The reason is too long.").optional(),
       }),

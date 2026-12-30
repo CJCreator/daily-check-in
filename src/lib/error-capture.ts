@@ -1,6 +1,8 @@
 // Captures the original Error out-of-band so server.ts can recover the stack
 // when h3 has already swallowed the throw into a generic 500 Response.
 
+import { createReporter } from "./error-report";
+
 let lastCapturedError: { error: unknown; at: number } | undefined;
 const TTL_MS = 5_000;
 
@@ -56,6 +58,35 @@ function isErrorLike(value: unknown): value is Error {
   return value instanceof Error;
 }
 
+const report = createReporter(process.env["SENTRY_DSN"]);
+
+/**
+ * What is worth reporting out of one console.error argument, or null. A plain Error logged on its own
+ * is skipped: that is how the framework logs our messages to the person ("Pick a month."). dbError
+ * logs the real database failure separately as text, from which only the code is taken.
+ */
+export function reportableError(arg: unknown, alone: boolean): unknown {
+  if (typeof arg === "string") {
+    const code = /^\[dbError\] code=([A-Z0-9_]+)/.exec(arg)?.[1];
+    if (!code) return null;
+    const error = Object.assign(new Error("database error"), { code });
+    error.name = "DatabaseError";
+    return error;
+  }
+  if (!isErrorLike(arg)) return null;
+  return alone && arg.name === "Error" && arg.cause === undefined ? null : arg;
+}
+
+/** Vercel may freeze the function once the response is sent, so it is told to wait for the report. */
+function keepAlive(work: Promise<void>) {
+  const vercel = (globalThis as Record<symbol, unknown>)[
+    Symbol.for("@vercel/request-context")
+  ] as
+    | { get?: () => { waitUntil?: (p: Promise<void>) => void } | undefined }
+    | undefined;
+  vercel?.get?.()?.waitUntil?.(work);
+}
+
 // Wrap console.error so errors logged by any layer — including h3's internal
 // unhandled-error logging, which this file cannot hook directly — are both
 // recorded for consumeLastCapturedError and expanded before serialization.
@@ -67,6 +98,10 @@ console.error = (...args: unknown[]) => {
     return describeError(arg);
   });
   originalConsoleError(...expanded);
+  for (const arg of args) {
+    const error = reportableError(arg, args.length === 1);
+    if (error) keepAlive(report(error, { where: "server" }));
+  }
 };
 
 if (typeof globalThis.addEventListener === "function") {

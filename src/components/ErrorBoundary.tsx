@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { reportClientError } from "@/lib/report-client-error";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -65,6 +66,7 @@ export class ErrorBoundary extends Component<
       timestamp,
     });
 
+    reportClientError(error, boundaryName);
     this.props.onError?.(error, errorInfo);
   }
 

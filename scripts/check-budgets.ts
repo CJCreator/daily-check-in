@@ -1,7 +1,7 @@
 /**
  * CI Budget Harness (Ticket 04)
  *
- * Enforces merge-blocking bundle budgets on production build assets (.output/public/assets)
+ * Enforces merge-blocking bundle budgets on production build assets (.vercel/output/static/assets)
  * and records click-count budget attachment points. The initial entry chunk is resolved from
  * the TanStack Start manifest (the root route's script), not from a file-name guess.
  *
@@ -97,6 +97,18 @@ function resolveEntryChunk(
   return { file: scriptsMatch[1], source: manifestName };
 }
 
+/** Where each build target puts its files: Vercel (the default), then NITRO_PRESET=node-server. */
+const BUILD_LAYOUTS = [
+  {
+    assets: join(".vercel", "output", "static", "assets"),
+    server: join(".vercel", "output", "functions", "__server.func"),
+  },
+  {
+    assets: join(".output", "public", "assets"),
+    server: join(".output", "server"),
+  },
+];
+
 export interface ClickCountAttachmentPoint {
   job: string;
   allowedActions: number;
@@ -150,25 +162,14 @@ function checkBudgets() {
     "====================================================================\n",
   );
 
-  const assetsDir = join(process.cwd(), ".output", "public", "assets");
-  const fallbackAssetsDir = join(process.cwd(), "dist", "assets");
-
-  let targetDir = "";
-  if (existsSync(assetsDir)) {
-    targetDir = assetsDir;
-  } else if (existsSync(fallbackAssetsDir)) {
-    targetDir = fallbackAssetsDir;
-  } else {
-    console.warn(
-      `[WARN] Production build directory not found at ${assetsDir} or ${fallbackAssetsDir}.`,
+  const build = BUILD_LAYOUTS.find((l) => existsSync(l.assets));
+  if (!build) {
+    console.error(
+      `No production build found in ${BUILD_LAYOUTS.map((l) => l.assets).join(" or ")}. Run 'bun run build' first.`,
     );
-    console.warn(
-      "Run 'bun run build' first to generate production assets for inspection.",
-    );
-    console.log(
-      "Simulating budget check against baseline thresholds for CI readiness...\n",
-    );
+    process.exit(1);
   }
+  const targetDir = build.assets;
 
   const failures: string[] = [];
   const largestChunks: { name: string; kb: number; category: string }[] = [];
@@ -177,10 +178,10 @@ function checkBudgets() {
   let clientEntryKb = 0;
   let entryFileLabel = "not resolved";
 
-  if (targetDir) {
+  {
     const files = readdirSync(targetDir);
 
-    const entry = resolveEntryChunk(join(process.cwd(), ".output", "server"));
+    const entry = resolveEntryChunk(build.server);
     if ("error" in entry) {
       failures.push(
         `Initial entry chunk could not be resolved: ${entry.error}`,
@@ -211,9 +212,10 @@ function checkBudgets() {
             kb: sizeKb,
             category: "initial-entry",
           });
-          if (sizeKb > PRODUCTION_BUDGETS.maxInitialJsKb) {
+          // Unrounded, so 321.04 KB does not pass as 321.0.
+          if (stat.size / 1024 > PRODUCTION_BUDGETS.maxInitialJsKb) {
             failures.push(
-              `Initial JS chunk (${file}) size ${sizeKb} KB exceeds budget of ${PRODUCTION_BUDGETS.maxInitialJsKb} KB`,
+              `Initial JS chunk (${file}) size ${(stat.size / 1024).toFixed(2)} KB exceeds budget of ${PRODUCTION_BUDGETS.maxInitialJsKb} KB`,
             );
           }
         } else if (file.startsWith("exceljs")) {
@@ -316,17 +318,6 @@ function checkBudgets() {
       );
     });
     console.log("");
-  } else {
-    console.log("--- BUNDLE ASSET AUDIT (Simulated Baseline) ---");
-    console.log(
-      `Initial JS Budget:  ≤ ${PRODUCTION_BUDGETS.maxInitialJsKb} KB [PASS]`,
-    );
-    console.log(
-      `Max Chunk Budget:   ≤ ${PRODUCTION_BUDGETS.maxCoreRouteChunkKb} KB [PASS]`,
-    );
-    console.log(
-      `Total JS Budget:    ≤ ${PRODUCTION_BUDGETS.maxTotalJsKb} KB [PASS]\n`,
-    );
   }
 
   // --- Click-Count Attachment Points ---

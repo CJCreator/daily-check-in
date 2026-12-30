@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isIsoDate } from "@/lib/onboarding-checklist";
+
 /**
  * Shared input validation for server functions. Define the rules once as a zod schema and
  * pass `parseInput(schema)` to `.validator(...)`, instead of hand-writing `if` checks per
@@ -19,7 +21,22 @@ export const fields = {
       .regex(
         /^\d{4}-\d{2}-\d{2}$/,
         `${label} must be a valid date (YYYY-MM-DD).`,
-      ),
+      )
+      .refine(isIsoDate, `${label} must be a valid date (YYYY-MM-DD).`),
+  role: () =>
+    z.enum(["employee", "team_lead", "manager", "hr_admin", "admin"], {
+      errorMap: () => ({ message: "Invalid role." }),
+    }),
+  /** A finite amount from 0 to 1,000,000,000. Never coerces "" or null to 0. */
+  money: (label: string) =>
+    z
+      .number({
+        required_error: `Enter ${label} as a number.`,
+        invalid_type_error: `Enter ${label} as a number.`,
+      })
+      .finite(`Enter ${label} as a number.`)
+      .min(0, `${label} cannot be negative.`)
+      .max(1_000_000_000, `${label} is too large.`),
   requiredText: (label: string) =>
     z
       .string({ required_error: `${label} is required.` })

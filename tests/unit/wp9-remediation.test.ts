@@ -212,7 +212,6 @@ describe("WP9 Remediation Suite (F12, F13, F49, F52, F60, F63, F64)", () => {
         "src/routes/_authenticated/system-health.tsx",
         "src/features/system-health/SweepsTab.tsx",
         "src/features/system-health/DbHealthTab.tsx",
-        "src/features/system-health/PerformanceTab.tsx",
       ]
         .map((p) => fs.readFileSync(path.resolve(process.cwd(), p), "utf8"))
         .join("\n");

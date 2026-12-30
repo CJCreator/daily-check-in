@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { StatRow, Stat } from "@/components/ui/stat-row";
 import {
   formatDays,
-  summarize,
+  summarizeEntries,
   SUMMARY_COLUMNS,
   type AttendanceEntry,
 } from "@/lib/attendance";
@@ -69,13 +69,6 @@ export const Route = createFileRoute("/_authenticated/mark")({
         content:
           "Review your monthly attendance history, calendar and work session timeline.",
       },
-      { property: "og:title", content: "Attendance calendar and timeline" },
-      {
-        property: "og:description",
-        content: "Monthly attendance calendar, work sessions and summaries.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: MarkPage,
@@ -146,10 +139,21 @@ function MarkPage() {
   };
 
   const codeById = useMemo(() => new Map(codes.map((c) => [c.id, c])), [codes]);
-  const entryByDate = useMemo(
-    () => new Map(entries.map((e) => [e.date, e])),
-    [entries],
-  );
+  // A day can hold two half-day rows; the first half stands for the day.
+  const entryByDate = useMemo(() => {
+    const byDate = new Map<string, AttendanceEntry>();
+    for (const e of entries) {
+      const held = byDate.get(e.date);
+      if (
+        !held ||
+        (e.slot === "second_half" ? 1 : 0) <
+          (held.slot === "second_half" ? 1 : 0)
+      ) {
+        byDate.set(e.date, e);
+      }
+    }
+    return byDate;
+  }, [entries]);
   const activeCodes = codes.filter((c) => !c.archived);
   const today = getTodayInIst();
 
@@ -166,11 +170,13 @@ function MarkPage() {
   /** Only approved days count towards the month-to-date totals. */
   const summary = useMemo(
     () =>
-      summarize(
+      summarizeEntries(
         entries
           .filter((e) => (e.approval_state ?? "approved") === "approved")
-          .map((e) => codeById.get(e.code_id)?.short_code)
-          .filter((c): c is string => !!c),
+          .flatMap((e) => {
+            const code = codeById.get(e.code_id)?.short_code;
+            return code ? [{ code, slot: e.slot }] : [];
+          }),
       ),
     [entries, codeById],
   );
@@ -229,7 +235,10 @@ function MarkPage() {
       const previous = queryClient.getQueryData<AttendanceEntry[]>(queryKey);
 
       if (previous) {
-        const idx = previous.findIndex((e) => e.date === date);
+        // Match the half too, so marking one half leaves the other half alone.
+        const sameSlot = (e: AttendanceEntry) =>
+          (e.slot ?? "full_day") === (slot ?? "full_day");
+        const idx = previous.findIndex((e) => e.date === date && sameSlot(e));
         let updated: AttendanceEntry[];
         if (idx >= 0) {
           updated = [...previous];

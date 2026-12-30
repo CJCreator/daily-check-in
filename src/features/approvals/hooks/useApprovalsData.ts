@@ -16,8 +16,9 @@ import {
   meQuery,
   pendingCompOffCreditsQuery,
   policyWarningThresholdsQuery,
+  requestQueueQuery,
+  requestsInMonthsQuery,
   rolesQuery,
-  scopedRequestsQuery,
   teamsQuery,
 } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
@@ -32,6 +33,18 @@ export interface QueueState {
   refetch: () => unknown;
 }
 
+/**
+ * Whether the months read is still not loaded. keepPreviousData can serve the
+ * earlier months' rows as placeholder data with isPending false, and an empty
+ * placeholder means the real rows are not in yet.
+ */
+export function monthsReadPending(
+  read: { isPending: boolean; isPlaceholderData: boolean },
+  rows: readonly unknown[],
+): boolean {
+  return read.isPending || (read.isPlaceholderData && rows.length === 0);
+}
+
 export function useApprovalsData(hiddenIds: Set<string>) {
   const meResult = useQuery(meQuery);
   const { data: me } = meResult;
@@ -43,8 +56,19 @@ export function useApprovalsData(hiddenIds: Set<string>) {
   const { data: managerLinks = [] } = useQuery(managerLinksQuery);
   const chainsResult = useQuery(chainsQuery);
   const { data: chains = [] } = chainsResult;
-  const requestsResult = useQuery(scopedRequestsQuery);
+  const requestsResult = useQuery(requestQueueQuery);
   const { data: requests = [] } = requestsResult;
+  // Months of the queue: coverage and monthly counts need every pending or approved request in them.
+  const months = useMemo(
+    () => [...new Set(requests.map((r) => r.date.slice(0, 7)))].sort(),
+    [requests],
+  );
+  // Until the queue has loaded, months is [] and the read must not run (and cache []) for it.
+  const monthsResult = useQuery({
+    ...requestsInMonthsQuery(months),
+    enabled: requestsResult.isSuccess,
+  });
+  const { data: monthRequests = [] } = monthsResult;
   const { data: policyThresholds = [] } = useQuery(
     policyWarningThresholdsQuery,
   );
@@ -160,7 +184,7 @@ export function useApprovalsData(hiddenIds: Set<string>) {
 
   const teamDateLeavesMap = useMemo(() => {
     const map = new Map<string, Set<string>>();
-    for (const r of requests) {
+    for (const r of monthRequests) {
       if (r.status !== "pending" && r.status !== "approved") continue;
       const teamId = employeeTeamMap.get(r.employee_id);
       if (!teamId) continue;
@@ -173,7 +197,7 @@ export function useApprovalsData(hiddenIds: Set<string>) {
       set.add(r.employee_id);
     }
     return map;
-  }, [requests, employeeTeamMap]);
+  }, [monthRequests, employeeTeamMap]);
 
   const checkCoverageConflict = useCallback(
     (req: { employee_id: string; date: string }) => {
@@ -193,14 +217,14 @@ export function useApprovalsData(hiddenIds: Set<string>) {
   // Pre-indexed monthly code counts for policy advisory warnings
   const monthlyCodeCountMap = useMemo(() => {
     const map = new Map<string, number>();
-    for (const r of requests) {
+    for (const r of monthRequests) {
       if (r.status !== "pending" && r.status !== "approved") continue;
       const monthKey = r.date.slice(0, 7);
       const key = `${r.employee_id}|${r.code_id}|${monthKey}`;
       map.set(key, (map.get(key) ?? 0) + 1);
     }
     return map;
-  }, [requests]);
+  }, [monthRequests]);
 
   const policyAdvisoryFor = useCallback(
     (request: { employee_id: string; code_id: string; date: string }) => {
@@ -328,10 +352,16 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     employeesResult,
     chainsResult,
     requestsResult,
+    monthsResult,
   ];
+  // A failed queue read leaves the months read disabled and pending, so an error is shown first.
+  const queueIsError = queueQueries.some((q) => q.isError);
   const queueState: QueueState = {
-    isPending: queueQueries.some((q) => q.isPending),
-    isError: queueQueries.some((q) => q.isError),
+    isPending:
+      !queueIsError &&
+      (queueQueries.some((q) => q.isPending) ||
+        monthsReadPending(monthsResult, monthRequests)),
+    isError: queueIsError,
     error: queueQueries.find((q) => q.isError)?.error,
     refetch: () => Promise.all(queueQueries.map((q) => q.refetch())),
   };

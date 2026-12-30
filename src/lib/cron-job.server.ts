@@ -56,7 +56,7 @@ async function databaseSecretMatches(
   name: string,
   provided: string | null,
 ): Promise<boolean> {
-  const { data } = await (
+  const { data, error } = await (
     client as {
       from: (table: "cron_secrets") => {
         select: (columns: "token") => {
@@ -64,7 +64,7 @@ async function databaseSecretMatches(
             column: "name",
             value: string,
           ) => {
-            maybeSingle: () => PromiseLike<{ data: unknown }>;
+            maybeSingle: () => PromiseLike<{ data: unknown; error?: unknown }>;
           };
         };
       };
@@ -74,6 +74,8 @@ async function databaseSecretMatches(
     .select("token")
     .eq("name", name)
     .maybeSingle();
+  // A read that fails is not "no secret": the caller must not treat it as authorised.
+  if (error) throw new Error("Could not read the scheduler's secret.");
 
   const expected = (data as { token?: string } | null)?.token;
   return safeCompareTokens(provided, expected);
@@ -84,14 +86,14 @@ async function notifyHrOfFailure(
   alert: CronFailureAlert,
   errorMessage: string,
 ): Promise<void> {
-  const { data } = await (
+  const { data, error } = await (
     client as {
       from: (table: "user_roles") => {
         select: (columns: "user_id") => {
           eq: (
             column: "role",
             value: "hr_admin",
-          ) => PromiseLike<{ data: unknown[] | null }>;
+          ) => PromiseLike<{ data: unknown[] | null; error?: unknown }>;
         };
       };
     }
@@ -99,6 +101,10 @@ async function notifyHrOfFailure(
     .from("user_roles")
     .select("user_id")
     .eq("role", "hr_admin");
+  if (error) {
+    console.error("Could not load HR users to report a cron failure:", error);
+    return;
+  }
 
   const userIds = (data ?? [])
     .map((row) => (row as { user_id?: string }).user_id)
@@ -209,7 +215,7 @@ export async function runCronJob(
         const since = new Date(
           at.getTime() - REJECTION_WINDOW_MS,
         ).toISOString();
-        const { data } = await (
+        const { data, error: lookupError } = await (
           client as {
             from: (t: "cron_job_runs") => {
               select: (c: "id") => {
@@ -229,9 +235,10 @@ export async function runCronJob(
                         c: string,
                         v: string,
                       ) => {
-                        limit: (
-                          n: number,
-                        ) => PromiseLike<{ data: unknown[] | null }>;
+                        limit: (n: number) => PromiseLike<{
+                          data: unknown[] | null;
+                          error?: unknown;
+                        }>;
                       };
                     };
                   };
@@ -247,7 +254,13 @@ export async function runCronJob(
           .like("error_message", `${REJECTED_PREFIX}%`)
           .gte("started_at", since)
           .limit(1);
-        if (!data || data.length === 0) {
+        // A failed lookup writes no row: a flood of bad calls must not fill the table.
+        if (lookupError) {
+          console.error(
+            "Could not check recent rejected cron calls:",
+            lookupError,
+          );
+        } else if (!data || data.length === 0) {
           const iso = at.toISOString();
           await recordCronRun(client, {
             job_name: job.name,
@@ -276,7 +289,27 @@ export async function runCronJob(
       return reject();
     }
 
-    const authorized = await databaseSecretMatches(client, job.name, token);
+    let authorized: boolean;
+    try {
+      authorized = await databaseSecretMatches(client, job.name, token);
+    } catch (error) {
+      console.error("Could not check the scheduler's secret:", error);
+      const at = now().toISOString();
+      if (SCHEDULED_JOBS.some((j) => j.name === job.name)) {
+        await recordCronRun(client, {
+          job_name: job.name,
+          status: "failure",
+          error_message: "Could not check the scheduler's secret",
+          items_processed: 0,
+          started_at: at,
+          completed_at: at,
+        });
+      }
+      return Response.json(
+        { ok: false, error: "Could not check the scheduler's secret" },
+        { status: 500 },
+      );
+    }
     if (!authorized) {
       return reject();
     }

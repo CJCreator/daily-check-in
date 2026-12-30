@@ -103,6 +103,7 @@ function yearEndTax(params: {
   hra: number;
   pt: number;
   tds: number;
+  monthsPaidHere: number;
   regime: TaxRegime;
   declarations: Partial<TaxDeclarations> | undefined;
   lastPeriodEnd: string | undefined;
@@ -119,6 +120,7 @@ function yearEndTax(params: {
     declarations: params.declarations,
     basicWageMonthly: params.basic / 12,
     hraMonthly: params.hra / 12,
+    monthsPaidHere: params.monthsPaidHere,
     ytdPt: params.pt,
     ptMonthly: 0,
     // The engine annualises the monthly figure (x 12), so the year's actual total / 12.
@@ -165,6 +167,7 @@ export function buildForm16(input: Form16Input): Form16Result {
     // old regime only; under the new regime the engine ignores it and it is shown for information.
     ytdPt: totals.pt,
     ytdTds: totals.tds,
+    monthsPaidHere: totals.monthsWithBasic,
     declarations: input.declarations,
     employerNps: Math.max(0, Number(input.employerNpsForYear ?? 0)),
   });
@@ -182,6 +185,7 @@ export function buildForm16(input: Form16Input): Form16Result {
     hra: totals.hra,
     pt: totals.pt,
     tds: totals.tds,
+    monthsPaidHere: totals.monthsWithBasic,
     regime: input.regime,
     declarations: input.declarations,
     lastPeriodEnd: ordered.at(-1)?.period_end,

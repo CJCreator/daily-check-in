@@ -1,6 +1,6 @@
 # CI Budgets and Performance Harness
 
-This document defines the merge-blocking asset budgets, advisory synthetic latency benchmarks, and click-count action budgets enforced in continuous integration for CheckInDaily.
+This document defines the merge-blocking asset budgets and click-count action budgets enforced in continuous integration for CheckInDaily.
 
 ## Ownership
 
@@ -12,18 +12,17 @@ This document defines the merge-blocking asset budgets, advisory synthetic laten
 
 ## 1. Asset & Bundle Budgets (Merge-Blocking)
 
-Every production build (`bun run build`) generates client assets into `.output/public/assets`. CI asserts the following strict thresholds:
+Every production build (`bun run build`) puts client assets in `.vercel/output/static/assets` (or `.output/public/assets` with `NITRO_PRESET=node-server`). `bun run test:budgets` measures them and fails when a limit is passed or when there is no build to measure. The limits live in `PRODUCTION_BUDGETS` in the script:
 
-| Metric                                 | Budget               | Current    | Status    | Classification                  |
-| -------------------------------------- | -------------------- | ---------- | --------- | ------------------------------- |
-| **Initial JS Chunk (`client-*.js`)**   | ≤ 250 KB             | 222.8 KB   | Passing ✓ | Merge-blocking                  |
-| *Note (2026-12-15)*                    | Script limit raised to 321 KB (owner approved). Entry chunk measured at 320.7 KB after the public landing page's search and social tags. Main was 319.4 KB. |
-| **Core Route Chunks**                  | ≤ 150 KB             | < 125 KB   | Passing ✓ | Merge-blocking                  |
-| **Public Landing Page (`index-*.js`)** | ≤ 350 KB             | 303.0 KB   | Passing ✓ | Merge-blocking                  |
-| **Vendor Export Chunk (`xlsx-*.js`)**  | ≤ 450 KB             | 414.1 KB   | Passing ✓ | Merge-blocking (dynamic import) |
-| **Total JavaScript Assets**            | ≤ 2,200 KB           | 1,812.6 KB | Passing ✓ | Merge-blocking                  |
-| **Total CSS Assets**                   | ≤ 250 KB             | 114.5 KB   | Passing ✓ | Merge-blocking                  |
-| **Accessibility Scans (`test:a11y`)**  | 0 critical / serious | 0          | Passing ✓ | Merge-blocking                  |
+| Metric                               | Budget     | Measured 2026-12-28 |
+| ------------------------------------ | ---------- | ------------------- |
+| **Initial JS** (root route's script) | ≤ 321 KB   | 316.4 KB            |
+| **Other route and component chunks** | ≤ 180 KB   | 143.7 KB (AppShell) |
+| **Supabase and other vendor chunks** | ≤ 450 KB   | 212.5 KB            |
+| **Total JavaScript**                 | ≤ 2,200 KB | 2,004.1 KB          |
+| **Total CSS**                        | ≤ 250 KB   | 87.6 KB             |
+
+The initial JS limit started at 250 KB and was raised to 321 KB with the owner's approval on 2026-12-15.
 
 Any PR that exceeds any merge-blocking threshold fails CI and cannot be merged without explicit architectural optimization or budget approval.
 
@@ -52,25 +51,7 @@ As the UX & Performance Overhaul proceeds through slices, budgets tighten to loc
 
 ---
 
-## 3. Synthetic Latency Report (Advisory)
-
-Synthetic runs simulate core route transitions on a standardized connection profile to detect regressions early. Synthetic latency failures are **visibly advisory** in CI (logging actionable warnings without halting merge).
-
-| Route          | Target     | Synthetic Baseline | Status    | Note                            |
-| -------------- | ---------- | ------------------ | --------- | ------------------------------- |
-| `/home`        | ≤ 2,000 ms | 420 ms             | Passing ✓ | Daily employee cockpit          |
-| `/mark`        | ≤ 1,500 ms | 380 ms             | Passing ✓ | Attendance calendar & punch     |
-| `/requests`    | ≤ 1,500 ms | 360 ms             | Passing ✓ | Leave request history & tracker |
-| `/approvals`   | ≤ 1,800 ms | 490 ms             | Passing ✓ | Manager & HR approvals queue    |
-| `/report`      | ≤ 2,500 ms | 640 ms             | Passing ✓ | Organization attendance grid    |
-| `/my-payslips` | ≤ 1,500 ms | 310 ms             | Passing ✓ | Employee payslip viewer         |
-
-CI outputs the full advisory report and saves an artifact to:
-`.scratch/ux-performance-overhaul/artifacts/synthetic-latency-report.json`.
-
----
-
-## 4. Click-Count Budgets & Attachment Points
+## 3. Click-Count Budgets & Attachment Points
 
 Core user jobs must adhere to strict action-count ceilings. The following attachment points are measured across end-to-end user journeys:
 

@@ -322,6 +322,8 @@ const IGNORED_BROWSER_ERRORS: RegExp[] = [];
 export const test = base.extend<{
   authenticatedPage: (role: keyof typeof AUTH_FIXTURES) => Promise<Page>;
   browserErrorGuard: void;
+  /** Errors a test causes on purpose: `test.use({ expectedBrowserErrors: { patterns: [/.../] } })`. */
+  expectedBrowserErrors: { patterns: RegExp[] };
   healthProbeMock: void;
 }>({
   // Auto fixture: the HealthGate probe (/api/public/health) is answered locally on every page. The
@@ -340,15 +342,19 @@ export const test = base.extend<{
     },
     { auto: true },
   ],
+  expectedBrowserErrors: [{ patterns: [] }, { option: true }],
   // Auto fixture: every test importing this `test` fails if the page logged an error. This is what
   // caught the router's "state update on a component that hasn't mounted yet" warning, which the
   // browser console reported but no assertion checked.
   browserErrorGuard: [
-    async ({ page }, use) => {
+    async ({ page, expectedBrowserErrors }, use) => {
+      const ignored = [
+        ...IGNORED_BROWSER_ERRORS,
+        ...expectedBrowserErrors.patterns,
+      ];
       const errors: string[] = [];
       const record = (kind: string, text: string) => {
-        if (IGNORED_BROWSER_ERRORS.some((pattern) => pattern.test(text)))
-          return;
+        if (ignored.some((pattern) => pattern.test(text))) return;
         errors.push(`${kind}: ${text}`);
       };
       page.on("pageerror", (error) => record("pageerror", error.message));

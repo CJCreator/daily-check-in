@@ -62,7 +62,12 @@ export async function advanceNoticePeriodEmployees(
     .lte("last_working_day", today);
   if (error) throw dbError(error, "Could not load employee details.");
 
+  // HR is read before anyone is moved, so a failed read cannot leave people moved and unannounced.
+  const hrUserIds = (due ?? []).length > 0 ? await hrUserIdsForNotice(db) : [];
+
   const moved: { id: string; name: string }[] = [];
+  let failedMoves = 0;
+  let firstMoveError: unknown = null;
   for (const employee of (due ?? []) as { id: string; name: string }[]) {
     // Conditional on the status still being notice_period, so a concurrent run (or HR moving the
     // person by hand) is never overwritten or counted twice.
@@ -72,8 +77,15 @@ export async function advanceNoticePeriodEmployees(
       .eq("id", employee.id)
       .eq("offboarding_status", "notice_period")
       .select("id");
-    if (updateError)
-      throw dbError(updateError, "Could not load employee details.");
+    if (updateError) {
+      // One person who cannot be moved is counted and skipped; the rest still move.
+      failedMoves += 1;
+      firstMoveError ??= updateError;
+      console.error(
+        `[offboarding-advance] could not move employee ${employee.id}`,
+      );
+      continue;
+    }
     if (rows && rows.length > 0) moved.push(employee);
   }
 
@@ -99,7 +111,22 @@ export async function advanceNoticePeriodEmployees(
     }
   }
 
-  if (moved.length > 0) await notifyHr(db, moved);
+  const noticesSaved =
+    moved.length > 0 ? await notifyHr(db, moved, hrUserIds) : true;
+  if (failedMoves > 0) {
+    const cause = dbError(
+      firstMoveError as { message: string },
+      "Could not load employee details.",
+    );
+    throw new Error(
+      `${cause.message} ${failedMoves} of ${(due ?? []).length} people were not moved to clearance.`,
+    );
+  }
+  if (!noticesSaved) {
+    throw new Error(
+      `The HR notice for ${moved.length} people moved to clearance was not saved.`,
+    );
+  }
   return { advanced: moved.length, assetSyncFailed };
 }
 
@@ -143,16 +170,25 @@ export async function expireAlumniAccess(
   return { expired };
 }
 
-async function notifyHr(db: Db, moved: { id: string; name: string }[]) {
-  const { notify } = await import("@/lib/notify.server");
-  const { data: hr } = await db
+async function hrUserIdsForNotice(db: Db): Promise<string[]> {
+  const { data: hr, error } = await db
     .from("user_roles")
     .select("user_id")
     .eq("role", "hr_admin");
-  const hrUserIds = ((hr ?? []) as { user_id: string }[]).map((r) => r.user_id);
-  if (hrUserIds.length === 0) return;
+  if (error) throw dbError(error, "Could not notify HR of the offboarding.");
+  return ((hr ?? []) as { user_id: string }[]).map((r) => r.user_id);
+}
 
-  await notify(
+/** Returns false when the notice could not be saved. The moves are already saved by then. */
+async function notifyHr(
+  db: Db,
+  moved: { id: string; name: string }[],
+  hrUserIds: string[],
+): Promise<boolean> {
+  const { notify } = await import("@/lib/notify.server");
+  if (hrUserIds.length === 0) return true;
+
+  return notify(
     db,
     moved.flatMap((employee) =>
       hrUserIds.map((userId) => ({

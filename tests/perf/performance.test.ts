@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { fetchAll } from "@/lib/fetch-all";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 import { seedDatabase, TEST_IDS } from "../fixtures/seed";
 import { AUTH_FIXTURES } from "../fixtures/auth-fixtures";
@@ -130,15 +131,20 @@ test("Performance: Report grid responsiveness with 1000+ attendance records (NFR
 
   // Measure filter query performance across 12+ months
   const queryStart = performance.now();
-  const res = await client
-    .from("attendance_entries")
-    .select("*")
-    .gte("date", "2026-01-01")
-    .lte("date", "2026-12-31");
+  // One request returns at most 1,000 rows, so the report reads in pages.
+  const rows = await fetchAll((from, to) =>
+    client
+      .from("attendance_entries")
+      .select("*")
+      .gte("date", "2026-01-01")
+      .lte("date", "2026-12-31")
+      .order("id")
+      .range(from, to),
+  );
 
   const queryDuration = performance.now() - queryStart;
 
-  assert.equal(res.data?.length, 1200);
+  assert.equal(rows.length, 1200);
   assert.ok(
     queryDuration < 1000,
     `1200-row filtering query took ${queryDuration}ms (target < 1000ms)`,

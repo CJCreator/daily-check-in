@@ -18,13 +18,6 @@ export const Route = createFileRoute("/_authenticated/profile")({
         content:
           "Your employment details, account status and the people you report to — reporting manager, skip-level manager and HR contact.",
       },
-      { property: "og:title", content: "My profile" },
-      {
-        property: "og:description",
-        content: "Your employment details and reporting line.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: ProfilePage,

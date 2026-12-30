@@ -416,10 +416,11 @@ export async function listPendingBankDetailChanges(
   const requesterIds = [...new Set(rows.map((r) => r.requested_by))];
   const names = new Map<string, string>();
   if (requesterIds.length > 0) {
-    const { data: people } = await db
+    const { data: people, error: peopleErr } = await db
       .from("employees")
       .select("user_id, name")
       .in("user_id", requesterIds);
+    if (peopleErr) throw dbError(peopleErr, "Could not load employee details.");
     for (const p of (people ?? []) as { user_id: string; name: string }[])
       names.set(p.user_id, p.name);
   }

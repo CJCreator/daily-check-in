@@ -6,6 +6,7 @@ import { dbError } from "@/lib/user-message";
 
 export * from "@/lib/employees.queries";
 export * from "@/lib/attendance.queries";
+export * from "@/lib/requests.queries";
 export * from "@/lib/payroll.queries";
 export type { Role } from "@/lib/roles";
 export { ROLE_LABEL, resolveRoleLabel } from "@/lib/roles";

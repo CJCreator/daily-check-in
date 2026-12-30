@@ -49,17 +49,22 @@ export async function loadLeavePools(
   },
 ): Promise<{ pools: LeavePools; shortCodeById: Map<string, string> }> {
   const { codes, codeTreatmentMap, year, asOf, employeeIds } = args;
-  let balanceQuery = db
-    .from("leave_balances")
-    .select(
-      "employee_id, carried_forward_days, accrued_days, used_days, code_id",
-    )
-    .eq("year", year);
-  if (employeeIds)
-    balanceQuery = balanceQuery.in("employee_id", [...employeeIds]);
-  // As a payroll run has always read it: no rows on an error (every leave code then falls back to
-  // the rule's monthly allowance inside computePayslip).
-  const { data: balanceRows } = await balanceQuery;
+  const balanceRows = await fetchAll<{
+    employee_id: string;
+    carried_forward_days: number | string | null;
+    accrued_days: number | string | null;
+    used_days: number | string | null;
+    code_id: string | null;
+  }>((rangeFrom, rangeTo) => {
+    let q = db
+      .from("leave_balances")
+      .select(
+        "employee_id, carried_forward_days, accrued_days, used_days, code_id",
+      )
+      .eq("year", year);
+    if (employeeIds) q = q.in("employee_id", [...employeeIds]);
+    return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+  });
 
   const leaveCodeIds = codes
     .filter((c) => summarize([c.short_code], codeTreatmentMap).casual_leave > 0)
@@ -108,7 +113,7 @@ export async function loadLeavePools(
         .gte("date", yearStart)
         .lte("date", asOf);
       if (employeeIds) q = q.in("employee_id", [...employeeIds]);
-      return q.range(rangeFrom, rangeTo);
+      return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
     });
     for (const row of approvedLeaveRows) {
       const bal = pools.get(row.employee_id)?.get(row.code_id);

@@ -260,11 +260,13 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
     }
 
     // Retrieve previous profile to delete old objects if any
-    const { data: existing } = await db
+    const { data: existing, error: existingErr } = await db
       .from("company_profile")
       .select("logo_url, logo_pdf_url")
       .eq("id", 1)
       .maybeSingle();
+    if (existingErr)
+      throw dbError(existingErr, "Could not load company profile.");
 
     const { error: updateError } = await db
       .from("company_profile")
@@ -324,11 +326,13 @@ export const removeCompanyLogo = createServerFn({ method: "POST" })
     const db = await admin();
     const userId = context.userId;
 
-    const { data: existing } = await db
+    const { data: existing, error: existingErr } = await db
       .from("company_profile")
       .select("logo_url, logo_pdf_url")
       .eq("id", 1)
       .maybeSingle();
+    if (existingErr)
+      throw dbError(existingErr, "Could not load company profile.");
 
     if (existing?.logo_url) {
       const match = /\/branding\/([^/?#]+)/.exec(existing.logo_url);

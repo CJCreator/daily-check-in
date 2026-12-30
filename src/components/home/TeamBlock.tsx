@@ -39,12 +39,13 @@ import {
   managerLinksQuery,
   meQuery,
   salaryRulesQuery,
-  scopedRequestsQuery,
+  requestQueueQuery,
   teamsQuery,
 } from "@/lib/data";
 import {
   approvalRequestSearch,
   buildBulkMarkPlan,
+  chunkForBatch,
   orderRoster,
 } from "@/lib/home-team";
 import { formatDayShortIst } from "@/lib/format";
@@ -52,6 +53,9 @@ import { toastError } from "@/lib/friendly-error";
 import { holdsAtLeast } from "@/lib/permissions";
 import { getTodayInIst } from "@/lib/timezone";
 import { filterTodayRoster } from "@/lib/today-roster";
+
+/** Cells the batch override endpoint accepts per call. */
+const MARK_BATCH_SIZE = 200;
 
 /** Several queries as one: pending while any is, errored when any is, retried together. */
 function combineQueries(...queries: QueryLike<unknown>[]): QueryLike<true> {
@@ -85,7 +89,7 @@ export function TeamBlock() {
   const { data: holidays = [] } = useQuery(holidaysQuery);
   const { data: salaryRules = [] } = useQuery(salaryRulesQuery);
   const { data: managerLinks = [] } = useQuery(managerLinksQuery);
-  const requestsResult = useQuery(scopedRequestsQuery);
+  const requestsResult = useQuery(requestQueueQuery);
   const { data: requests = [] } = requestsResult;
   const chainsResult = useQuery(chainsQuery);
   const { data: chains = [] } = chainsResult;
@@ -252,15 +256,33 @@ export function TeamBlock() {
 
   const markMutation = useMutation({
     mutationFn: async () => {
-      await batchOverride({
-        data: { entries: plan.entries, reason: reason.trim() },
-      });
+      // The server refuses more than 200 cells per call, so send the plan in chunks.
+      const chunks = chunkForBatch(plan.entries, MARK_BATCH_SIZE);
+      let saved = 0;
+      let warning: string | null = null;
+      try {
+        for (const chunk of chunks) {
+          const result = await batchOverride({
+            data: { entries: chunk, reason: reason.trim() },
+          });
+          warning ??= result.warning;
+          saved += chunk.length;
+        }
+      } catch (err) {
+        queryClient.invalidateQueries({ queryKey: ["entries"] });
+        const detail = `Saved ${saved} of ${plan.entries.length}. Refresh before trying the rest.`;
+        throw new Error(
+          `${err instanceof Error ? err.message : "Could not mark attendance."} ${detail}`,
+        );
+      }
+      return warning;
     },
-    onSuccess: () => {
+    onSuccess: (warning) => {
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       toast.success(
         `Marked ${summary.count} ${peopleWord} as ${chosenCode?.short_code ?? "present"}.`,
       );
+      if (warning) toast.warning(warning);
       setConfirmOpen(false);
       setReason("");
       setSelected(emptyBulkSelection());
@@ -412,50 +434,68 @@ export function TeamBlock() {
             <div className="overflow-auto">
               <table className="w-full border-collapse text-xs">
                 <tbody>
-                  {ordered.map(({ employee: person, kind, entry, code }) => (
-                    <tr key={person.id} className="border-t first:border-t-0">
-                      <td className="w-8 py-2 pr-2">
-                        {canMarkForOthers && kind === "unmarked" && (
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(person.id)}
-                            onChange={() => toggle(person.id)}
-                            aria-label={`Select ${person.name}`}
-                            className="size-4 cursor-pointer accent-primary"
-                          />
-                        )}
-                      </td>
-                      <td className="py-2 pr-3 font-medium">{person.name}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">
-                        {person.team_id
-                          ? (teamById.get(person.team_id) ?? "—")
-                          : "No team"}
-                      </td>
-                      <td className="py-2 text-right">
-                        {kind === "marked" && code ? (
-                          <StatusChip
-                            code={code.short_code}
-                            status={
-                              entry?.approval_state === "approved"
-                                ? code.short_code
-                                : "applied"
-                            }
-                            label={
-                              entry?.approval_state === "approved"
-                                ? code.short_code
-                                : `${code.short_code} (Applied)`
-                            }
-                          />
-                        ) : kind === "week_off" ? (
-                          <StatusChip variant="neutral" label="Week-off" />
-                        ) : kind === "holiday" ? (
-                          <StatusChip variant="neutral" label="Holiday" />
-                        ) : (
-                          <StatusChip variant="neutral" label="Not marked" />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {ordered.map(
+                    ({
+                      employee: person,
+                      kind,
+                      allApproved,
+                      code,
+                      codes: dayCodes,
+                    }) => {
+                      // "CL" for a full day, "CL/P" when two halves are marked.
+                      const short = code
+                        ? (dayCodes?.length ? dayCodes : [code])
+                            .map((c) => c.short_code)
+                            .join("/")
+                        : "";
+                      return (
+                        <tr
+                          key={person.id}
+                          className="border-t first:border-t-0"
+                        >
+                          <td className="w-8 py-2 pr-2">
+                            {canMarkForOthers && kind === "unmarked" && (
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(person.id)}
+                                onChange={() => toggle(person.id)}
+                                aria-label={`Select ${person.name}`}
+                                className="size-4 cursor-pointer accent-primary"
+                              />
+                            )}
+                          </td>
+                          <td className="py-2 pr-3 font-medium">
+                            {person.name}
+                          </td>
+                          <td className="py-2 pr-3 text-muted-foreground">
+                            {person.team_id
+                              ? (teamById.get(person.team_id) ?? "—")
+                              : "No team"}
+                          </td>
+                          <td className="py-2 text-right">
+                            {kind === "marked" && code ? (
+                              <StatusChip
+                                code={code.short_code}
+                                status={allApproved ? short : "applied"}
+                                label={
+                                  allApproved ? short : `${short} (Applied)`
+                                }
+                              />
+                            ) : kind === "week_off" ? (
+                              <StatusChip variant="neutral" label="Week-off" />
+                            ) : kind === "holiday" ? (
+                              <StatusChip variant="neutral" label="Holiday" />
+                            ) : (
+                              <StatusChip
+                                variant="neutral"
+                                label="Not marked"
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    },
+                  )}
                 </tbody>
               </table>
             </div>

@@ -99,7 +99,17 @@ describe("Shared Data Access & Query Keys (Ticket 10)", () => {
         "mine",
         "none",
       ]);
-      expect(queryKeys.requests.scoped()).toEqual(["requests", "scope"]);
+      expect(queryKeys.requests.queue()).toEqual(["requests", "queue"]);
+      expect(queryKeys.requests.months(["2026-08", "2026-09"])).toEqual([
+        "requests",
+        "months",
+        "2026-08,2026-09",
+      ]);
+      expect(queryKeys.requests.day("2026-10-21")).toEqual([
+        "requests",
+        "day",
+        "2026-10-21",
+      ]);
       expect(queryKeys.requests.details("req-99")).toEqual([
         "requests",
         "detail",
@@ -295,10 +305,14 @@ describe("Ticket 32: Enforce Centralized queryKeys Factory Usage", () => {
     expect(attendanceSource).toContain("queryKeys.policyWarningThresholds()");
     expect(attendanceSource).toContain("queryKeys.chains()");
     expect(attendanceSource).toContain("queryKeys.requests.mine(");
-    expect(attendanceSource).toContain("queryKeys.requests.scoped()");
     expect(attendanceSource).toContain("queryKeys.leaveBalances.all()");
     expect(attendanceSource).toContain("queryKeys.compOffCredits.pending()");
     expect(attendanceSource).toContain("queryKeys.holidays()");
+
+    const requestsSource = readSource("src/lib/requests.queries.ts");
+    expect(requestsSource).toContain("queryKeys.requests.queue()");
+    expect(requestsSource).toContain("queryKeys.requests.months(");
+    expect(requestsSource).toContain("queryKeys.requests.day(");
 
     const payrollSource = readSource("src/lib/payroll.queries.ts");
     expect(payrollSource).toContain("queryKeys.salaryRules()");

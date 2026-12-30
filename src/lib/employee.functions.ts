@@ -101,149 +101,236 @@ export function withoutBlankStatutory<P extends Record<string, unknown>>(
 
 /* ------------------------------------------------------------- save employee */
 
+export type SaveEmployeeInput = {
+  id?: string;
+  name: string;
+  email: string;
+  team_id?: string | null;
+  join_date: string;
+  phone_number?: string | null;
+  employee_code?: string | null;
+  reporting_manager_id?: string | null;
+  skip_level_manager_id?: string | null;
+  hr_contact_id?: string | null;
+  location_id?: string | null;
+  pan?: string | null | undefined;
+  uan?: string | null;
+  esi_number?: string | null;
+  is_pf_eligible?: boolean;
+  pf_capped?: boolean;
+  is_esi_eligible?: boolean;
+  monthly_tds?: number;
+  bank_name?: string | null;
+  bank_account_number?: string | null;
+  bank_ifsc?: string | null;
+  bank_account_holder_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_phone?: string | null;
+  current_address?: string | null;
+  permanent_address?: string | null;
+  classification?: string;
+  pay_frequency?: string;
+  tax_regime?: string;
+};
+
+/** Undefined when not sent; a blank or null value is written as null. */
+function optionalText(
+  value: string | null | undefined,
+  transform: (s: string) => string = (s) => s.trim(),
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  return value ? transform(String(value)) : null;
+}
+
+/**
+ * Checks a save request and normalises it. A field that was not sent stays undefined, so an edit
+ * leaves it alone. Blank classification, tax regime and pay frequency count as not sent.
+ */
+export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
+  const name = String(input?.name ?? "").trim();
+  const email = String(input?.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!name || name.length > 100) throw new Error("A name is required.");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+    throw new Error("A valid email is required.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
+    throw new Error("Valid join date required.");
+  if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
+    throw new Error("Valid date of birth required (YYYY-MM-DD).");
+
+  const statutoryErrors = validateStatutoryFields({
+    pan: input?.pan,
+    bank_ifsc: input?.bank_ifsc,
+    bank_account_number: input?.bank_account_number,
+  });
+  const firstStatutoryError = Object.values(statutoryErrors)[0];
+  if (firstStatutoryError) throw new Error(firstStatutoryError);
+
+  const allowedClassifications = [
+    "full_time",
+    "part_time",
+    "contractor",
+    "intern",
+    "hourly",
+  ];
+  const classification =
+    String(input?.classification ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+  if (
+    classification !== undefined &&
+    !allowedClassifications.includes(classification)
+  ) {
+    throw new Error(
+      `Invalid classification. Must be one of: ${allowedClassifications.join(", ")}`,
+    );
+  }
+
+  const taxRegime =
+    String(input?.tax_regime ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+  if (taxRegime !== undefined && !["new", "old"].includes(taxRegime)) {
+    throw new Error("Tax regime must be either 'new' or 'old'.");
+  }
+
+  const payFrequency =
+    String(input?.pay_frequency ?? "")
+      .trim()
+      .toLowerCase() || undefined;
+
+  return {
+    id: input.id ? String(input.id) : undefined,
+    name,
+    email,
+    team_id: optionalText(input.team_id, (s) => s),
+    join_date: input.join_date,
+    phone_number: optionalText(input.phone_number),
+    employee_code: optionalText(input.employee_code),
+    reporting_manager_id: optionalText(input.reporting_manager_id, (s) => s),
+    skip_level_manager_id: optionalText(input.skip_level_manager_id, (s) => s),
+    hr_contact_id: optionalText(input.hr_contact_id, (s) => s),
+    location_id: optionalText(input.location_id, (s) => s),
+    pan: optionalText(input.pan, (s) => s.trim().toUpperCase()),
+    uan: optionalText(input.uan),
+    esi_number: optionalText(input.esi_number),
+    is_pf_eligible:
+      typeof input.is_pf_eligible === "boolean"
+        ? input.is_pf_eligible
+        : undefined,
+    pf_capped:
+      typeof input.pf_capped === "boolean" ? input.pf_capped : undefined,
+    is_esi_eligible:
+      typeof input.is_esi_eligible === "boolean"
+        ? input.is_esi_eligible
+        : undefined,
+    monthly_tds:
+      input.monthly_tds === undefined || input.monthly_tds === null
+        ? undefined
+        : Math.max(0, Number(input.monthly_tds)),
+    bank_name: optionalText(input.bank_name),
+    bank_account_number: optionalText(input.bank_account_number),
+    bank_ifsc: optionalText(input.bank_ifsc, (s) => s.trim().toUpperCase()),
+    bank_account_holder_name: optionalText(input.bank_account_holder_name),
+    dob: optionalText(input.dob),
+    gender: optionalText(input.gender),
+    emergency_contact_name: optionalText(input.emergency_contact_name),
+    emergency_contact_phone: optionalText(input.emergency_contact_phone),
+    current_address: optionalText(input.current_address),
+    permanent_address: optionalText(input.permanent_address),
+    classification,
+    pay_frequency: payFrequency,
+    tax_regime: taxRegime,
+  };
+}
+
+export type ParsedSaveEmployee = ReturnType<typeof parseSaveEmployeeInput>;
+
+/** The columns a save can write. Each is undefined when the request did not send it. */
+function saveColumns(data: ParsedSaveEmployee) {
+  return {
+    name: data.name,
+    email: data.email,
+    team_id: data.team_id,
+    join_date: data.join_date,
+    phone_number: data.phone_number,
+    employee_code: data.employee_code,
+    reporting_manager_id: data.reporting_manager_id,
+    skip_level_manager_id: data.skip_level_manager_id,
+    hr_contact_id: data.hr_contact_id,
+    ...(data.location_id ? { location_id: data.location_id } : {}),
+    pan: data.pan,
+    uan: data.uan,
+    esi_number: data.esi_number,
+    is_pf_eligible: data.is_pf_eligible,
+    pf_capped: data.pf_capped,
+    is_esi_eligible: data.is_esi_eligible,
+    monthly_tds: data.monthly_tds,
+    bank_name: data.bank_name,
+    bank_account_number: data.bank_account_number,
+    bank_ifsc: data.bank_ifsc,
+    bank_account_holder_name: data.bank_account_holder_name,
+    dob: data.dob,
+    gender: data.gender,
+    emergency_contact_name: data.emergency_contact_name,
+    emergency_contact_phone: data.emergency_contact_phone,
+    current_address: data.current_address,
+    permanent_address: data.permanent_address,
+    classification: data.classification,
+    pay_frequency: data.pay_frequency,
+    tax_regime: data.tax_regime,
+  };
+}
+
+type SaveColumns = ReturnType<typeof saveColumns>;
+
+/** The columns a save writes. Name, email and join date are always there; the rest only when sent. */
+type SaveWrite = Pick<SaveColumns, "name" | "email" | "join_date"> & {
+  [K in Exclude<keyof SaveColumns, "name" | "email" | "join_date">]?: Exclude<
+    SaveColumns[K],
+    undefined
+  >;
+};
+
+/**
+ * The columns a save writes. An edit writes only the fields that were sent, and a blank PAN or
+ * bank value never overwrites a stored one. A create fills in defaults for what was not sent.
+ */
+export function employeeSavePayload(data: ParsedSaveEmployee): SaveWrite {
+  const sent = saveColumns(data);
+
+  if (data.id) {
+    return Object.fromEntries(
+      Object.entries(withoutBlankStatutory(sent)).filter(
+        ([, value]) => value !== undefined,
+      ),
+    ) as SaveWrite;
+  }
+
+  const created = {
+    ...sent,
+    is_pf_eligible: data.is_pf_eligible ?? true,
+    pf_capped: data.pf_capped ?? true,
+    is_esi_eligible: data.is_esi_eligible ?? true,
+    monthly_tds: data.monthly_tds ?? 0,
+    classification: data.classification ?? "full_time",
+    pay_frequency: data.pay_frequency ?? "monthly",
+    tax_regime: data.tax_regime ?? "new",
+  };
+  return Object.fromEntries(
+    Object.entries(created).map(([key, value]) => [
+      key,
+      value === undefined ? null : value,
+    ]),
+  ) as SaveWrite;
+}
+
 export const saveEmployee = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      id?: string;
-      name: string;
-      email: string;
-      team_id?: string | null;
-      join_date: string;
-      phone_number?: string | null;
-      employee_code?: string | null;
-      reporting_manager_id?: string | null;
-      skip_level_manager_id?: string | null;
-      hr_contact_id?: string | null;
-      location_id?: string | null;
-      pan?: string | null | undefined;
-      uan?: string | null;
-      esi_number?: string | null;
-      is_pf_eligible?: boolean;
-      pf_capped?: boolean;
-      is_esi_eligible?: boolean;
-      monthly_tds?: number;
-      bank_name?: string | null;
-      bank_account_number?: string | null;
-      bank_ifsc?: string | null;
-      bank_account_holder_name?: string | null;
-      dob?: string | null;
-      gender?: string | null;
-      emergency_contact_name?: string | null;
-      emergency_contact_phone?: string | null;
-      current_address?: string | null;
-      permanent_address?: string | null;
-      classification?: string;
-      pay_frequency?: string;
-      tax_regime?: string;
-    }) => {
-      const name = String(input?.name ?? "").trim();
-      const email = String(input?.email ?? "")
-        .trim()
-        .toLowerCase();
-      if (!name || name.length > 100) throw new Error("A name is required.");
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
-        throw new Error("A valid email is required.");
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input?.join_date ?? "")))
-        throw new Error("Valid join date required.");
-      if (input?.dob && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.dob)))
-        throw new Error("Valid date of birth required (YYYY-MM-DD).");
-
-      const statutoryErrors = validateStatutoryFields({
-        pan: input?.pan,
-        bank_ifsc: input?.bank_ifsc,
-        bank_account_number: input?.bank_account_number,
-      });
-      const firstStatutoryError = Object.values(statutoryErrors)[0];
-      if (firstStatutoryError) throw new Error(firstStatutoryError);
-
-      const allowedClassifications = [
-        "full_time",
-        "part_time",
-        "contractor",
-        "intern",
-        "hourly",
-      ];
-      const classification = input?.classification
-        ? String(input.classification).trim().toLowerCase()
-        : "full_time";
-      if (!allowedClassifications.includes(classification)) {
-        throw new Error(
-          `Invalid classification. Must be one of: ${allowedClassifications.join(", ")}`,
-        );
-      }
-
-      const taxRegime = input?.tax_regime
-        ? String(input.tax_regime).trim().toLowerCase()
-        : "new";
-      if (!["new", "old"].includes(taxRegime)) {
-        throw new Error("Tax regime must be either 'new' or 'old'.");
-      }
-
-      return {
-        id: input.id ? String(input.id) : undefined,
-        name,
-        email,
-        team_id: input.team_id ? String(input.team_id) : null,
-        join_date: input.join_date,
-        phone_number: input.phone_number
-          ? String(input.phone_number).trim()
-          : null,
-        employee_code: input.employee_code
-          ? String(input.employee_code).trim()
-          : null,
-        reporting_manager_id: input.reporting_manager_id
-          ? String(input.reporting_manager_id)
-          : null,
-        skip_level_manager_id: input.skip_level_manager_id
-          ? String(input.skip_level_manager_id)
-          : null,
-        hr_contact_id: input.hr_contact_id ? String(input.hr_contact_id) : null,
-        // Omitted (or blank) keeps the current location on edit and uses the default office on create.
-        location_id: input.location_id ? String(input.location_id) : null,
-        pan: input.pan ? String(input.pan).trim().toUpperCase() : null,
-        uan: input.uan ? String(input.uan).trim() : null,
-        esi_number: input.esi_number ? String(input.esi_number).trim() : null,
-        is_pf_eligible: input.is_pf_eligible ?? true,
-        pf_capped: input.pf_capped ?? true,
-        is_esi_eligible: input.is_esi_eligible ?? true,
-        // Left undefined when not sent, so an edit keeps the stored value.
-        monthly_tds:
-          input.monthly_tds === undefined || input.monthly_tds === null
-            ? undefined
-            : Math.max(0, Number(input.monthly_tds)),
-        bank_name: input.bank_name ? String(input.bank_name).trim() : null,
-        bank_account_number: input.bank_account_number
-          ? String(input.bank_account_number).trim()
-          : null,
-        bank_ifsc: input.bank_ifsc
-          ? String(input.bank_ifsc).trim().toUpperCase()
-          : null,
-        bank_account_holder_name: input.bank_account_holder_name
-          ? String(input.bank_account_holder_name).trim()
-          : null,
-        dob: input.dob ? String(input.dob).trim() : null,
-        gender: input.gender ? String(input.gender).trim() : null,
-        emergency_contact_name: input.emergency_contact_name
-          ? String(input.emergency_contact_name).trim()
-          : null,
-        emergency_contact_phone: input.emergency_contact_phone
-          ? String(input.emergency_contact_phone).trim()
-          : null,
-        current_address: input.current_address
-          ? String(input.current_address).trim()
-          : null,
-        permanent_address: input.permanent_address
-          ? String(input.permanent_address).trim()
-          : null,
-        classification,
-        pay_frequency: input.pay_frequency
-          ? String(input.pay_frequency).trim().toLowerCase()
-          : "monthly",
-        tax_regime: taxRegime,
-      };
-    },
-  )
+  .validator((input: SaveEmployeeInput) => parseSaveEmployeeInput(input))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     await requirePermission(
@@ -255,57 +342,17 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
     // WP 6.8: only an HR edit changes an employee's location, and only to an active one.
     if (data.location_id) {
-      const { data: loc } = await db
+      const { data: loc, error: locErr } = await db
         .from("locations")
         .select("id, active")
         .eq("id", data.location_id)
         .maybeSingle();
+      if (locErr) throw dbError(locErr, "Could not load locations.");
       if (!loc) throw new Error("Location not found.");
       if (!loc.active) throw new Error("That location is inactive.");
     }
 
-    const fullPayloadRaw = {
-      name: data.name,
-      email: data.email,
-      team_id: data.team_id,
-      ...(data.location_id ? { location_id: data.location_id } : {}),
-      join_date: data.join_date,
-      phone_number: data.phone_number,
-      employee_code: data.employee_code,
-      reporting_manager_id: data.reporting_manager_id,
-      skip_level_manager_id: data.skip_level_manager_id,
-      hr_contact_id: data.hr_contact_id,
-      pan: data.pan,
-      uan: data.uan,
-      esi_number: data.esi_number,
-      is_pf_eligible: data.is_pf_eligible,
-      pf_capped: data.pf_capped,
-      is_esi_eligible: data.is_esi_eligible,
-      monthly_tds: data.monthly_tds ?? 0,
-      bank_name: data.bank_name,
-      bank_account_number: data.bank_account_number,
-      bank_ifsc: data.bank_ifsc,
-      bank_account_holder_name: data.bank_account_holder_name,
-      dob: data.dob,
-      gender: data.gender,
-      emergency_contact_name: data.emergency_contact_name,
-      emergency_contact_phone: data.emergency_contact_phone,
-      current_address: data.current_address,
-      permanent_address: data.permanent_address,
-      classification: data.classification,
-      pay_frequency: data.pay_frequency,
-      tax_regime: data.tax_regime,
-    };
-    // Only fields actually sent are written; a blank PAN or bank value never overwrites a stored one.
-    const fullPayload = Object.fromEntries(
-      Object.entries(
-        data.id ? withoutBlankStatutory(fullPayloadRaw) : fullPayloadRaw,
-      ).filter(
-        ([key, value]) =>
-          value !== undefined &&
-          !(key === "monthly_tds" && data.id && data.monthly_tds === undefined),
-      ),
-    ) as typeof fullPayloadRaw;
+    const fullPayload = employeeSavePayload(data);
 
     // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
     // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new
@@ -668,11 +715,12 @@ export const setTeamLead = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id, name, lead_employee_id")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load teams.");
     if (!team) throw new Error("Team not found.");
 
     if (data.employeeId === null) {
@@ -693,11 +741,13 @@ export const setTeamLead = createServerFn({ method: "POST" })
       return { ok: true as const };
     }
 
-    const { data: candidate } = await db
+    const { data: candidate, error: candidateErr } = await db
       .from("employees")
       .select("id, user_id, name, team_id, active")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (candidateErr)
+      throw dbError(candidateErr, "Could not load employee details.");
     if (!candidate) throw new Error("Employee not found.");
     if (!candidate.active) {
       throw new Error("Cannot appoint an inactive employee as team lead.");
@@ -724,19 +774,22 @@ export const setTeamLead = createServerFn({ method: "POST" })
     }
 
     // One team per lead: clear this person as lead of any other team.
-    const { data: otherLeadTeams } = await db
+    const { data: otherLeadTeams, error: otherLeadTeamsErr } = await db
       .from("teams")
       .select("id")
       .eq("lead_employee_id", data.employeeId)
       .neq("id", data.teamId);
+    if (otherLeadTeamsErr)
+      throw dbError(otherLeadTeamsErr, "Could not load teams.");
     if (otherLeadTeams && otherLeadTeams.length > 0) {
-      await db
+      const { error: clearLeadErr } = await db
         .from("teams")
         .update({ lead_employee_id: null })
         .in(
           "id",
           otherLeadTeams.map((t) => t.id),
         );
+      if (clearLeadErr) throw dbError(clearLeadErr, "Could not update teams.");
     }
 
     const { error } = await db
@@ -797,19 +850,22 @@ export const assignTeam = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: employeeRow } = await db
+    const { data: employeeRow, error: employeeRowErr } = await db
       .from("employees")
       .select("id, team_id")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (employeeRowErr)
+      throw dbError(employeeRowErr, "Could not load employee details.");
     if (!employeeRow) throw new Error("Employee not found.");
 
     if (data.teamId) {
-      const { data: team } = await db
+      const { data: team, error: teamErr } = await db
         .from("teams")
         .select("id")
         .eq("id", data.teamId)
         .maybeSingle();
+      if (teamErr) throw dbError(teamErr, "Could not load teams.");
       if (!team) throw new Error("Team not found.");
     }
 
@@ -821,11 +877,13 @@ export const assignTeam = createServerFn({ method: "POST" })
 
     // If moved off a team they led, they can no longer lead it.
     if (employeeRow.team_id && employeeRow.team_id !== data.teamId) {
-      await db
+      const { error: clearOldLeadErr } = await db
         .from("teams")
         .update({ lead_employee_id: null })
         .eq("id", employeeRow.team_id)
         .eq("lead_employee_id", data.employeeId);
+      if (clearOldLeadErr)
+        throw dbError(clearOldLeadErr, "Could not update teams.");
     }
 
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -869,11 +927,12 @@ export const createTeam = createServerFn({ method: "POST" })
     const trimmedName = data.name.trim();
     if (!trimmedName) throw new Error("Team name is required.");
 
-    const { data: existing } = await db
+    const { data: existing, error: existingErr } = await db
       .from("teams")
       .select("id")
       .ilike("name", trimmedName)
       .maybeSingle();
+    if (existingErr) throw dbError(existingErr, "Could not load teams.");
 
     if (existing) {
       throw new Error(`A team named "${trimmedName}" already exists.`);
@@ -927,11 +986,12 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id, name, department")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load teams.");
 
     if (!team) throw new Error("Team not found.");
 
@@ -1038,10 +1098,11 @@ export const resendInvitation = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const db = await admin();
 
-    const { data: roleRows } = await supabase
+    const { data: roleRows, error: roleRowsErr } = await supabase
       .from("user_roles")
       .select("role")
       .eq("user_id", userId);
+    if (roleRowsErr) throw dbError(roleRowsErr, "Could not load user roles.");
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roleGrantsAtLeast(
@@ -1066,16 +1127,19 @@ export const resendInvitation = createServerFn({ method: "POST" })
     }
 
     if (isManager && !isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load employee details.");
 
-      const { data: mgrTeams } = await db
+      const { data: mgrTeams, error: mgrTeamsErr } = await db
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
+      if (mgrTeamsErr)
+        throw dbError(mgrTeamsErr, "Could not load manager teams.");
       const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(
@@ -1129,10 +1193,11 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
     const { supabase, userId } = context;
     const db = await admin();
 
-    const { data: roleRows } = await supabase
+    const { data: roleRows, error: roleRowsErr } = await supabase
       .from("user_roles")
       .select("role")
       .eq("user_id", userId);
+    if (roleRowsErr) throw dbError(roleRowsErr, "Could not load user roles.");
     const roles = ((roleRows ?? []) as { role: Role }[]).map((r) => r.role);
     const isHr = await hasPermission(supabase, "people.edit");
     const isManager = roleGrantsAtLeast(
@@ -1145,24 +1210,28 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
       throw new Error("Only HR Admins or Managers can send a reset link.");
     }
 
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("id, email, team_id, active")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load employee details.");
     if (!emp) throw new Error("Employee not found.");
     if (!emp.active) throw new Error("This employee is not active.");
 
     if (isManager && !isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
-      const { data: mgrTeams } = await db
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load employee details.");
+      const { data: mgrTeams, error: mgrTeamsErr } = await db
         .from("manager_teams")
         .select("team_id")
         .eq("manager_employee_id", myEmp?.id ?? "");
+      if (mgrTeamsErr)
+        throw dbError(mgrTeamsErr, "Could not load manager teams.");
       const managedIds = (mgrTeams ?? []).map((t) => t.team_id);
       if (!emp.team_id || !managedIds.includes(emp.team_id)) {
         throw new Error(
@@ -1466,6 +1535,21 @@ export type SalaryRevisionDeps = {
     revisedBy: string | null;
   }) => Promise<void>;
   recordCriticalAudit: (entry: SalaryAuditEntry) => Promise<void>;
+  /** One-transaction save (0149), audit row included. Null when the function is not in the database yet. */
+  writeAtomic?: (args: {
+    employeeId: string;
+    actorUserId: string;
+    revisedBy: string | null;
+    expectedLatest: string | null;
+    expectedSalary: number | null;
+    plan: SalaryRevisionPlan;
+    audit: Record<string, unknown>;
+  }) => Promise<{ arrearsLineIds: string[] } | null>;
+  /**
+   * Bulk uploads only. Without the atomic save, a failed step can leave arrears removed but the
+   * revision saved, and a retry then skips the row. So a back-dated row is refused up front.
+   */
+  refuseArrearsWithoutAtomic?: boolean;
 };
 
 /**
@@ -1521,6 +1605,63 @@ export async function recordSalaryRevisionCore(
 
   const revisedBy = await deps.actorEmployeeId(context.userId);
 
+  const auditMetadata: Record<string, unknown> = {
+    previousSalary: plan.previousSalary,
+    newBaseSalary: plan.newRow.base_salary,
+    effectiveFrom: plan.newRow.effective_from,
+    reason: plan.newRow.reason,
+    startingSalaryRecorded: plan.startingRow !== null,
+    inForceNow: plan.inForceNow,
+    arrears: plan.arrears.map((a) => ({
+      sourceRunId: a.sourceRunId,
+      direction: a.direction,
+      amount: a.amount,
+      days: a.days,
+      periodDays: a.periodDays,
+    })),
+  };
+
+  // The database saves the whole revision in one transaction when it can; the checks use the
+  // values read above, so a change made since then is refused there.
+  const latestDate = history.reduce<string | null>(
+    (max, h) =>
+      max === null || h.effective_from > max ? h.effective_from : max,
+    null,
+  );
+  const atomic = deps.writeAtomic
+    ? await deps.writeAtomic({
+        employeeId: data.employeeId,
+        actorUserId: context.userId,
+        revisedBy,
+        expectedLatest: latestDate,
+        expectedSalary:
+          emp.base_salary === null || emp.base_salary === undefined
+            ? null
+            : Number(emp.base_salary),
+        plan,
+        audit: auditMetadata,
+      })
+    : null;
+
+  if (!atomic && deps.refuseArrearsWithoutAtomic && plan.arrears.length > 0)
+    throw new Error(
+      "This date is inside a month that has already been paid. Record this change on the employee's page instead.",
+    );
+
+  if (atomic) {
+    const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
+    return {
+      ok: true as const,
+      arrears: plan.arrears.map((a) => ({
+        amount: a.amount,
+        direction: a.direction,
+        month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
+      })),
+      startingSalaryRecorded: plan.startingRow !== null,
+      inForceNow: plan.inForceNow,
+    };
+  }
+
   // Arrears first, so a refused adjustment leaves the salary untouched; undone if a later write fails.
   const raised: string[] = [];
   try {
@@ -1559,22 +1700,7 @@ export async function recordSalaryRevisionCore(
     action: "record_salary_revision",
     entityType: "employee_salary_history",
     entityId: data.employeeId,
-    metadata: {
-      previousSalary: plan.previousSalary,
-      newBaseSalary: plan.newRow.base_salary,
-      effectiveFrom: plan.newRow.effective_from,
-      reason: plan.newRow.reason,
-      startingSalaryRecorded: plan.startingRow !== null,
-      inForceNow: plan.inForceNow,
-      arrearsLineIds: raised,
-      arrears: plan.arrears.map((a) => ({
-        sourceRunId: a.sourceRunId,
-        direction: a.direction,
-        amount: a.amount,
-        days: a.days,
-        periodDays: a.periodDays,
-      })),
-    },
+    metadata: { ...auditMetadata, arrearsLineIds: raised },
   });
 
   const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
@@ -1590,8 +1716,72 @@ export async function recordSalaryRevisionCore(
   };
 }
 
+/** The database refuses with P0001 and a message written for users. Only that code passes its text on. */
+function refusalFrom(error: { message?: string }): Error {
+  return new Error(error.message ?? "This salary could not be saved.");
+}
+
+/**
+ * Calls record_salary_revision (0149). Returns null only when the function is not in the
+ * database yet, so the caller can use the older multi-step path. A refusal from the function
+ * carries a message written for users; anything else is a database error.
+ */
+export async function callRecordSalaryRevision(
+  db: AdminClient,
+  args: Parameters<NonNullable<SalaryRevisionDeps["writeAtomic"]>>[0],
+): Promise<{ arrearsLineIds: string[] } | null> {
+  const newRow = args.plan.newRow;
+  const startingRow = args.plan.startingRow;
+  const { data, error } = await (
+    db as unknown as {
+      rpc: (
+        fn: string,
+        params: Record<string, unknown>,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { code?: string; message?: string } | null;
+      }>;
+    }
+  ).rpc("record_salary_revision", {
+    _employee_id: args.employeeId,
+    _actor_user_id: args.actorUserId,
+    _revised_by: args.revisedBy,
+    _expected_latest: args.expectedLatest,
+    _expected_salary: args.expectedSalary,
+    _plan: {
+      newRow,
+      closeOpenRowTo: args.plan.closeOpenRowTo,
+      startingRow: startingRow
+        ? { ...startingRow, reason: STARTING_SALARY_REASON }
+        : null,
+      arrears: args.plan.arrears.map(
+        ({ sourceRunId, direction, amount, reason }) => ({
+          sourceRunId,
+          direction,
+          amount,
+          reason,
+        }),
+      ),
+    },
+    _audit: args.audit,
+  });
+  if (error) {
+    const missingFunction =
+      error.code === "PGRST202" ||
+      (error.code === "42883" &&
+        (error.message ?? "").includes("record_salary_revision"));
+    if (missingFunction) return null;
+    if (error.code === "P0001") throw refusalFrom(error);
+    throw dbError(error, "Could not save employee salary history.");
+  }
+  const ids = (data as { arrears_line_ids?: unknown } | null)?.arrears_line_ids;
+  return {
+    arrearsLineIds: Array.isArray(ids) ? ids.map((id) => String(id)) : [],
+  };
+}
+
 /** Production dependencies for recordSalaryRevisionCore (service role, critical audit). */
-async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
+export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
   const db = await admin();
   const { supabaseOneTimeLineStore } =
     await import("@/lib/payroll-lines.server");
@@ -1655,11 +1845,12 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     oneTimeAvailable: async (employeeId) =>
       (await store.listPending([employeeId])).available,
     actorEmployeeId: async (userId) => {
-      const { data } = await db
+      const { data, error } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (error) throw dbError(error, "Could not load the employee.");
       return data?.id ?? null;
     },
     insertArrears: async (line) => {
@@ -1724,6 +1915,7 @@ async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
       const { recordCriticalAudit } = await import("@/lib/audit-events.server");
       await recordCriticalAudit(db, entry);
     },
+    writeAtomic: (args) => callRecordSalaryRevision(db, args),
   };
 }
 
@@ -1767,11 +1959,12 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
     const isHr = await hasPermission(supabase, "salary.view");
 
     if (!isHr) {
-      const { data: myEmp } = await db
+      const { data: myEmp, error: myEmpErr } = await db
         .from("employees")
         .select("id")
         .eq("user_id", userId)
         .maybeSingle();
+      if (myEmpErr) throw dbError(myEmpErr, "Could not load the employee.");
       if (!myEmp || myEmp.id !== data.employeeId) {
         throw new Error(
           "You do not have permission to view this salary history.",
@@ -1822,7 +2015,7 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
     });
 
     // Query salary history valid on asOfDate
-    const { data: record } = await db
+    const { data: record, error: recordErr } = await db
       .from("employee_salary_history")
       .select("base_salary, effective_from, effective_to")
       .eq("employee_id", data.employeeId)
@@ -1831,17 +2024,20 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       .order("effective_from", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (recordErr)
+      throw dbError(recordErr, "Could not load employee salary history.");
 
     if (record) {
       return { baseSalary: Number(record.base_salary) };
     }
 
     // Fall back to current employee base_salary
-    const { data: emp } = await db
+    const { data: emp, error: empErr } = await db
       .from("employees")
       .select("base_salary")
       .eq("id", data.employeeId)
       .maybeSingle();
+    if (empErr) throw dbError(empErr, "Could not load the employee.");
 
     return { baseSalary: Number(emp?.base_salary ?? 0) };
   });

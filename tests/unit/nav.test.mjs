@@ -1,41 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-function canEditEmployeeAttendance({
-  roles,
-  myEmployeeId,
-  targetEmployee,
-  teams,
-  managedTeamIds,
-}) {
-  if (roles.includes("hr_admin")) return true;
-  if (!myEmployeeId) return false;
-  if (targetEmployee.skip_level_manager_id === myEmployeeId) return true;
-
-  if (roles.includes("team_lead") && targetEmployee.team_id) {
-    const team = teams.find((t) => t.id === targetEmployee.team_id);
-    if (team && team.lead_employee_id === myEmployeeId) return true;
-  }
-
-  if (roles.includes("manager") && targetEmployee.team_id && managedTeamIds) {
-    const set =
-      managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
-    if (set.has(targetEmployee.team_id)) return true;
-  }
-
-  return false;
-}
-
-// Mirror of the `can_manage_team` database policy (drizzle/migrations/0007).
-// Duplicated rather than imported because `test:node` runs `node --test` against
-// this .mjs file, which cannot import the TypeScript source.
-function canManageTeam({ roles, teamId, managedTeamIds }) {
-  if (roles.includes("hr_admin")) return true;
-  if (!teamId || !managedTeamIds) return false;
-  const set =
-    managedTeamIds instanceof Set ? managedTeamIds : new Set(managedTeamIds);
-  return set.has(teamId);
-}
+import { canEditEmployeeAttendance, canManageTeam } from "@/lib/nav";
 
 const teams = [
   { id: "team-a", name: "Engineering", lead_employee_id: "lead-1" },

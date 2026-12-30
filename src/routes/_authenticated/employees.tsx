@@ -76,13 +76,6 @@ export const Route = createFileRoute("/_authenticated/employees")({
         name: "description",
         content: "People directory, team memberships and role management.",
       },
-      { property: "og:title", content: "People" },
-      {
-        property: "og:description",
-        content: "Manage employees, teams and role assignments.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: EmployeesPage,

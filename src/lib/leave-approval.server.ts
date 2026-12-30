@@ -81,11 +81,12 @@ async function resolveCodeWeight(
   codeId: string,
   slot?: string | null,
 ): Promise<number> {
-  const { data: codeRow } = await db
+  const { data: codeRow, error: codeError } = await db
     .from("attendance_codes")
     .select("short_code")
     .eq("id", codeId)
     .maybeSingle();
+  if (codeError) throw dbError(codeError, "Could not load the leave code.");
   const { weightOf } = await import("@/lib/attendance");
   const { leaveSlotWeight } = await import("@/lib/leave-balance.server");
   return leaveSlotWeight(weightOf(codeRow?.short_code ?? ""), slot);
@@ -116,11 +117,12 @@ export async function restoreApprovedLeaveBalance(
     slot?: string | null;
   },
 ): Promise<void> {
-  const { data: codeRow } = await db
+  const { data: codeRow, error: codeError } = await db
     .from("attendance_codes")
     .select("short_code")
     .eq("id", request.code_id)
     .maybeSingle();
+  if (codeError) throw dbError(codeError, "Could not load the leave code.");
   if (codeRow?.short_code === "LWP") {
     // Unpaid Loss of Pay has no leave balance pool to restore
     return;
@@ -129,11 +131,13 @@ export async function restoreApprovedLeaveBalance(
   // request id, so read it here rather than assume a full day.
   let slot = request.slot;
   if (slot === undefined && request.id) {
-    const { data: slotRow } = await db
+    const { data: slotRow, error: slotError } = await db
       .from("leave_requests")
       .select("slot")
       .eq("id", request.id)
       .maybeSingle();
+    if (slotError)
+      throw dbError(slotError, "Could not load the leave request.");
     slot = slotRow?.slot ?? null;
   }
   const year = parseInt(request.date.slice(0, 4), 10);
@@ -267,13 +271,14 @@ export async function decide(
 
   const { loadStages, callTransition, notifyAfterTransition } = flowFns;
 
-  const { data: request } = await db
+  const { data: request, error: requestError } = await db
     .from("leave_requests")
     .select(
       "id, employee_id, date, slot, status, chain_id, current_stage, request_kind, code_id, note",
     )
     .eq("id", requestId)
     .maybeSingle();
+  if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
   // Fast fail before the call. transition_request checks this too (L5).
   if (actor.employeeId === request.employee_id) {
@@ -313,11 +318,12 @@ export async function decide(
 
     if (bal.closing_balance < weight) {
       if (command.convertToLwp) {
-        const { data: lwpCode } = await db
+        const { data: lwpCode, error: lwpError } = await db
           .from("attendance_codes")
           .select("id, short_code")
           .eq("short_code", "LWP")
           .maybeSingle();
+        if (lwpError) throw dbError(lwpError, "Could not load the LWP code.");
         if (lwpCode) {
           // The transition refuses a locked payroll month anyway, so refuse before converting.
           await assertPayrollOpenForApproval(db, request);
@@ -347,17 +353,26 @@ export async function decide(
           }
 
           const restore = async () => {
-            await db
+            const { error: undoRequestErr } = await db
               .from("leave_requests")
               .update(original)
               .eq("id", requestId)
               .eq("status", "pending")
               .eq("code_id", lwpCode.id);
-            await db
+            if (undoRequestErr) {
+              console.error(
+                "Could not undo the LWP conversion:",
+                undoRequestErr,
+              );
+            }
+            const { error: undoEntryErr } = await db
               .from("attendance_entries")
               .update(original)
               .eq("leave_request_id", requestId)
               .eq("code_id", lwpCode.id);
+            if (undoEntryErr) {
+              console.error("Could not undo the LWP conversion:", undoEntryErr);
+            }
           };
           undoConversion = restore;
 
@@ -392,15 +407,18 @@ export async function decide(
           };
         }
       } else {
-        const { data: emp } = await db
+        const { data: emp, error: empError } = await db
           .from("employees")
           .select("team_id")
           .eq("id", request.employee_id)
           .maybeSingle();
-        const { data: leaveRules } = await db
+        if (empError) throw dbError(empError, "Could not load the employee.");
+        const { data: leaveRules, error: rulesError } = await db
           .from("leave_rules")
           .select("*")
           .eq("code_id", request.code_id);
+        if (rulesError)
+          throw dbError(rulesError, "Could not load leave rules.");
         const { resolveLeaveRule } = await import("@/lib/leave-balance.server");
         const rule = resolveLeaveRule(
           leaveRules ?? [],
@@ -474,10 +492,15 @@ export async function decide(
       },
     });
   }
-  await notifyAfterTransition(db, request, stages, rpcAction, result, {
-    forced,
-    comment,
-  });
+  // The decision is saved: a failed notification is logged, never reported as a failed decision.
+  try {
+    await notifyAfterTransition(db, request, stages, rpcAction, result, {
+      forced,
+      comment,
+    });
+  } catch (err) {
+    console.error("Could not send the decision notifications:", err);
+  }
   return { ok: true, visible_status: result.visible_status };
 }
 
@@ -491,11 +514,12 @@ export async function decideBatch(
   convertToLwp?: boolean,
 ): Promise<LeaveDecisionBatch> {
   // Sort requestIds chronologically by request date so funded days get paid leave first
-  const { data: reqRows } = await db
+  const { data: reqRows, error: reqRowsError } = await db
     .from("leave_requests")
     .select("id, date")
     .in("id", requestIds)
     .order("date", { ascending: true });
+  if (reqRowsError) throw dbError(reqRowsError, "Could not load the requests.");
 
   const sortedIds =
     reqRows && reqRows.length > 0
@@ -596,25 +620,30 @@ async function requestCancellation(
     null,
   );
 
-  const stages: ChainStage[] = request.chain_id
-    ? await loadStages(db, request.chain_id)
-    : [];
-  const approverIds = await cancellationApproverUserIds(
-    db,
-    stages,
-    request.employee_id,
-  );
-  const { notify } = await import("@/lib/notify.server");
-  await notify(
-    db,
-    approverIds.map((userId) => ({
-      userId,
-      type: "cancellation_requested",
-      entityType: "leave_request",
-      entityId: request.id,
-      message: `A cancellation has been requested for the approved leave on ${request.date}. Review it in Approvals.`,
-    })),
-  );
+  // The cancellation is saved: a failed notice is logged, never reported as a failed request.
+  try {
+    const stages: ChainStage[] = request.chain_id
+      ? await loadStages(db, request.chain_id)
+      : [];
+    const approverIds = await cancellationApproverUserIds(
+      db,
+      stages,
+      request.employee_id,
+    );
+    const { notify } = await import("@/lib/notify.server");
+    await notify(
+      db,
+      approverIds.map((userId) => ({
+        userId,
+        type: "cancellation_requested",
+        entityType: "leave_request",
+        entityId: request.id,
+        message: `A cancellation has been requested for the approved leave on ${request.date}. Review it in Approvals.`,
+      })),
+    );
+  } catch (err) {
+    console.error("Could not send the cancellation notice:", err);
+  }
 }
 
 /**
@@ -629,11 +658,12 @@ export async function withdraw(
 ): Promise<{ ok: true; outcome: WithdrawOutcome }> {
   const { callTransition } = flowFns;
 
-  const { data: request } = await db
+  const { data: request, error: requestError } = await db
     .from("leave_requests")
     .select("id, employee_id, date, status, chain_id")
     .eq("id", command.requestId)
     .maybeSingle();
+  if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
 
   if (request.status === "approved") {
@@ -669,11 +699,12 @@ export async function decideCancellation(
   }
 
   const { callTransition } = flowFns;
-  const { data: request } = await db
+  const { data: request, error: requestError } = await db
     .from("leave_requests")
     .select("id, employee_id, date")
     .eq("id", requestId)
     .maybeSingle();
+  if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
   // Fast fail before the call. transition_request checks this too (L5).
   if (actor.employeeId === request.employee_id) {
@@ -689,24 +720,32 @@ export async function decideCancellation(
     comment,
   );
 
-  const { notify, employeeUserId, notifyRunsReady } =
-    await import("@/lib/notify.server");
-  const ownerUserId = await employeeUserId(db, request.employee_id);
+  // The decision is saved: a failed notification is logged, never reported as a failed decision.
   const cancelled = result.status === "cancelled";
-  await notify(db, [
-    {
-      userId: ownerUserId,
-      type: cancelled ? "cancellation_approved" : "cancellation_rejected",
-      entityType: "leave_request",
-      entityId: requestId,
-      message: cancelled
-        ? `Your leave on ${request.date} has been cancelled.`
-        : `Your cancellation request for ${request.date} was rejected: ${comment}. The leave still applies.`,
-    },
-  ]);
-  if (cancelled) {
-    await flagDraftRunsForRecalc(db, request.date);
-    await notifyRunsReady(db, request as { employee_id: string; date: string });
+  try {
+    const { notify, employeeUserId, notifyRunsReady } =
+      await import("@/lib/notify.server");
+    const ownerUserId = await employeeUserId(db, request.employee_id);
+    await notify(db, [
+      {
+        userId: ownerUserId,
+        type: cancelled ? "cancellation_approved" : "cancellation_rejected",
+        entityType: "leave_request",
+        entityId: requestId,
+        message: cancelled
+          ? `Your leave on ${request.date} has been cancelled.`
+          : `Your cancellation request for ${request.date} was rejected: ${comment}. The leave still applies.`,
+      },
+    ]);
+    if (cancelled) {
+      await flagDraftRunsForRecalc(db, request.date);
+      await notifyRunsReady(
+        db,
+        request as { employee_id: string; date: string },
+      );
+    }
+  } catch (err) {
+    console.error("Could not send the cancellation notifications:", err);
   }
   return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
 }
@@ -751,17 +790,19 @@ async function balanceGateForApproval(
   },
   teamId: string | null,
 ): Promise<{ weight: number; enforce: boolean }> {
-  const { data: leaveRules } = await db
+  const { data: leaveRules, error: rulesError } = await db
     .from("leave_rules")
     .select("*")
     .eq("code_id", request.code_id);
+  if (rulesError) throw dbError(rulesError, "Could not load leave rules.");
   const { resolveLeaveRule } = await import("@/lib/leave-balance.server");
   const rule = resolveLeaveRule(leaveRules ?? [], request.code_id, teamId);
-  const { data: codeRow } = await db
+  const { data: codeRow, error: codeError } = await db
     .from("attendance_codes")
     .select("short_code, payroll_treatment")
     .eq("id", request.code_id)
     .maybeSingle();
+  if (codeError) throw dbError(codeError, "Could not load the leave code.");
   const weight = await resolveCodeWeight(db, request.code_id, request.slot);
   const shortCode = String(codeRow?.short_code ?? "");
 
@@ -789,11 +830,12 @@ async function assertSkipLevelManagerActive(
   db: Db,
   employeeId: string,
 ): Promise<void> {
-  const { data: me } = await db
+  const { data: me, error: meError } = await db
     .from("employees")
     .select("id, status, active, exit_date, last_working_day")
     .eq("id", employeeId)
     .maybeSingle();
+  if (meError) throw dbError(meError, "Could not load the employee.");
   if (!me) return;
   const todayIst = new Date(Date.now() + 330 * 60 * 1000)
     .toISOString()
@@ -821,11 +863,12 @@ export async function override(
 
   const { syncRequest } = flowFns;
 
-  const { data: request } = await db
+  const { data: request, error: requestError } = await db
     .from("leave_requests")
     .select("id, employee_id, date, slot, code_id, status, request_kind")
     .eq("id", requestId)
     .maybeSingle();
+  if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
   if (request.status !== "pending")
     throw new Error("This request is already resolved.");
@@ -841,11 +884,12 @@ export async function override(
     throw new Error("You cannot override your own request.");
   }
 
-  const { data: target } = await db
+  const { data: target, error: targetError } = await db
     .from("employees")
     .select("id, name, team_id, reporting_manager_id, skip_level_manager_id")
     .eq("id", request.employee_id)
     .maybeSingle();
+  if (targetError) throw dbError(targetError, "Could not load the employee.");
   if (!target || target.skip_level_manager_id !== actor.employeeId) {
     throw new Error("You are not the skip-level manager for this person.");
   }
@@ -853,11 +897,12 @@ export async function override(
 
   let leadEmployeeId: string | null = null;
   if (target.team_id) {
-    const { data: team } = await db
+    const { data: team, error: teamError } = await db
       .from("teams")
       .select("lead_employee_id")
       .eq("id", target.team_id)
       .maybeSingle();
+    if (teamError) throw dbError(teamError, "Could not load the team.");
     leadEmployeeId = team?.lead_employee_id ?? null;
   }
 
@@ -901,7 +946,7 @@ export async function override(
     );
   }
 
-  await db.from("leave_request_events").insert({
+  const { error: eventErr } = await db.from("leave_request_events").insert({
     request_id: request.id,
     stage_order: null,
     action: approving ? SKIP_OVERRIDE_APPROVE : SKIP_OVERRIDE_REJECT,
@@ -909,49 +954,57 @@ export async function override(
     actor_role: recordedRole,
     comment: comment ?? null,
   });
+  // The status is already saved, so a failed event is logged and the attendance still follows it.
+  if (eventErr)
+    console.error("Could not record the skip-level decision:", eventErr);
 
   await syncRequest(db, request.id, targetStatus);
 
-  const { notify, notifyRunsReady, employeeUserId } =
-    await import("@/lib/notify.server");
-  const ownerUserId = await employeeUserId(db, request.employee_id);
-  const notifications = [
-    {
-      userId: ownerUserId,
-      type: approving ? "request_approved" : "request_rejected",
-      entityType: "leave_request",
-      entityId: request.id as string,
-      message: approving
-        ? `Your leave request for ${request.date} was approved by your skip-level manager.`
-        : `Your leave request for ${request.date} was rejected by your skip-level manager: ${comment}`,
-    },
-  ];
-
-  const bypassedEmployeeIds = new Set<string>();
-  if (leadEmployeeId && leadEmployeeId !== actor.employeeId) {
-    bypassedEmployeeIds.add(leadEmployeeId);
-  }
-  if (
-    target.reporting_manager_id &&
-    target.reporting_manager_id !== actor.employeeId
-  ) {
-    bypassedEmployeeIds.add(target.reporting_manager_id);
-  }
-
-  for (const bypassedId of bypassedEmployeeIds) {
-    const bypassedUserId = await employeeUserId(db, bypassedId);
-    if (bypassedUserId) {
-      notifications.push({
-        userId: bypassedUserId,
-        type: "leave_override_executed",
+  // The decision is saved: a failed notification is logged, never reported as a failed decision.
+  try {
+    const { notify, notifyRunsReady, employeeUserId } =
+      await import("@/lib/notify.server");
+    const ownerUserId = await employeeUserId(db, request.employee_id);
+    const notifications = [
+      {
+        userId: ownerUserId,
+        type: approving ? "request_approved" : "request_rejected",
         entityType: "leave_request",
         entityId: request.id as string,
-        message: `${actor.name ?? "A skip-level manager"} has ${approving ? "approved" : "rejected"} a leave request for ${target.name ?? "a team member"} (${request.date}) via skip-level override.`,
-      });
-    }
-  }
+        message: approving
+          ? `Your leave request for ${request.date} was approved by your skip-level manager.`
+          : `Your leave request for ${request.date} was rejected by your skip-level manager: ${comment}`,
+      },
+    ];
 
-  await notify(db, notifications);
-  if (approving) await flagDraftRunsForRecalc(db, request.date);
-  await notifyRunsReady(db, request as { employee_id: string; date: string });
+    const bypassedEmployeeIds = new Set<string>();
+    if (leadEmployeeId && leadEmployeeId !== actor.employeeId) {
+      bypassedEmployeeIds.add(leadEmployeeId);
+    }
+    if (
+      target.reporting_manager_id &&
+      target.reporting_manager_id !== actor.employeeId
+    ) {
+      bypassedEmployeeIds.add(target.reporting_manager_id);
+    }
+
+    for (const bypassedId of bypassedEmployeeIds) {
+      const bypassedUserId = await employeeUserId(db, bypassedId);
+      if (bypassedUserId) {
+        notifications.push({
+          userId: bypassedUserId,
+          type: "leave_override_executed",
+          entityType: "leave_request",
+          entityId: request.id as string,
+          message: `${actor.name ?? "A skip-level manager"} has ${approving ? "approved" : "rejected"} a leave request for ${target.name ?? "a team member"} (${request.date}) via skip-level override.`,
+        });
+      }
+    }
+
+    await notify(db, notifications);
+    if (approving) await flagDraftRunsForRecalc(db, request.date);
+    await notifyRunsReady(db, request as { employee_id: string; date: string });
+  } catch (err) {
+    console.error("Could not send the override notifications:", err);
+  }
 }

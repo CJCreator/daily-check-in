@@ -13,6 +13,7 @@
  */
 
 import { hasPermission, type UserClient } from "@/lib/authz.server";
+import { dbError } from "@/lib/server-utils.server";
 import {
   overtimeByDay,
   weekStartOf,
@@ -488,7 +489,10 @@ async function liveRuleLookup(
 ): Promise<(teamId: string | null) => Partial<RuleParams>> {
   const { buildSnapshot, ruleFor, salaryRuleFromRow } =
     await import("@/lib/payroll");
-  const { data: rules } = await db.from("salary_rules").select("*");
+  const { data: rules, error: rulesErr } = await db
+    .from("salary_rules")
+    .select("*");
+  if (rulesErr) throw dbError(rulesErr, "Could not load the salary rules.");
   const snapshot = buildSnapshot(
     ((rules ?? []) as any[]).map((r) => salaryRuleFromRow(r)),
   );
@@ -513,11 +517,12 @@ async function callerEmployeeId(
   supabase: UserClient,
   userId: string,
 ): Promise<string | null> {
-  const { data } = await (supabase as any)
+  const { data, error } = await (supabase as any)
     .from("employees")
     .select("id")
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw dbError(error, "Could not load your employee record.");
   return (data?.id as string | undefined) ?? null;
 }
 

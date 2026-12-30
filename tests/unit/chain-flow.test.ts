@@ -650,7 +650,7 @@ test("chain-flow: the sweep never takes more than 20 timeout steps for one reque
   assert.equal(calls.length, 20);
 });
 
-test("chain-flow: a failed timeout step is logged and the sweep carries on", async () => {
+test("chain-flow: a failed timeout step is logged, and the sweep reports it after the run", async () => {
   const db = buildDb();
   const { client } = scriptTransitions(db, () => ({
     data: null,
@@ -662,14 +662,20 @@ test("chain-flow: a failed timeout step is logged and the sweep carries on", asy
   console.error = (...args: unknown[]) => {
     logged.push(args);
   };
-  let advanced: number;
+  let thrown: unknown = null;
   try {
-    advanced = await sweepApprovalTimeouts(client);
+    await sweepApprovalTimeouts(client);
+  } catch (err) {
+    thrown = err;
   } finally {
     console.error = realError;
   }
 
-  assert.equal(advanced, 0);
+  // A failed step is no longer reported as success: the sweep rejects once it has run every request.
+  assert.match(
+    String((thrown as Error | null)?.message),
+    /Approval sweep: 1 of 1 requests failed/,
+  );
   // dbError (REM-035) also logs the raw database text; count only the sweep's own log line.
   const sweepLogs = logged.filter(
     (args) => !String(args[0]).startsWith("[dbError]"),

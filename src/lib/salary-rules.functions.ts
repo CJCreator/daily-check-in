@@ -61,6 +61,56 @@ export type SalaryRuleWritePayload = {
   pt_slabs?: PtSlab[] | null;
 };
 
+const SALARY_RULE_NUMERIC_KEYS: ReadonlyArray<keyof SalaryRuleWritePayload> = [
+  "standard_days_per_period",
+  "cl_monthly_allowance",
+  "late_arrivals_per_lop",
+  "basic_percentage",
+  "pt_amount",
+  "pt_threshold_gross",
+  "max_cl_carry_forward",
+  "pf_rate_percentage",
+  "pf_wage_ceiling",
+  "esi_rate_percentage",
+  "esi_wage_ceiling",
+  "payroll_cutoff_day",
+  "hra_percentage",
+];
+
+const SALARY_RULE_WRITE_KEYS: ReadonlyArray<keyof SalaryRuleWritePayload> = [
+  ...SALARY_RULE_NUMERIC_KEYS,
+  "week_off_pattern",
+  "custom_week_off_days",
+  "pay_divisor_strategy",
+  "pt_slabs",
+];
+
+/**
+ * Keeps only the columns a salary rule may be written with, and refuses a numeric
+ * field that is not a finite number. Anything else (for example `team_id`) is dropped.
+ */
+export function sanitizeSalaryRulePayload(
+  payload: SalaryRuleWritePayload,
+): SalaryRuleWritePayload {
+  if (!payload || typeof payload !== "object") {
+    throw new Error("Salary rule values are required.");
+  }
+  const clean: Record<string, unknown> = {};
+  for (const key of SALARY_RULE_WRITE_KEYS) {
+    const value = payload[key];
+    if (value === undefined) continue;
+    if (
+      SALARY_RULE_NUMERIC_KEYS.includes(key) &&
+      value !== null &&
+      !(typeof value === "number" && Number.isFinite(value))
+    ) {
+      throw new Error(`${key.replace(/_/g, " ")} must be a number.`);
+    }
+    clean[key] = value;
+  }
+  return clean as SalaryRuleWritePayload;
+}
+
 export function validateSalaryRulePayload(
   payload: SalaryRuleWritePayload,
 ): void {
@@ -237,7 +287,10 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { ruleId: string; payload: SalaryRuleWritePayload }) => {
     if (!input?.ruleId) throw new Error("Missing salary rule.");
-    return input;
+    return {
+      ruleId: input.ruleId,
+      payload: sanitizeSalaryRulePayload(input.payload),
+    };
   })
   .handler(async ({ data, context }) => {
     await requirePermission(
@@ -304,18 +357,20 @@ export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: team } = await db
+    const { data: team, error: teamErr } = await db
       .from("teams")
       .select("id")
       .eq("id", data.teamId)
       .maybeSingle();
+    if (teamErr) throw dbError(teamErr, "Could not load the team.");
     if (!team) throw new Error("Team not found.");
 
-    const { data: existingRule } = await db
+    const { data: existingRule, error: existingErr } = await db
       .from("salary_rules")
       .select("id")
       .eq("team_id", data.teamId)
       .maybeSingle();
+    if (existingErr) throw dbError(existingErr, "Could not load salary rules.");
     if (existingRule)
       throw new Error("This team already has a salary rule override.");
 
@@ -350,11 +405,12 @@ export const removeTeamSalaryRuleOverride = createServerFn({
     );
     const db = await admin();
 
-    const { data: rule } = await db
+    const { data: rule, error: ruleErr } = await db
       .from("salary_rules")
       .select("id, team_id")
       .eq("id", data.ruleId)
       .maybeSingle();
+    if (ruleErr) throw dbError(ruleErr, "Could not load salary rules.");
     if (!rule) throw new Error("Override not found.");
     if (rule.team_id === null)
       throw new Error("The organisation default rule cannot be removed.");

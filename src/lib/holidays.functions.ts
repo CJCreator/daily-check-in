@@ -101,13 +101,14 @@ export async function assertHolidayNotInLockedPayroll(
   db: AdminClient,
   date: string,
 ) {
-  const { data: runs } = await db
+  const { data: runs, error: runsErr } = await db
     .from("payroll_runs")
     .select("id, period_start, period_end, status")
     .lte("period_start", date)
     .gte("period_end", date)
     .in("status", ["finalized", "published"])
     .limit(1);
+  if (runsErr) throw dbError(runsErr, "Could not load payroll runs.");
 
   const lockedRun = runs?.[0];
   if (lockedRun) {
@@ -133,19 +134,21 @@ export async function findApprovedLeaveOnDate(
   date: string,
   locationId: string | null,
 ): Promise<ApprovedLeaveOnHoliday[]> {
-  const { data: requests } = await db
+  const { data: requests, error: requestsErr } = await db
     .from("leave_requests")
     .select("employee_id, date, status")
     .eq("date", date)
     .eq("status", "approved");
+  if (requestsErr) throw dbError(requestsErr, "Could not load leave requests.");
   const rows = (requests ?? []) as Array<{ employee_id: string; date: string }>;
   if (rows.length === 0) return [];
 
   const ids = [...new Set(rows.map((r) => r.employee_id))];
-  const { data: people } = await db
+  const { data: people, error: peopleErr } = await db
     .from("employees")
     .select("id, name, location_id")
     .in("id", ids);
+  if (peopleErr) throw dbError(peopleErr, "Could not load employee details.");
   const byId = new Map<string, { name: string; location_id: string | null }>();
   for (const p of people ?? []) byId.set(p.id, p);
 
@@ -165,11 +168,12 @@ async function assertLocationUsable(
   locationId: string | null,
 ) {
   if (!locationId) return;
-  const { data } = await db
+  const { data, error: dataErr } = await db
     .from("locations")
     .select("id, active")
     .eq("id", locationId)
     .maybeSingle();
+  if (dataErr) throw dbError(dataErr, "Could not load locations.");
   if (!data) throw new Error("Location not found.");
   if (!data.active) throw new Error("That location is inactive.");
 }
@@ -188,7 +192,9 @@ async function upsertHoliday(db: AdminClient, row: HolidayWrite) {
   q = row.location_id
     ? q.eq("location_id", row.location_id)
     : q.is("location_id", null);
-  const { data: existing } = await q.maybeSingle();
+  const { data: existing, error: existingErr } = await q.maybeSingle();
+  if (existingErr)
+    throw dbError(existingErr, "Could not load company holidays.");
   const { error } = existing
     ? await db.from("company_holidays").update(row).eq("id", existing.id)
     : await db.from("company_holidays").insert(row);
@@ -227,11 +233,13 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
     await assertLocationUsable(db, data.location_id);
 
     if (data.id) {
-      const { data: existing } = await db
+      const { data: existing, error: existingErr } = await db
         .from("company_holidays")
         .select("date")
         .eq("id", data.id)
         .maybeSingle();
+      if (existingErr)
+        throw dbError(existingErr, "Could not load company holidays.");
       if (existing) {
         await assertHolidayNotInLockedPayroll(db, existing.date);
       }
@@ -289,11 +297,13 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    const { data: existing } = await db
+    const { data: existing, error: existingErr } = await db
       .from("company_holidays")
       .select("date")
       .eq("id", data.id)
       .maybeSingle();
+    if (existingErr)
+      throw dbError(existingErr, "Could not load company holidays.");
     if (existing) {
       await assertHolidayNotInLockedPayroll(db, existing.date);
     }
@@ -409,11 +419,12 @@ function isOptionalHolidayClaimNote(note: unknown): boolean {
 export async function resolveOptionalHolidayQuota(
   db: AdminClient,
 ): Promise<number> {
-  const { data } = await db
+  const { data, error: dataErr } = await db
     .from("company_profile")
     .select("optional_holiday_quota")
     .eq("id", 1)
     .maybeSingle();
+  if (dataErr) throw dbError(dataErr, "Could not load company profile.");
   return data?.optional_holiday_quota != null
     ? Number(data.optional_holiday_quota)
     : 2;
@@ -426,11 +437,12 @@ export const OPTIONAL_HOLIDAY_CODE_KEY = "optional_holiday_leave_code_id";
 export async function resolveOptionalHolidayCodeId(
   db: AdminClient,
 ): Promise<string | null> {
-  const { data } = await db
+  const { data, error: dataErr } = await db
     .from("app_config")
     .select("value")
     .eq("key", OPTIONAL_HOLIDAY_CODE_KEY)
     .maybeSingle();
+  if (dataErr) throw dbError(dataErr, "Could not load app settings.");
   const v = typeof data?.value === "string" ? data.value.trim() : "";
   return v || null;
 }
@@ -440,11 +452,12 @@ export async function setOptionalHolidayCodeCore(
   db: AdminClient,
   codeId: string,
 ) {
-  const { data: code } = await db
+  const { data: code, error: codeErr } = await db
     .from("attendance_codes")
     .select("id, archived, requires_approval")
     .eq("id", codeId)
     .maybeSingle();
+  if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
   if (!code) throw new Error("That leave type was not found.");
   if (code.archived) throw new Error("That leave type is archived.");
   if (!code.requires_approval) {
@@ -512,11 +525,12 @@ export async function claimOptionalHolidayCore({
   context: { supabase: AdminClient; userId: string };
 }) {
   const db = await admin(context.supabase);
-  const { data: holiday } = await db
+  const { data: holiday, error: holidayErr } = await db
     .from("company_holidays")
     .select("*")
     .eq("id", holidayId)
     .maybeSingle();
+  if (holidayErr) throw dbError(holidayErr, "Could not load company holidays.");
 
   if (!holiday) throw new Error("Holiday not found.");
   if (!holiday.is_optional) {
@@ -525,11 +539,13 @@ export async function claimOptionalHolidayCore({
     );
   }
 
-  const { data: employee } = await db
+  const { data: employee, error: employeeErr } = await db
     .from("employees")
     .select("*")
     .eq("user_id", context.userId)
     .maybeSingle();
+  if (employeeErr)
+    throw dbError(employeeErr, "Could not load employee details.");
 
   if (!employee) throw new Error("Employee record not found.");
 
@@ -566,13 +582,15 @@ export async function claimOptionalHolidayCore({
   // convert an already-settled Loss-of-Pay day into a paid one.
   const { getTodayInIst } = await import("@/lib/timezone");
   if (holiday.date < getTodayInIst()) {
-    const { data: coveredPayslips } = await db
+    const { data: coveredPayslips, error: coveredPayslipsErr } = await db
       .from("payslips")
       .select("id")
       .eq("employee_id", employee.id)
       .lte("period_start", holiday.date)
       .gte("period_end", holiday.date)
       .limit(1);
+    if (coveredPayslipsErr)
+      throw dbError(coveredPayslipsErr, "Could not load payslips.");
     if (coveredPayslips && coveredPayslips.length > 0) {
       throw new Error(
         `Cannot claim ${holiday.date}: a payslip has already been generated for this period.`,
@@ -584,12 +602,14 @@ export async function claimOptionalHolidayCore({
   // function's own marker), not any attendance mark on an
   // optional-holiday date — the old quota counted a plain "P" too.
   const quota = await resolveOptionalHolidayQuota(db);
-  const { data: yearRequests } = await db
+  const { data: yearRequests, error: yearRequestsErr } = await db
     .from("leave_requests")
     .select("id, date, status, note")
     .eq("employee_id", employee.id)
     .gte("date", `${holiday.year}-01-01`)
     .lte("date", `${holiday.year}-12-31`);
+  if (yearRequestsErr)
+    throw dbError(yearRequestsErr, "Could not load leave requests.");
   const claims = (yearRequests ?? []).filter(
     (r) =>
       isOptionalHolidayClaimNote(r.note) &&
@@ -608,11 +628,12 @@ export async function claimOptionalHolidayCore({
 
   // An optional holiday claim always goes through the normal approval chain
   // (decision D5), so the code HR chose must still exist and need approval.
-  const { data: code } = await db
+  const { data: code, error: codeErr } = await db
     .from("attendance_codes")
     .select("*")
     .eq("id", designatedCodeId)
     .maybeSingle();
+  if (codeErr) throw dbError(codeErr, "Could not load attendance codes.");
   if (!code || code.archived || !code.requires_approval) {
     throw new Error(
       "The leave type HR chose for optional holidays is no longer available. Ask HR to pick another one on the Holidays page.",
@@ -647,19 +668,22 @@ export async function getMyOptionalHolidayClaimsCore({
 }) {
   const db = await admin(context.supabase);
   const quota = await resolveOptionalHolidayQuota(db);
-  const { data: emp } = await db
+  const { data: emp, error: empErr } = await db
     .from("employees")
     .select("id")
     .eq("user_id", context.userId)
     .maybeSingle();
+  if (empErr) throw dbError(empErr, "Could not load employee details.");
   if (!emp) return { claimedDates: [] as string[], remainingQuota: quota };
 
-  const { data: yearRequests } = await db
+  const { data: yearRequests, error: yearRequestsErr } = await db
     .from("leave_requests")
     .select("date, status, note")
     .eq("employee_id", emp.id)
     .gte("date", `${year}-01-01`)
     .lte("date", `${year}-12-31`);
+  if (yearRequestsErr)
+    throw dbError(yearRequestsErr, "Could not load leave requests.");
 
   const active = (yearRequests ?? []).filter(
     (r) =>

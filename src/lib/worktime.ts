@@ -356,6 +356,30 @@ export function istClock(value: string | Date | null | undefined): string {
   }).format(d);
 }
 
+/** Maps a work_shift_settings row (id 1) to ShiftSettings; no row means the default shift. */
+export function toShiftSettings(
+  data:
+    | {
+        start_time: unknown;
+        end_time: unknown;
+        checkin_grace_minutes: unknown;
+        checkout_grace_minutes: unknown;
+        max_daily_hours: unknown;
+      }
+    | null
+    | undefined,
+): ShiftSettings {
+  if (!data) return DEFAULT_SHIFT;
+  return {
+    id: 1,
+    start_time: String(data.start_time),
+    end_time: String(data.end_time),
+    checkin_grace_minutes: Number(data.checkin_grace_minutes),
+    checkout_grace_minutes: Number(data.checkout_grace_minutes),
+    max_daily_hours: Number(data.max_daily_hours),
+  };
+}
+
 export const shiftSettingsQuery = queryOptions({
   queryKey: ["work-shift-settings"],
   queryFn: async (): Promise<ShiftSettings> => {
@@ -364,15 +388,8 @@ export const shiftSettingsQuery = queryOptions({
       .select("*")
       .eq("id", 1)
       .maybeSingle();
-    if (error || !data) return DEFAULT_SHIFT;
-    return {
-      id: 1,
-      start_time: String(data.start_time),
-      end_time: String(data.end_time),
-      checkin_grace_minutes: Number(data.checkin_grace_minutes),
-      checkout_grace_minutes: Number(data.checkout_grace_minutes),
-      max_daily_hours: Number(data.max_daily_hours),
-    };
+    if (error) return DEFAULT_SHIFT;
+    return toShiftSettings(data);
   },
 });
 

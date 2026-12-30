@@ -432,6 +432,26 @@ describe("Settlement TDS from the full tax engine", () => {
     expect(alone.computed_tds).toBeLessThan(more.computed_tds);
   });
 
+  it("counts only the rent for the months paid here towards the HRA exemption", async () => {
+    const tdsWithRent = async (rent: number) => {
+      db.tables.employee_tax_declarations = [
+        {
+          employee_id: EMP,
+          financial_year: "2026-27",
+          regime: "old",
+          annual_rent_paid: rent,
+          metro_city: true,
+        },
+      ];
+      return (await calculateFnfDraftCore(client, SET)).computed_tds;
+    };
+    const noRent = await tdsWithRent(0);
+    // One month paid here: 60,000 a year is 5,000 of rent, less than 10% of that month's basic.
+    expect(await tdsWithRent(60000)).toBe(noRent);
+    // 12,00,000 a year is 1,00,000 for the month, so some HRA is exempt.
+    expect(await tdsWithRent(1200000)).toBeLessThan(noRent);
+  });
+
   it("an unsaved draft previews the engine figure, a saved one keeps HR's figure", async () => {
     const preview = await previewFnfDraftCore(client, SET);
     expect(preview.settlement_tds).toBe(preview.computed_tds);

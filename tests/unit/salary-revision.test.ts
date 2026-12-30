@@ -13,6 +13,7 @@ import {
   SALARY_NEEDS_JOIN_DATE_MESSAGE,
   SALARY_REASON_MESSAGE,
   SALARY_SAME_MESSAGE,
+  callRecordSalaryRevision,
   planSalaryRevision,
   recordSalaryRevisionCore,
   type SalaryRevisionDeps,
@@ -341,6 +342,176 @@ describe("recordSalaryRevisionCore", () => {
     );
     expect(calls.map((c) => c.kind)).toEqual(["arrears", "remove"]);
     expect(calls[1]!.value).toBe("line-run-oct");
+  });
+});
+
+describe("recordSalaryRevisionCore: one-transaction save", () => {
+  it("when the database saves it all, nothing else is written", async () => {
+    const { deps, calls } = fakeDeps({
+      writeAtomic: async (args) => {
+        calls.push({ kind: "atomic", value: args });
+        return { arrearsLineIds: ["line-a"] };
+      },
+    });
+    await recordSalaryRevisionCore(INPUT, CTX, deps);
+    expect(calls.map((c) => c.kind)).toEqual(["atomic"]);
+    const args = calls[0]!.value as Parameters<
+      NonNullable<SalaryRevisionDeps["writeAtomic"]>
+    >[0];
+    expect(args.expectedLatest).toBeNull();
+    expect(args.expectedSalary).toBe(30000);
+    expect(args.actorUserId).toBe("user-hr");
+    expect(args.audit).not.toHaveProperty("arrearsLineIds");
+    expect(args.audit).toMatchObject({
+      newBaseSalary: 36000,
+      effectiveFrom: "2026-10-01",
+    });
+  });
+
+  it("the expected latest date is the greatest revision date, not the first row", async () => {
+    const { deps, calls } = fakeDeps({
+      loadHistory: async () => [
+        { effective_from: "2025-01-01", base_salary: 20000 },
+        { effective_from: "2026-04-01", base_salary: 30000 },
+      ],
+      writeAtomic: async (args) => {
+        calls.push({ kind: "atomic", value: args });
+        return { arrearsLineIds: [] };
+      },
+    });
+    await recordSalaryRevisionCore(
+      { ...INPUT, effectiveFrom: "2026-12-01" },
+      CTX,
+      deps,
+    );
+    const args = calls[0]!.value as { expectedLatest: string | null };
+    expect(args.expectedLatest).toBe("2026-04-01");
+  });
+
+  it("without the database function, the existing path runs unchanged", async () => {
+    const { deps, calls } = fakeDeps({ writeAtomic: async () => null });
+    await recordSalaryRevisionCore(INPUT, CTX, deps);
+    expect(calls.map((c) => c.kind)).toEqual(["arrears", "salary", "audit"]);
+    const audit = calls[2]!.value as { metadata: Record<string, unknown> };
+    expect(audit.metadata["arrearsLineIds"]).toEqual(["line-run-oct"]);
+  });
+
+  it("an error from the database is not retried on the old path", async () => {
+    const { deps, calls } = fakeDeps({
+      writeAtomic: async () => {
+        throw new Error(
+          "This salary was changed by someone else. Reload and try again.",
+        );
+      },
+    });
+    await expect(recordSalaryRevisionCore(INPUT, CTX, deps)).rejects.toThrow(
+      "changed by someone else",
+    );
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("callRecordSalaryRevision: the database call", () => {
+  type RpcCall = { fn: string; params: Record<string, unknown> };
+
+  function fakeDb(
+    error: { code?: string; message: string } | null,
+    data: unknown = null,
+  ) {
+    const rpcs: RpcCall[] = [];
+    const db = {
+      rpc: async (fn: string, params: Record<string, unknown>) => {
+        rpcs.push({ fn, params });
+        return { data, error };
+      },
+    };
+    return { db: db as any, rpcs };
+  }
+
+  const ARGS = {
+    employeeId: "emp-1",
+    actorUserId: "user-hr",
+    revisedBy: "emp-hr",
+    expectedLatest: null,
+    expectedSalary: 30000,
+    // Default plan: no history yet, so it carries a starting row.
+    plan: ok(plan()),
+    audit: { previousSalary: 30000, newBaseSalary: 36000 },
+  };
+
+  it("returns the arrears line ids on success and sends the named parameters", async () => {
+    const { db, rpcs } = fakeDb(null, { arrears_line_ids: ["line-a"] });
+    const res = await callRecordSalaryRevision(db, ARGS);
+    expect(res).toEqual({ arrearsLineIds: ["line-a"] });
+    expect(rpcs[0]!.fn).toBe("record_salary_revision");
+    expect(rpcs[0]!.params).toMatchObject({
+      _employee_id: "emp-1",
+      _actor_user_id: "user-hr",
+      _revised_by: "emp-hr",
+      _expected_latest: null,
+      _expected_salary: 30000,
+    });
+    const planSent = rpcs[0]!.params["_plan"] as {
+      startingRow: { reason: string } | null;
+      arrears: unknown[];
+    };
+    expect(planSent.startingRow?.reason).toBe(
+      "Starting salary (recorded when the first revision was made)",
+    );
+    expect(planSent.arrears).toEqual([]);
+  });
+
+  it("a missing function (PGRST202) gives null, so the old path runs", async () => {
+    const { db } = fakeDb({
+      code: "PGRST202",
+      message: "Could not find the function",
+    });
+    expect(await callRecordSalaryRevision(db, ARGS)).toBeNull();
+  });
+
+  it("a missing function (42883) naming this function gives null", async () => {
+    const { db } = fakeDb({
+      code: "42883",
+      message: "function record_salary_revision(uuid, uuid) does not exist",
+    });
+    expect(await callRecordSalaryRevision(db, ARGS)).toBeNull();
+  });
+
+  it("a 42883 about another function is a real error", async () => {
+    const { db } = fakeDb({
+      code: "42883",
+      message: "function lower(integer) does not exist",
+    });
+    await expect(callRecordSalaryRevision(db, ARGS)).rejects.toThrow(
+      "Could not save employee salary history.",
+    );
+  });
+
+  it("a P0001 refusal passes its message to the user", async () => {
+    const { db } = fakeDb({
+      code: "P0001",
+      message: "This salary was changed by someone else. Reload and try again.",
+    });
+    await expect(callRecordSalaryRevision(db, ARGS)).rejects.toThrow(
+      "This salary was changed by someone else. Reload and try again.",
+    );
+  });
+
+  it("any other error throws the fallback and never returns null", async () => {
+    const { db } = fakeDb({
+      code: "57014",
+      message: "canceling statement due to timeout",
+    });
+    let caught: unknown;
+    try {
+      await callRecordSalaryRevision(db, ARGS);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toBe(
+      "Could not save employee salary history.",
+    );
   });
 });
 

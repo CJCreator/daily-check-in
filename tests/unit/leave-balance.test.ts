@@ -100,6 +100,39 @@ test("Leave Balance: Rollover carries forward full closing balance when below ca
   assert.equal(record.closing_balance, 2);
 });
 
+test("Leave Balance: Rollover carries forward nothing when the closing balance is zero", async () => {
+  const db = new InMemoryTestDatabase();
+  db.tables.leave_rules.push({
+    code_id: CL_CODE,
+    team_id: null,
+    monthly_allowance: 1,
+    annual_quota: 12,
+    max_carry_forward: 3,
+    requires_balance_check: true,
+  });
+
+  // Previous year closing = 0 carried + 2 accrued - 2 used = 0 days
+  db.tables.leave_balances.push({
+    id: "lb-prev",
+    employee_id: "emp-3",
+    code_id: CL_CODE,
+    year: 2025,
+    carried_forward_days: 0,
+    accrued_days: 2,
+    used_days: 2,
+  });
+
+  const record = await getOrInitializeLeaveBalance(
+    db.createSupabaseClient(),
+    "emp-3",
+    2026,
+    CL_CODE,
+  );
+
+  assert.equal(record.carried_forward_days, 0);
+  assert.equal(record.closing_balance, 0);
+});
+
 test("Leave Balance: a second leave code (e.g. Comp-Off) gets its own independent row, not the pooled CL balance (F15/D7)", async () => {
   const db = new InMemoryTestDatabase();
   db.tables.leave_balances.push({

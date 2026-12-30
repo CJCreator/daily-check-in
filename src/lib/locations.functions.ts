@@ -90,11 +90,12 @@ export const setLocationActive = createServerFn({ method: "POST" })
     const db = await admin();
     if (!data.active) {
       // The database trigger enforces this too; checking first gives a clear message.
-      const { count } = await db
+      const { count, error: countErr } = await db
         .from("employees")
         .select("id", { count: "exact", head: true })
         .eq("location_id", data.id)
         .eq("active", true);
+      if (countErr) throw dbError(countErr, "Could not load employee details.");
       if ((count ?? 0) > 0) {
         throw new Error(
           `${count} active employee(s) are assigned to this location. Move them to another location before deactivating it.`,
@@ -127,10 +128,11 @@ export const getLocationHeadcounts = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     await requireOrgPermission(context.supabase, "policies.manage", DENIED);
     const db = await admin();
-    const { data } = await db
+    const { data, error: dataErr } = await db
       .from("employees")
       .select("location_id")
       .eq("active", true);
+    if (dataErr) throw dbError(dataErr, "Could not load employee details.");
     const counts: Record<string, number> = {};
     for (const r of (data ?? []) as { location_id: string }[]) {
       counts[r.location_id] = (counts[r.location_id] ?? 0) + 1;

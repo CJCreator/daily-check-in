@@ -261,6 +261,8 @@ describe("Form 16 uses the TDS engine's verified-amount rule", () => {
       declarations: UNPROVEN,
       annualBasicWage: BASIC * 9,
       annualHra: HRA * 9,
+      // Nine months paid here, so nine months of the year's rent.
+      monthsPaidHere: 9,
       professionalTax: PT * 9,
     });
     expect(result.document.partB.netTaxPayable).toBe(declared.totalAnnualTax);

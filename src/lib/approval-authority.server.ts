@@ -5,6 +5,7 @@ import {
   type ApprovalTargetTopology,
 } from "@/lib/approval-authority";
 import type { ChainStage } from "@/lib/approval";
+import { dbError } from "@/lib/server-utils.server";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -24,11 +25,12 @@ export async function loadApprovalTopology(
 
   if (holdsAtLeast(actor.roles, "request.approve", "org")) return empty;
 
-  const { data: target } = await db
+  const { data: target, error: targetError } = await db
     .from("employees")
     .select("team_id")
     .eq("id", targetEmployeeId)
     .maybeSingle();
+  if (targetError) throw dbError(targetError, "Could not load the employee.");
   const targetTeamId = (target?.team_id as string | null) ?? null;
   if (!targetTeamId) return empty;
 
@@ -40,7 +42,7 @@ export async function loadApprovalTopology(
           .eq("team_id", targetTeamId)
           .eq("manager_employee_id", actor.employeeId)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     roleGrantsAtLeast(actor.roles, "team_lead", "request.approve", "team")
       ? db
           .from("teams")
@@ -48,8 +50,14 @@ export async function loadApprovalTopology(
           .eq("id", targetTeamId)
           .eq("lead_employee_id", actor.employeeId)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
   ]);
+  if (managerLink.error || leadTeam.error) {
+    throw dbError(
+      (managerLink.error ?? leadTeam.error) as { message: string },
+      "Could not check the approval route.",
+    );
+  }
 
   return {
     targetTeamId,

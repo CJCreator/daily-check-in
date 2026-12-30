@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requirePermission } from "@/lib/authz.server";
+import { dbError } from "@/lib/user-message";
 
 type HealthStatus = "pass" | "fail" | "warn";
 
@@ -291,10 +292,11 @@ export async function runDatabaseHealthChecks(
   // =========================================================================
   // 3.1 Check for legacy duplicate draft runs in payroll_runs that block 0035 exclusion constraint
   try {
-    const { data: runs } = await db
+    const { data: runs, error: runsErr } = await db
       .from("payroll_runs")
       .select("id, period_start, period_end, status")
       .eq("status", "draft");
+    if (runsErr) throw dbError(runsErr, "Could not load payroll runs.");
 
     const periodCounts = new Map<string, number>();
     for (const r of (runs ?? []) as DraftRunRow[]) {
@@ -399,12 +401,14 @@ WHERE status = 'draft'
 
   // 3.3 Check stale work sessions check
   try {
-    const { data: staleSessions } = await db
+    const { data: staleSessions, error: staleSessionsErr } = await db
       .from("work_sessions")
       .select("id")
       .is("check_out_at", null)
       .lt("date", new Date().toISOString().slice(0, 10))
       .limit(5);
+    if (staleSessionsErr)
+      throw dbError(staleSessionsErr, "Could not load work sessions.");
 
     if (staleSessions && staleSessions.length > 0) {
       checks.push({

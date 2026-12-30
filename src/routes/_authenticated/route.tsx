@@ -5,6 +5,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 
+import { AppFrame } from "@/components/AppShell";
 import { HealthGate } from "@/components/HealthGate";
 import { supabase } from "@/integrations/supabase/client";
 import { isArchivedStatus } from "@/lib/fnf";
@@ -123,7 +124,9 @@ function AuthenticatedLayout() {
   // shell is where the page the redirect landed on is drawn.
   return (
     <HealthGate>
-      <Outlet />
+      <AppFrame>
+        <Outlet />
+      </AppFrame>
     </HealthGate>
   );
 }

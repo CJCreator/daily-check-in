@@ -115,13 +115,14 @@ export async function prepareLetter(
   );
   if (ineligible) throw new Error(ineligible);
 
-  const { data: company } = await db
+  const { data: company, error: companyErr } = await db
     .from("company_profile")
     .select(
       "legal_name, brand_name, address_line1, address_line2, city, state, pincode, signatory_name, signatory_designation, logo_url, logo_pdf_url",
     )
     .eq("id", 1)
     .maybeSingle();
+  if (companyErr) throw dbError(companyErr, "Could not load company profile.");
 
   const monthly =
     check.usesSalary && employee.base_salary != null
@@ -238,7 +239,11 @@ async function removeStoredDocument(
   documentId: string,
   storagePath: string,
 ) {
-  await db.from("employee_documents").delete().eq("id", documentId);
+  const { error: docErr } = await db
+    .from("employee_documents")
+    .delete()
+    .eq("id", documentId);
+  if (docErr) console.error("Could not remove the employee document.", docErr);
   await db.storage.from("employee-documents").remove([storagePath]);
 }
 
@@ -338,7 +343,14 @@ export async function issueLetter(
       { critical: true },
     );
   } catch (e) {
-    if (letterId) await db.from("issued_letters").delete().eq("id", letterId);
+    if (letterId) {
+      const { error: letterErr } = await db
+        .from("issued_letters")
+        .delete()
+        .eq("id", letterId);
+      if (letterErr)
+        console.error("Could not remove the issued letter.", letterErr);
+    }
     await removeStoredDocument(db, doc.id, doc.storagePath);
     throw e;
   }

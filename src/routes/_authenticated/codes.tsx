@@ -49,14 +49,6 @@ export const Route = createFileRoute("/_authenticated/codes")({
         content:
           "Add, edit and archive the attendance status codes used across the app.",
       },
-      { property: "og:title", content: "Attendance Codes" },
-      {
-        property: "og:description",
-        content:
-          "Maintain attendance status codes, colours and approval flags.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: CodesPage,

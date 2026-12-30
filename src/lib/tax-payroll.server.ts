@@ -682,11 +682,13 @@ export async function loadRunTaxInputs(
     financialYear,
   );
 
-  const { data: profile } = await table<{
+  const { data: profile, error: profileErr } = await table<{
     tax_verification_cutoff_date: string | null;
   }>(db, "company_profile")
     .select("tax_verification_cutoff_date")
     .maybeSingle();
+  if (profileErr)
+    throw dbError(profileErr, "Could not load the company profile.");
   const cutoffDate =
     (profile?.tax_verification_cutoff_date as string) || "02-15";
 

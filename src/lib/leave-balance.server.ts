@@ -27,6 +27,38 @@ type LeaveBalanceRecord = {
 };
 
 /**
+ * Migrations 0152 and 0153 add two set-based functions. The generated types do not list them yet,
+ * so the calls go through this type.
+ */
+type UntypedRpc = {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{
+    data: unknown;
+    error: { code?: string; message?: string } | null;
+  }>;
+};
+
+/**
+ * True only when the database does not have `fn` yet (migration not applied). PostgREST reports
+ * that as PGRST202. Code 42883 alone is not enough: it also appears when something inside the
+ * function is missing, and a fallback then would hide a fault.
+ */
+function isRpcMissing(
+  error: { code?: string; message?: string } | null,
+  fn: string,
+): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202") return true;
+  const message = typeof error.message === "string" ? error.message : "";
+  return (
+    message.includes(fn) &&
+    /could not find|does not exist|unknown function/i.test(message)
+  );
+}
+
+/**
  * WP 4.7: comp-off needs at least this many worked minutes on the day
  * (4 hours, a half day) before a credit is raised.
  */
@@ -629,6 +661,18 @@ export async function rolloverAnnualBalances(
   fromYear: number,
   toYear: number,
 ): Promise<{ processed: number }> {
+  // One statement (migration 0153). Until it is applied, the per-employee path below runs.
+  const { data: created, error: rpcError } = await (
+    db as unknown as UntypedRpc
+  ).rpc("rollover_leave_balances", {
+    p_from_year: fromYear,
+    p_to_year: toYear,
+  });
+  if (!rpcError) return { processed: Number(created) };
+  if (!isRpcMissing(rpcError, "rollover_leave_balances")) {
+    throw dbError(rpcError, "Could not save leave balances.");
+  }
+
   const activeEmployees = await fetchAll((from, to) =>
     db
       .from("employees")
@@ -1523,6 +1567,21 @@ export async function expireStaleCompOffCredits(
   asOfDate?: string,
 ): Promise<{ expiredCount: number; decrementedDays: number }> {
   const today = asOfDate ?? getTodayInIst();
+
+  // One transaction (migration 0152). Until it is applied, the per-credit path below runs.
+  const { data: swept, error: rpcError } = await (
+    db as unknown as UntypedRpc
+  ).rpc("expire_stale_comp_off_credits", { p_today: today });
+  if (!rpcError) {
+    const result = swept as { expiredCount: number; decrementedDays: number };
+    return {
+      expiredCount: Number(result.expiredCount),
+      decrementedDays: Number(result.decrementedDays),
+    };
+  }
+  if (!isRpcMissing(rpcError, "expire_stale_comp_off_credits")) {
+    throw dbError(rpcError, "Could not process comp off credits.");
+  }
 
   // 1. Fetch all pending credits that expired without ever being approved
   const pendingCredits = await fetchAll((from, to) =>

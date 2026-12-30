@@ -241,6 +241,8 @@ export function LeaveRequestSheet({
       queryClient.invalidateQueries({ queryKey: ["requests"] });
       queryClient.invalidateQueries({ queryKey: ["entries"] });
       queryClient.invalidateQueries({ queryKey: ["leave-balances"] });
+      // A Home read still in flight holds rows from before this request; see loadHomeBootstrap.
+      queryClient.invalidateQueries({ queryKey: ["home-bootstrap"] });
 
       const daysCount = effectiveRequestedDays;
       toast.success(

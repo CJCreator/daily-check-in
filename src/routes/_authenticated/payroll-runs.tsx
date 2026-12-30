@@ -70,13 +70,6 @@ export const Route = createFileRoute("/_authenticated/payroll-runs")({
         content:
           "Create, review, finalize and publish payroll runs built from approved attendance.",
       },
-      { property: "og:title", content: "Payroll runs" },
-      {
-        property: "og:description",
-        content: "Review and publish payroll runs from approved attendance.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: PayrollRunsPage,
