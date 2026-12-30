@@ -94,6 +94,8 @@ function world() {
   return db;
 }
 
+const tick = () => new Promise((done) => setTimeout(done, 5));
+
 const client = (db: InMemoryTestDatabase) =>
   db.createClient() as unknown as Client;
 
@@ -119,14 +121,14 @@ async function saveDraft(db: InMemoryTestDatabase, tds?: number) {
 
 const rejectProofs = async (db: InMemoryTestDatabase) => {
   // A later millisecond than the save before it.
-  await Bun.sleep(5);
+  await tick();
   await handleVerifyTaxDeclaration(client(db), "emp-hr", HR, {
     employeeId: EMP,
     financialYear: "2026-27",
     verifiedAmounts: {},
     verificationStatus: "rejected",
   });
-  await Bun.sleep(5);
+  await tick();
 };
 
 const finalize = (db: InMemoryTestDatabase, user = HR) =>

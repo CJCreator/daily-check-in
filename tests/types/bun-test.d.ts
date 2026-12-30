@@ -67,6 +67,7 @@ declare module "bun:test" {
     method: K,
   ) => MockFunction;
   export const jest: { fn: (impl?: AnyFn) => MockFunction };
+  export const setSystemTime: (now?: Date) => void;
   export const setDefaultTimeout: (ms: number) => void;
 }
 
