@@ -7,7 +7,7 @@
  * - `dbError(error, fallback)` is the server-side mapper. It logs the raw
  *   database code and message with console.error and returns an Error whose
  *   message is a fixed, user-safe string, or the reason one of our database
- *   functions raised for the person (P0001). Server functions must throw only
+ *   functions raised for the person (P0001 or 23514). Server functions must throw only
  *   `new Error(<fixed string>)` or the result of `dbError(...)`.
  * - `toUserMessage(error, fallback)` is the client-side mapper. It shows
  *   application messages as-is and replaces anything that looks like raw
@@ -56,6 +56,7 @@ const RAW_DB_TEXT = new RegExp(
     "current transaction is aborted",
     "canceling statement due to (?:statement timeout|user request)",
     "new row for relation",
+    "is violated by some row",
     "schema cache",
     "\\bPGRST\\d+\\b",
     'relation "[^"]+" does not exist',
@@ -64,10 +65,19 @@ const RAW_DB_TEXT = new RegExp(
   "i",
 );
 
-// P0001 is a RAISE in our own database functions, written for the person. One that names a column,
-// table, record id or internal key stays hidden.
+// Our own database functions raise refusals for the person as P0001 or check_violation. One that
+// names a column, table, record id or internal key stays hidden.
+const REFUSAL_CODES: ReadonlySet<string> = new Set(["P0001", "23514"]);
 const INTERNAL_IN_REFUSAL =
   /[a-z0-9]_[a-z0-9]|[0-9a-f]{8}-[0-9a-f]{4}-|^(?:unknown |retention is not )/i;
+
+/** Drops the parts of a refusal that were written for developers. */
+function forPeople(refusal: string): string {
+  const text = refusal
+    .replace(/^Concurrent modification:\s*/i, "")
+    .replace(/\s*\(ADR-\d+\)/g, "");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const TOO_MANY = "Too many tries. Please wait a few minutes and try again.";
 const BAD_LOGIN = "Email or password is not correct.";
@@ -159,12 +169,13 @@ export function dbError(error: PgLikeError, fallback: string): Error {
     `[dbError] code=${code ?? "none"} message=${raw || "none"} fallback=${fallback}`,
   );
   if (
-    code === "P0001" &&
+    code &&
+    REFUSAL_CODES.has(code) &&
     raw &&
     !INTERNAL_IN_REFUSAL.test(raw) &&
     !RAW_DB_TEXT.test(raw)
   ) {
-    return new Error(raw);
+    return new Error(forPeople(raw));
   }
   const mapped = code ? DB_CODE_MESSAGES.get(code) : undefined;
   return new Error(mapped ?? fallback);

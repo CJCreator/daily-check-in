@@ -452,4 +452,43 @@ describe("dbError: refusals our own database functions write for people (item 61
       ).message,
     ).toBe("Fallback.");
   });
+
+  const checked = (message: string) =>
+    dbError({ code: "23514", message }, "Fallback.").message;
+
+  it("shows a refusal raised as a check violation", () => {
+    for (const reason of [
+      "This comp-off credit has expired.",
+      "Cannot remove the last active Admin account.",
+    ]) {
+      expect(checked(reason)).toBe(reason);
+    }
+  });
+
+  it("hides what the database itself says about a failed check", () => {
+    for (const reason of [
+      'new row for relation "payslips" violates check constraint "payslips_net_check"',
+      'value for domain pan violates check constraint "pan_format"',
+      'check constraint "payslips_net_check" of relation "payslips" is violated by some row',
+      "last_active_admin",
+      "last_active_hr_admin",
+    ]) {
+      expect(checked(reason)).toBe("Fallback.");
+    }
+  });
+
+  it("drops the parts written for developers", () => {
+    expect(
+      refused(
+        "Concurrent modification: this request was already decided or advanced by another user.",
+      ),
+    ).toBe("This request was already decided or advanced by another user.");
+    expect(
+      checked(
+        "Payroll for 2026-09-01 is finalized, so this request can't be decided here. Record it as a payroll adjustment in the next payroll period (ADR-0013).",
+      ),
+    ).toBe(
+      "Payroll for 2026-09-01 is finalized, so this request can't be decided here. Record it as a payroll adjustment in the next payroll period.",
+    );
+  });
 });
