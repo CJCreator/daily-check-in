@@ -95,7 +95,7 @@ describe("next year's carried leave stays in step", () => {
       notifyAfterTransition: async () => true,
     };
     await decide(
-      fake.client,
+      fake.client as never,
       flow,
       { requestId: "req-1", action: "approve", comment: null },
       { employeeId: "emp-hr", roles: ["hr_admin"] as Role[] },
@@ -105,13 +105,13 @@ describe("next year's carried leave stays in step", () => {
 
   test("the rollover refreshes a row an early application froze too low", async () => {
     const fake = db([balance(2026, 0, 3), balance(2027, 1, 0)]);
-    await rolloverAnnualBalances(fake.client, 2026, 2027);
+    await rolloverAnnualBalances(fake.client as never, 2026, 2027);
     expect(carried(fake)).toBe(3);
   });
 
   test("a number HR set by hand is left alone by the rollover", async () => {
     const fake = db([balance(2026, 0, 2), balance(2027, 8, 0)], [handEdit]);
-    await rolloverAnnualBalances(fake.client, 2026, 2027);
+    await rolloverAnnualBalances(fake.client as never, 2026, 2027);
     expect(carried(fake)).toBe(8);
   });
 
@@ -124,13 +124,13 @@ describe("next year's carried leave stays in step", () => {
       }
       return rpc(name, args);
     };
-    await accrueMonthlyLeaveBalances(fake.client, 2026, 12);
+    await accrueMonthlyLeaveBalances(fake.client as never, 2026, 12);
     expect(carried(fake)).toBe(3);
   });
 
   test("January's credit run repairs a row rolled over before this shipped", async () => {
     const fake = db([balance(2026, 0, 2), balance(2027, 3, 0)]);
-    await accrueMonthlyLeaveBalances(fake.client, 2027, 1);
+    await accrueMonthlyLeaveBalances(fake.client as never, 2027, 1);
     expect(carried(fake)).toBe(2);
   });
 });

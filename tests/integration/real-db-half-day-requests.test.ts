@@ -17,7 +17,7 @@ function book(...slots: string[]) {
   });
 }
 
-describe.skipIf(skipWithoutDb(testDbUrl))(
+describe.skipIf(skipWithoutDb(!!testDbUrl))(
   "half-day leave requests (0170)",
   () => {
     test("morning and afternoon on the same day are both accepted", async () => {

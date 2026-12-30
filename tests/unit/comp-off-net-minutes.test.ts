@@ -30,7 +30,7 @@ function credit(session: Row) {
     ],
     comp_off_credits: [],
   });
-  return creditCompOffIfEligible(fake.client, {
+  return creditCompOffIfEligible(fake.client as never, {
     employeeId: "emp-1",
     date: HOLIDAY,
     codeShortCode: "P",

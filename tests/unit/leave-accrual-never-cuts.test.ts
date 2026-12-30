@@ -42,7 +42,7 @@ function run(accrued: number, joinDate: string | null = null) {
   );
   return {
     balance,
-    credit: () => accrueMonthlyLeaveBalances(fake.client, 2026, 6),
+    credit: () => accrueMonthlyLeaveBalances(fake.client as never, 2026, 6),
   };
 }
 

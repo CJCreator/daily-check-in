@@ -87,7 +87,7 @@ async function decideAs(action: string, options: Options = {}) {
   );
 }
 
-describe.skipIf(skipWithoutDb(testDbUrl))("sole HR leave (0167)", () => {
+describe.skipIf(skipWithoutDb(!!testDbUrl))("sole HR leave (0167)", () => {
   test("Admin approves at the HR step, with an audit entry", async () => {
     expect(await decideAs("approve", { stage: "hr_admin" })).toEqual({
       status: "approved",
