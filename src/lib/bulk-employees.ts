@@ -61,5 +61,6 @@ export const TEMPLATE_NOTES = [
   "Role must be one of: employee, team_lead, manager, hr_admin.",
   "Manager / skip-level / HR contact emails must belong to people who already have an account.",
   "Location Code is optional (HR / Admin only) and must match an active location code; blank means Head Office.",
+  "Dates can be typed as DD/MM/YYYY (day first) or YYYY-MM-DD. Two-digit years are not accepted.",
   "Delete the example row and the hint row before uploading.",
 ];

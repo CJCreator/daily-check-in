@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { EMPLOYEE_BULK_SPEC } from "@/lib/bulk-employees";
+import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
 import { sanitizeRedirectUrl } from "@/lib/security";
@@ -111,7 +112,7 @@ type ResolvedRow = {
   locationId: string | null;
 };
 
-function checkRow(
+export function checkRow(
   row: Record<string, string>,
   existing: Existing,
   scope: { isHr: boolean; managedTeamIds: string[] },
@@ -216,17 +217,12 @@ function checkRow(
     }
   }
 
-  let joinDate: string | null = null;
   const joinRaw = row["join_date"] ?? "";
-  if (!joinRaw) {
-    errors["join_date"] = "Join date is required";
-  } else {
-    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(joinRaw)
-      ? joinRaw
-      : toIsoDate(joinRaw);
-    if (!parsed) errors["join_date"] = "Use the format YYYY-MM-DD";
-    else joinDate = parsed;
-  }
+  const joinDate = readSheetDate(joinRaw);
+  if (!joinRaw) errors["join_date"] = "Join Date is required";
+  else if (!joinDate)
+    errors["join_date"] =
+      `Join Date must be a real date, ${SHEET_DATE_FORMATS}`;
 
   if (Object.keys(errors).length) return { errors, resolved: null };
 
@@ -247,17 +243,6 @@ function checkRow(
       locationId,
     },
   };
-}
-
-function toIsoDate(value: string): string | null {
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return null;
-  // Non-ISO strings are parsed as local time; .toISOString() (UTC) can shift the date by a day.
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate(),
-  ).padStart(2, "0")}`;
 }
 
 async function runValidation(

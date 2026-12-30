@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import { fetchAll } from "@/lib/fetch-all";
@@ -143,12 +144,6 @@ type BulkRow = Pick<
   "id" | "row_number" | "raw_data"
 >;
 
-function isRealDate(iso: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  const d = new Date(`${iso}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
-}
-
 export function checkRow(
   row: Record<string, string>,
   people: People,
@@ -223,10 +218,12 @@ export function checkRow(
       person?.joinDate && (noSalaryOnFile || person.joinDate > today)
         ? person.joinDate
         : today;
-  } else if (!isRealDate(rawDate)) {
-    errors["effective_from"] = "Use the format YYYY-MM-DD";
   } else {
-    effectiveFrom = rawDate;
+    const parsed = readSheetDate(rawDate);
+    if (parsed) effectiveFrom = parsed;
+    else
+      errors["effective_from"] =
+        `Effective From must be a real date, ${SHEET_DATE_FORMATS}`;
   }
   if (person && effectiveFrom && !errors["effective_from"]) {
     const latestDate = person.latestRevision?.effectiveFrom;
