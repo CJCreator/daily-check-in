@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import * as bunTest from "bun:test";
 
 import { decide } from "@/lib/leave-approval.server";
 import {
@@ -7,6 +8,13 @@ import {
 } from "@/lib/leave-balance.server";
 import type { Role } from "@/lib/roles";
 import { fakeDb, NOTHING_MOVED, type Row } from "./job-fakes";
+
+// These cases are December work on next year's row, made before that year begins.
+const { setSystemTime } = bunTest as typeof bunTest & {
+  setSystemTime: (now?: Date | number) => void;
+};
+beforeEach(() => setSystemTime(new Date("2026-12-30T06:00:00Z")));
+afterEach(() => setSystemTime());
 
 const balance = (
   year: number,

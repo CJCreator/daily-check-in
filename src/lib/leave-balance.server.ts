@@ -332,13 +332,15 @@ export async function pendingLeaveDays(
  * days back in line: min(closing balance of `year`, the code's carry cap).
  * Carry-forward changes next year's closing balance too, so this keeps going
  * while later years exist. Does nothing when next year's row doesn't exist
- * yet (the rollover will compute it then). Exported for unit tests.
+ * yet (the rollover will compute it then). `atRollover` is set by the year-end run only. Exported
+ * for unit tests.
  */
 export async function recalculateCarryForward(
   db: Db,
   employeeId: string,
   codeId: string,
   year: number,
+  atRollover = false,
 ): Promise<void> {
   const ctx = await carryContext(db, employeeId);
   const cap = await resolveCarryForwardCapForCode(db, codeId, ctx.teamId);
@@ -364,7 +366,8 @@ export async function recalculateCarryForward(
 
     const { data: next, error: nextErr } = await db
       .from("leave_balances")
-      .select("id, carried_forward_days")
+      // "*" so this works before 0172 adds carry_limit.
+      .select("*")
       .eq("employee_id", employeeId)
       .eq("code_id", codeId)
       .eq("year", fromYear + 1)
@@ -377,7 +380,10 @@ export async function recalculateCarryForward(
       Number(from.accrued_days ?? 0) -
       Number(from.used_days ?? 0);
     const current = toHundredths(Number(next.carried_forward_days ?? 0));
-    const wanted = carriedDays(closing, cap, current, fromYear + 1);
+    const wanted = carriedDays(
+      closing,
+      carryLimit(next, cap, current, fromYear + 1, atRollover),
+    );
     if (wanted === current) return;
 
     const { error: updErr } = await db
@@ -404,18 +410,75 @@ export async function recalculateCarryForward(
 const toHundredths = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * What `year` should carry. Once that year has begun, a lower limit (a new rule or another team)
- * takes nothing back: it applies at the next year end. Only last year's own leave does.
+ * The most `year` may carry. Before it begins, today's limit. Afterwards a new rule or team changes
+ * nothing: the limit recorded at the rollover holds. With no record the figure never rises, except
+ * at the rollover itself.
  */
-function carriedDays(
-  closing: number,
+function carryLimit(
+  row: object,
   cap: number,
   current: number,
   year: number,
+  atRollover: boolean,
 ): number {
-  const begun = getTodayInIst() >= `${year}-01-01`;
-  const limit = begun ? Math.max(cap, current) : cap;
+  if (getTodayInIst() < `${year}-01-01`) return cap;
+  // Absent before 0172 and in the generated types; NULL on a row not yet recorded.
+  const recorded = (row as { carry_limit?: number | string | null })
+    .carry_limit;
+  if (recorded != null) return Number(recorded);
+  return atRollover ? cap : current;
+}
+
+/** What a year should carry from last year's closing balance. */
+function carriedDays(closing: number, limit: number): number {
   return toHundredths(Math.min(Math.max(0, closing), limit));
+}
+
+/** Writes today's limit on the new year's rows that have none. Does nothing before 0172. */
+async function recordCarryLimits(db: Db, year: number): Promise<void> {
+  const rows = await fetchAll((from, to) =>
+    db
+      .from("leave_balances")
+      .select("*")
+      .eq("year", year)
+      .order("id")
+      .range(from, to),
+  );
+  const open = rows.filter(
+    (r) =>
+      "carry_limit" in r &&
+      (r as { carry_limit?: unknown }).carry_limit == null,
+  );
+  if (open.length === 0) return;
+
+  const employees = await fetchAll<{ id: string; team_id: string | null }>(
+    (from, to) =>
+      db.from("employees").select("id, team_id").order("id").range(from, to),
+  );
+  const teamOf = new Map(employees.map((e) => [e.id, e.team_id]));
+  const caps = new Map<string, number>();
+  const byLimit = new Map<number, string[]>();
+  for (const row of open) {
+    if (!row.code_id) continue;
+    const teamId = teamOf.get(row.employee_id) ?? null;
+    const key = `${row.code_id}|${teamId}`;
+    let cap = caps.get(key);
+    if (cap === undefined) {
+      cap = await resolveCarryForwardCapForCode(db, row.code_id, teamId);
+      caps.set(key, cap);
+    }
+    byLimit.set(cap, [...(byLimit.get(cap) ?? []), row.id]);
+  }
+  for (const [limit, ids] of byLimit) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error } = await db
+        .from("leave_balances")
+        .update({ carry_limit: limit } as never)
+        .in("id", ids.slice(i, i + 100))
+        .is("carry_limit" as never, null);
+      if (error) throw dbError(error, "Could not save leave balances.");
+    }
+  }
 }
 
 /**
@@ -482,6 +545,7 @@ function changedAfter(
 export async function repairCarryForward(
   db: Db,
   year: number,
+  atRollover = false,
 ): Promise<{ repaired: number }> {
   type Row = {
     id: string;
@@ -497,9 +561,8 @@ export async function repairCarryForward(
     fetchAll<Row>((from, to) =>
       db
         .from("leave_balances")
-        .select(
-          "id, employee_id, code_id, carried_forward_days, accrued_days, used_days, created_at, updated_at",
-        )
+        // "*" so this works before 0172 adds carry_limit.
+        .select("*")
         .eq("year", y)
         .order("id")
         .range(from, to),
@@ -540,7 +603,8 @@ export async function repairCarryForward(
       Number(prev.accrued_days ?? 0) -
       Number(prev.used_days ?? 0);
     const current = toHundredths(Number(row.carried_forward_days ?? 0));
-    if (carriedDays(closing, cap, current, year) !== current) drifted.push(row);
+    const limit = carryLimit(row, cap, current, year, atRollover);
+    if (carriedDays(closing, limit) !== current) drifted.push(row);
   }
   if (drifted.length === 0) return { repaired: 0 };
 
@@ -551,7 +615,13 @@ export async function repairCarryForward(
   const toRepair = drifted.filter((r) => !handEdited.has(r.id));
   for (const row of toRepair) {
     // Applies the rehire rule too, and tells HR about each number it changes.
-    await recalculateCarryForward(db, row.employee_id, row.code_id, year - 1);
+    await recalculateCarryForward(
+      db,
+      row.employee_id,
+      row.code_id,
+      year - 1,
+      atRollover,
+    );
   }
   return { repaired: toRepair.length };
 }
@@ -764,8 +834,12 @@ export async function rolloverAnnualBalances(
       p_to_year: toYear,
     },
   );
+  const settleCarry = async () => {
+    await repairCarryForward(db, toYear, true);
+    await recordCarryLimits(db, toYear);
+  };
   if (!rpcError) {
-    await repairCarryForward(db, toYear);
+    await settleCarry();
     return { processed: Number(created) };
   }
   if (!isRpcMissing(rpcError, "rollover_leave_balances")) {
@@ -852,7 +926,7 @@ export async function rolloverAnnualBalances(
     );
   }
 
-  await repairCarryForward(db, toYear);
+  await settleCarry();
   return { processed: count };
 }
 
