@@ -1,6 +1,13 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import { routeTree } from "./routeTree.gen";
+
+// Set per request by src/server.ts, so the framework's inline scripts pass the security policy.
+const cspNonce = createIsomorphicFn()
+  .server(() => getRequestHeader("x-csp-nonce"))
+  .client(() => undefined);
 
 export const getRouter = () => {
   const queryClient = new QueryClient({
@@ -14,8 +21,10 @@ export const getRouter = () => {
     },
   });
 
+  const nonce = cspNonce();
   const router = createRouter({
     routeTree,
+    ...(nonce ? { ssr: { nonce } } : {}),
     context: { queryClient },
     scrollRestoration: true,
     // Route components are code-split, so a click would otherwise wait for the

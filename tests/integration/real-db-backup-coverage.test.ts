@@ -37,6 +37,8 @@ const drillTargetUrl = process.env["DRILL_TARGET_DB_URL"];
 const NOT_BACKED_UP: Record<string, string> = {
   cron_secrets:
     "scheduler tokens are re-created from environment settings after a restore",
+  rate_limit_hits:
+    "short-lived attempt counters (0166); nothing to bring back after a restore",
 };
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))(
