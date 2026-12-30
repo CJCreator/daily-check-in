@@ -234,7 +234,7 @@ export function resolveTds(params: {
   };
 }
 
-const TDS_RULES_VERSION = "tds-2";
+const TDS_RULES_VERSION = "tds-3";
 
 /**
  * Text that goes into the run's input fingerprint, so a declaration edited or a year-to-date total

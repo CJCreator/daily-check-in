@@ -430,6 +430,14 @@ export function DeclarationForm({
     annual_rent_paid: amountOf(form["annual_rent_paid"]),
     metro_city: Boolean(form["metro_city"]),
     other_exemptions: amountOf(form["other_exemptions"]),
+    // After HR's check the estimate uses the approved amounts, as pay does.
+    verification_status: initial.verification_status ?? "pending",
+    ...Object.fromEntries(
+      MONEY_KEYS.map((key) => [
+        `${key}_verified`,
+        Number(initial[`${key}_verified`] ?? 0),
+      ]),
+    ),
   };
 
   const newRegimeSim = calculateProjectedMonthlyTds({
@@ -493,15 +501,15 @@ export function DeclarationForm({
             Tax proof check status
           </span>
           <p className="text-xs text-foreground font-medium">
-            {initial.verification_status === "verified"
-              ? changed
-                ? null
-                : "All investment proofs have been checked and approved by HR."
-              : initial.verification_status === "partially_verified"
-                ? "HR has checked some of your proofs. See approved amounts below."
-                : initial.verification_status === "rejected"
-                  ? "Submitted investment proofs were rejected by HR. Deductions drop to zero."
-                  : "This is your planned declaration. HR has not checked your proofs yet."}
+            {changed
+              ? null
+              : initial.verification_status === "verified"
+                ? "All investment proofs have been checked and approved by HR."
+                : initial.verification_status === "partially_verified"
+                  ? "HR has checked some of your proofs. Pay uses the approved amounts below."
+                  : initial.verification_status === "rejected"
+                    ? "Submitted investment proofs were rejected by HR. Deductions drop to zero."
+                    : "This is your planned declaration. HR has not checked your proofs yet."}
           </p>
           {checked && initial.verification_note && (
             <p className="text-xs text-foreground">
@@ -511,8 +519,9 @@ export function DeclarationForm({
           )}
           {changed && (
             <p className="text-xs font-semibold text-warning-text">
-              Changed after HR&apos;s check. The approved amounts are from that
-              check.
+              Changed after HR&apos;s check. HR&apos;s approved amounts stay in
+              force for the whole form until HR checks again. New or larger
+              claims do not count until then.
             </p>
           )}
         </div>
@@ -554,6 +563,11 @@ export function DeclarationForm({
             <p className="text-xs text-muted-foreground">
               Estimated yearly tax under the new regime and the old regime
             </p>
+            {checked && (
+              <p className="text-xs text-muted-foreground">
+                Old regime figures use the amounts HR approved.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Label htmlFor="simSalary" className="text-xs whitespace-nowrap">
@@ -1063,7 +1077,7 @@ export function DeclarationForm({
               </h3>
               <p className="text-xs text-muted-foreground">
                 Check the uploaded receipts and approve the amounts that are
-                correct.
+                correct. Pay uses them from the next calculation.
               </p>
             </div>
             <Button

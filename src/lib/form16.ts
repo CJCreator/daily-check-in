@@ -180,7 +180,15 @@ export function buildForm16(input: Form16Input): Form16Result {
     employerNpsForYear: input.employerNpsForYear ?? 0,
   };
   const tax = yearEndTax(common);
-  const asDeclared = yearEndTax({ ...common, isPostCutoff: false });
+  // The figures as claimed, to tell whether HR's check or the cut-off removed anything.
+  const asDeclared = yearEndTax({
+    ...common,
+    declarations: input.declarations && {
+      ...input.declarations,
+      verification_status: "pending",
+    },
+    isPostCutoff: false,
+  });
   const chapterViaTotalOnly =
     tax.chapterViADeductions !== asDeclared.chapterViADeductions;
   const verifiedAmountsOnly =
@@ -349,7 +357,10 @@ export function form16Lines(
   if (result.verifiedAmountsOnly) {
     lines.push({
       kind: "text",
-      text: "The proof cutoff has passed, so deductions use only the amounts HR verified.",
+      text:
+        (input.declarations?.verification_status ?? "pending") === "pending"
+          ? "The proof cutoff has passed, so deductions use only the amounts HR verified."
+          : "HR has checked the proofs, so deductions use only the amounts HR approved.",
       size: 9,
     });
   }
@@ -419,7 +430,7 @@ export function form16Lines(
     lines.push(row("Chapter VI-A allowed (verified)", via.totalChapterVIA));
     lines.push({
       kind: "text",
-      text: "Declared amounts without verified proof are not allowed after the cutoff.",
+      text: "Declared amounts that HR has not approved are not counted.",
       size: 9,
       indent: 8,
     });

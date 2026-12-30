@@ -526,10 +526,12 @@ export function calculateProjectedMonthlyTds(params: {
       (curMonth === cutoffMonth && curDay >= cutoffDay);
   }
 
-  // Post-cutoff, switch from provisional declared amounts to HR-audited verified amounts.
-  // Any declared deductions without verified proofs automatically drop to zero.
+  // Once HR has checked a declaration, only the approved amounts count. After the cut-off the
+  // same holds for one HR never checked, so its claims drop to zero.
+  const checked =
+    (declarations?.verification_status ?? "pending") !== "pending";
   let effectiveDeclarations = declarations;
-  if (isPostCutoff && declarations) {
+  if ((checked || isPostCutoff) && declarations) {
     effectiveDeclarations = {
       ...declarations,
       section_80c: Number(declarations.section_80c_verified ?? 0),

@@ -90,6 +90,10 @@ Rule 279 of the Income-tax Rules, 2026 adds Bengaluru, Hyderabad, Pune and Ahmed
 
 ## Addendum (2026-12-30): changed after HR's check
 
-When an employee changes a claimed figure or choice after HR's check, HR's approved amounts and the pay calculation stay as they are. The employee, the open declaration and HR's employee list say "changed after HR's check", and HR sees which claims are more than was approved.
+When an employee changes a claimed figure or choice after HR's check, HR's approved amounts stay in force for the whole form, and new or larger claims do not count, until HR checks again. The employee, the open declaration and HR's employee list say "changed after HR's check", and HR sees which claims are more than was approved.
 
 No new column is needed: HR's check stamps `verified_at`, and only an employee's change clears it, so a checked declaration (verification status other than pending) with no stamp has changed. Saving without a change keeps the stamp. This also covers declarations saved before this rule. Changing figures back still shows the mark until HR checks again.
+
+## Addendum (2026-12-30): HR's check counts straight away
+
+Owner decision. Once HR has checked a declaration (verified, partly verified or rejected), monthly payroll, final settlement, Form 16 and the employee's estimate use the approved amounts at once. This replaces "declared until the cut-off" for checked declarations only. A declaration HR has never checked still counts as claimed until the proof cut-off, and as zero after it. The rule lives in `calculateProjectedMonthlyTds`. A draft payroll run calculated before a check must be recalculated before it can be finalized.
