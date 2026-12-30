@@ -23,7 +23,7 @@ import {
 } from "@/lib/employee.functions";
 import { GENDERS } from "@/lib/bulk-employees";
 import { holdsAtLeast } from "@/lib/permissions";
-import { ROLE_LABEL } from "@/lib/roles";
+import { hasRole, ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
@@ -92,7 +92,7 @@ function signInChangeNotice({
   const behind = !!signInEmail && signInEmail.toLowerCase() !== next;
   if (!edited && !behind) return null;
   const name = draft.name.trim() || "this person";
-  if (draft.initial_roles.includes("admin") && !actorIsAdmin)
+  if (hasRole(draft.initial_roles, "admin") && !actorIsAdmin)
     return edited
       ? "Only an Admin can change an Admin's sign-in email."
       : `${name} still signs in with ${signInEmail}. Only an Admin can change that.`;
@@ -202,7 +202,7 @@ export function EmployeeEditDialog({
         signInEmail: signInQuery.data?.email ?? null,
         pending:
           (stored as { status?: string } | undefined)?.status === "pending",
-        actorIsAdmin: (me?.roles ?? []).includes("admin"),
+        actorIsAdmin: hasRole(me?.roles, "admin"),
       })
     : null;
   const errors = draft

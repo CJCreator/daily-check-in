@@ -11,7 +11,6 @@ import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { escapeLike } from "@/lib/audit-log";
 import { isArchivedStatus } from "@/lib/fnf";
-import { isPrivilegedRole } from "@/lib/role-grants";
 import { hasRole } from "@/lib/roles";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
@@ -807,7 +806,7 @@ export async function changeSignInEmail(
     if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
     const roles = ((rows ?? []) as { role: Role }[]).map((r) => r.role);
     if (hasRole(roles, "admin")) await checks.requireAdmin();
-    else if (roles.some(isPrivilegedRole))
+    else if (hasRole(roles, "hr_admin"))
       await checks.requireRoleChangePermission();
   }
   await checks.requireTwoStep();

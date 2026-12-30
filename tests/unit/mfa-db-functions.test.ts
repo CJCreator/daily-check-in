@@ -50,12 +50,16 @@ describe("0141 Two-Step Sign-In inside the database", () => {
   });
 
   for (const [name, source] of SOURCES) {
-    it(`${name}: ${source} is the latest body before 0141, and nothing redefines it after`, () => {
+    it(`${name}: ${source} is the latest body before 0141, and later bodies keep the check`, () => {
       const files = definers(name);
-      expect(files[files.length - 1]).toBe(
-        "0141_require_aal2_sensitive_rpcs.sql",
-      );
-      expect(files[files.length - 2]).toBe(source);
+      const at = files.indexOf("0141_require_aal2_sensitive_rpcs.sql");
+      expect(files[at - 1]).toBe(source);
+      // A later redefinition (0167, 0168) must still run the check before anything else.
+      for (const later of files.slice(at + 1)) {
+        expect(block(read(later), name), later).toContain(
+          `\nBEGIN\n${CHECK}\n`,
+        );
+      }
     }, 30_000);
 
     it(`${name} is its ${source} body plus only the check line`, () => {
