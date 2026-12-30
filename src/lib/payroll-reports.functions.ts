@@ -1,3 +1,4 @@
+import { inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sanitizeCsvField } from "@/lib/csv";
@@ -684,10 +685,12 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
-          .in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db
+            .from("employees")
+            .select("id, name, uan, pf_capped, is_pf_eligible, team_id")
+            .in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ECR working paper.");
@@ -756,7 +759,9 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db.from("employees").select("*").in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("*").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the ESIC working paper.");
@@ -765,10 +770,12 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
     );
 
     const { data: historyRows, error: histErr } = empIds.length
-      ? await db
-          .from("employee_salary_history")
-          .select("employee_id, base_salary, effective_from")
-          .in("employee_id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db
+            .from("employee_salary_history")
+            .select("employee_id, base_salary, effective_from")
+            .in("employee_id", ids),
+        )
       : { data: [], error: null };
     if (histErr)
       throw new Error(
@@ -853,10 +860,9 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     // locations.state). Both exist before migration 0125.
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db
-          .from("employees")
-          .select("id, name, location_id")
-          .in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("id, name, location_id").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the PT working paper.");
@@ -970,7 +976,9 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
 
     const empIds = uniqueEmployeeIds(payslips);
     const { data: emps, error: empErr } = empIds.length
-      ? await db.from("employees").select("id, name, pan").in("id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db.from("employees").select("id, name, pan").in("id", ids),
+        )
       : { data: [], error: null };
     if (empErr)
       throw new Error("Could not load employees for the 24Q working paper.");
@@ -983,11 +991,13 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
     const quarter = quarterOf(run.period_start);
 
     const { data: declRows, error: declErr } = empIds.length
-      ? await db
-          .from("employee_tax_declarations")
-          .select("employee_id, regime")
-          .eq("financial_year", financialYear)
-          .in("employee_id", empIds)
+      ? await inChunks(empIds, (ids) =>
+          db
+            .from("employee_tax_declarations")
+            .select("employee_id, regime")
+            .eq("financial_year", financialYear)
+            .in("employee_id", ids),
+        )
       : { data: [], error: null };
     if (declErr)
       throw new Error(
@@ -1024,10 +1034,10 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       .filter((p) => p.disbursement_channel === "off_cycle_settlement" && p.id)
       .map((p) => String(p.id));
     if (separationIds.length > 0) {
-      const { data: sepRows, error: sepErr } = await db
-        .from("payslips")
-        .select("*")
-        .in("id", separationIds);
+      const { data: sepRows, error: sepErr } = await inChunks(
+        separationIds,
+        (ids) => db.from("payslips").select("*").in("id", ids),
+      );
       if (sepErr)
         throw new Error(
           "Could not load F&F payslips for the 24Q working paper.",

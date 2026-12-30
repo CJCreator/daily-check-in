@@ -1,3 +1,4 @@
+import { collectInChunks } from "@/lib/in-chunks";
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -77,24 +78,24 @@ export function payslipRunEmployeeKeysQuery(runIds?: string[]) {
     queryKey: queryKeys.payslips.runEmployeeKeys(runIds),
     queryFn: async (): Promise<string[]> => {
       if (runIds !== undefined && runIds.length === 0) return [];
-      const rows = await fetchAll<{
-        payroll_run_id: string;
-        employee_id: string;
-      }>((rangeFrom, rangeTo) => {
-        let q = supabase
-          .from("payslips")
-          .select("payroll_run_id,employee_id")
-          .order("payroll_run_id", { ascending: true })
-          .order("employee_id", { ascending: true })
-          .range(rangeFrom, rangeTo);
-        if (runIds && runIds.length > 0) {
-          q = q.in("payroll_run_id", runIds);
-        }
-        return q as unknown as PromiseLike<{
-          data: { payroll_run_id: string; employee_id: string }[] | null;
-          error: { message: string } | null;
-        }>;
-      });
+      const load = (runs?: string[]) =>
+        fetchAll<{
+          payroll_run_id: string;
+          employee_id: string;
+        }>((rangeFrom, rangeTo) => {
+          let q = supabase
+            .from("payslips")
+            .select("payroll_run_id,employee_id")
+            .order("payroll_run_id", { ascending: true })
+            .order("employee_id", { ascending: true })
+            .range(rangeFrom, rangeTo);
+          if (runs) q = q.in("payroll_run_id", runs);
+          return q as unknown as PromiseLike<{
+            data: { payroll_run_id: string; employee_id: string }[] | null;
+            error: { message: string } | null;
+          }>;
+        });
+      const rows = runIds ? await collectInChunks(runIds, load) : await load();
       return rows.map((r) => `${r.payroll_run_id}:${r.employee_id}`);
     },
   });

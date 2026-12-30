@@ -16,6 +16,7 @@
  * calculate exactly as before, and adding a line is refused with ONE_TIME_LINES_UNAVAILABLE.
  * Any other database error is thrown, so a blip never silently pays a run without its lines.
  */
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { round2 } from "@/lib/fnf";
 import {
   ONE_TIME_KIND_LABELS,
@@ -169,36 +170,42 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
       // Paged: Supabase returns at most 1,000 rows per request, and a year of runs (Form 16, 24Q)
       // can hold more one-time lines than that. Ordered by id so pages never overlap or skip.
       const PAGE = 1000;
-      const out: OneTimeLine[] = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await db
-          .from(ONE_TIME_LINES_TABLE)
-          .select(COLUMNS)
-          .in("payroll_run_id", runIds)
-          .order("id", { ascending: true })
-          .range(from, from + PAGE - 1);
-        if (error) {
-          if (isOneTimeLinesTableMissing(error)) return [];
-          failed("read the one-time lines", error);
+      return collectInChunks(runIds, async (ids) => {
+        const out: OneTimeLine[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await db
+            .from(ONE_TIME_LINES_TABLE)
+            .select(COLUMNS)
+            .in("payroll_run_id", ids)
+            .order("id", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (error) {
+            if (isOneTimeLinesTableMissing(error)) return [];
+            failed("read the one-time lines", error);
+          }
+          const rows = data ?? [];
+          out.push(...rows.map(toLine));
+          if (rows.length < PAGE) break;
         }
-        const rows = data ?? [];
-        out.push(...rows.map(toLine));
-        if (rows.length < PAGE) break;
-      }
-      return out;
+        return out;
+      });
     },
 
     async listPending(employeeIds) {
       if (employeeIds && employeeIds.length === 0)
         return { available: true, lines: [] };
-      let query = db
-        .from(ONE_TIME_LINES_TABLE)
-        .select(COLUMNS)
-        .is("payroll_run_id", null);
-      if (employeeIds) query = query.in("employee_id", employeeIds);
-      const { data, error } = await query.order("created_at", {
-        ascending: true,
-      });
+      const pending = () =>
+        db
+          .from(ONE_TIME_LINES_TABLE)
+          .select(COLUMNS)
+          .is("payroll_run_id", null);
+      const { data, error } = employeeIds
+        ? await inChunks(employeeIds, (ids) =>
+            pending()
+              .in("employee_id", ids)
+              .order("created_at", { ascending: true }),
+          )
+        : await pending().order("created_at", { ascending: true });
       if (error) {
         if (isOneTimeLinesTableMissing(error))
           return { available: false, lines: [] };
@@ -267,15 +274,15 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
 
     async claim(ids, runId) {
       if (ids.length === 0) return 0;
-      const { data, error } = await db
-        .from(ONE_TIME_LINES_TABLE)
-        .update({
-          payroll_run_id: runId,
-          claimed_at: new Date().toISOString(),
-        })
-        .in("id", ids)
-        .is("payroll_run_id", null)
-        .select("id");
+      const claimedAt = new Date().toISOString();
+      const { data, error } = await inChunks(ids, (chunk) =>
+        db
+          .from(ONE_TIME_LINES_TABLE)
+          .update({ payroll_run_id: runId, claimed_at: claimedAt })
+          .in("id", chunk)
+          .is("payroll_run_id", null)
+          .select("id"),
+      );
       if (error) {
         if (isOneTimeLinesTableMissing(error)) return 0;
         failed("pick up the pending payroll adjustments", error);
@@ -285,12 +292,14 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
 
     async release(ids, runId) {
       if (ids.length === 0) return;
-      const { error } = await db
-        .from(ONE_TIME_LINES_TABLE)
-        .update({ payroll_run_id: null, claimed_at: null })
-        .in("id", ids)
-        .eq("payroll_run_id", runId)
-        .not("source_run_id", "is", null);
+      const { error } = await inChunks(ids, (chunk) =>
+        db
+          .from(ONE_TIME_LINES_TABLE)
+          .update({ payroll_run_id: null, claimed_at: null })
+          .in("id", chunk)
+          .eq("payroll_run_id", runId)
+          .not("source_run_id", "is", null),
+      );
       if (error) {
         if (isOneTimeLinesTableMissing(error)) return;
         failed("release the payroll adjustments", error);
@@ -300,10 +309,9 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
     async runPeriodEnds(runIds) {
       const out = new Map<string, string>();
       if (runIds.length === 0) return out;
-      const { data, error } = await db
-        .from("payroll_runs")
-        .select("id, period_end")
-        .in("id", runIds);
+      const { data, error } = await inChunks(runIds, (ids) =>
+        db.from("payroll_runs").select("id, period_end").in("id", ids),
+      );
       if (error) failed("read the payroll runs", error);
       for (const r of (data ?? []) as { id: string; period_end: string }[])
         out.set(r.id, r.period_end);

@@ -43,6 +43,7 @@ import {
   type UserClient,
 } from "@/lib/authz.server";
 import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
 import {
@@ -101,10 +102,12 @@ async function loadTaxableClaimTotals(
   for (const entry of byEmployee.values())
     for (const item of entry.items) claimIds.push(String(item.claim_id));
   if (claimIds.length > 0) {
-    const { data, error } = await (db as any)
-      .from("reimbursement_claims")
-      .select("id, taxable")
-      .in("id", claimIds);
+    const { data, error } = await inChunks(claimIds, (ids) =>
+      (db as any)
+        .from("reimbursement_claims")
+        .select("id, taxable")
+        .in("id", ids),
+    );
     if (error) {
       if (isMissingColumnError(error)) return { thisRun, taxableIds };
       throw dbError(error, "Could not load reimbursement claims.");
@@ -720,44 +723,48 @@ async function calculatePayrollRunBody(
   const entries =
     empIds.length === 0
       ? []
-      : await fetchAll<{
-          employee_id: string;
-          date: string;
-          code_id: string;
-          approval_state: string;
-          updated_at: string;
-        }>((from, to) =>
-          db
-            .from("attendance_entries")
-            .select(
-              "employee_id, date, code_id, approval_state, updated_at, slot",
-            )
-            .in("employee_id", empIds)
-            .gte("date", run.period_start)
-            .lte("date", run.period_end)
-            .order("id", { ascending: true })
-            .range(from, to),
+      : await collectInChunks(empIds, (ids) =>
+          fetchAll<{
+            employee_id: string;
+            date: string;
+            code_id: string;
+            approval_state: string;
+            updated_at: string;
+          }>((from, to) =>
+            db
+              .from("attendance_entries")
+              .select(
+                "employee_id, date, code_id, approval_state, updated_at, slot",
+              )
+              .in("employee_id", ids)
+              .gte("date", run.period_start)
+              .lte("date", run.period_end)
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
         );
 
   const salaryHistoryRows =
     empIds.length === 0
       ? []
-      : await fetchAll<{
-          id: string;
-          employee_id: string;
-          base_salary: number;
-          effective_from: string;
-          effective_to: string | null;
-        }>((from, to) =>
-          db
-            .from("employee_salary_history")
-            .select(
-              "id, employee_id, base_salary, effective_from, effective_to",
-            )
-            .in("employee_id", empIds)
-            .order("effective_from", { ascending: true })
-            .order("id", { ascending: true })
-            .range(from, to),
+      : await collectInChunks(empIds, (ids) =>
+          fetchAll<{
+            id: string;
+            employee_id: string;
+            base_salary: number;
+            effective_from: string;
+            effective_to: string | null;
+          }>((from, to) =>
+            db
+              .from("employee_salary_history")
+              .select(
+                "id, employee_id, base_salary, effective_from, effective_to",
+              )
+              .in("employee_id", ids)
+              .order("effective_from", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
         );
 
   const salaryHistoryByEmployee = new Map<
@@ -836,16 +843,18 @@ async function calculatePayrollRunBody(
   // overrode (setPayslipDeduction marks them in `manual_deductions`);
   // everything else must be recomputed fresh so it tracks the new
   // attendance, not frozen at whatever the first calculation produced.
-  const { data: previous, error: previousErr } = await db
-    .from("payslips")
-    .select(
-      "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
-    )
-    .eq("payroll_run_id", run.id);
-  if (previousErr)
-    throw dbError(previousErr, "Could not load the previous payslips.");
+  const previous = await fetchAll<any>((from, to) =>
+    db
+      .from("payslips")
+      .select(
+        "employee_id, deduction_pf, deduction_esi, deduction_pt, deduction_tds, deduction_other, manual_deductions",
+      )
+      .eq("payroll_run_id", run.id)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   const manualDeductionsByEmployee = new Map<string, any>();
-  for (const p of (previous ?? []) as any[]) {
+  for (const p of previous) {
     const override = requestedDeductions(p);
     if (Object.keys(override).length > 0) {
       manualDeductionsByEmployee.set(p.employee_id as string, override);
@@ -1303,12 +1312,19 @@ async function calculatePayrollRunBody(
   // insert, so a failed write can't wipe a run that already had payslips
   // (and any employee dropped from scope since the last calculation is
   // explicitly removed rather than left stale).
-  const { error: deleteStaleError } = await db
-    .from("payslips")
-    .delete()
-    .eq("payroll_run_id", run.id)
-    .neq("disbursement_channel", "off_cycle_settlement")
-    .not("employee_id", "in", `(${employees.map((e) => e.id).join(",")})`);
+  const inScope = new Set(empIds);
+  const { error: deleteStaleError } = await inChunks(
+    previous
+      .map((p) => p.employee_id as string)
+      .filter((id) => !inScope.has(id)),
+    (ids) =>
+      db
+        .from("payslips")
+        .delete()
+        .eq("payroll_run_id", run.id)
+        .neq("disbursement_channel", "off_cycle_settlement")
+        .in("employee_id", ids),
+  );
   if (deleteStaleError)
     throw dbError(deleteStaleError, "Could not delete payslips.");
 
@@ -1713,17 +1729,18 @@ export async function finalizePayrollRunCore(
     );
     if (unconfirmedProblem) throw new Error(unconfirmedProblem);
 
-    const { data: modifiedAttendance, error: modifiedErr } = await db
-      .from("attendance_entries")
-      .select("id")
-      .in(
-        "employee_id",
-        employees.map((e) => e.id),
-      )
-      .gte("date", run.period_start)
-      .lte("date", run.period_end)
-      .gt("updated_at", run.calculated_at)
-      .limit(1);
+    const { data: modifiedAttendance, error: modifiedErr } = await inChunks(
+      employees.map((e) => e.id),
+      (ids) =>
+        db
+          .from("attendance_entries")
+          .select("id")
+          .in("employee_id", ids)
+          .gte("date", run.period_start)
+          .lte("date", run.period_end)
+          .gt("updated_at", run.calculated_at)
+          .limit(1),
+    );
     if (modifiedErr)
       throw dbError(modifiedErr, "Could not load the attendance entries.");
 
@@ -1738,21 +1755,23 @@ export async function finalizePayrollRunCore(
     // edit, or a holiday-calendar change since calculation.
     const { fetchAll } = await import("@/lib/fetch-all.server");
     const empIds = employees.map((e) => e.id);
-    const currentEntries = await fetchAll<{
-      employee_id: string;
-      date: string;
-      code_id: string;
-      approval_state: string;
-      updated_at: string;
-    }>((from, to) =>
-      db
-        .from("attendance_entries")
-        .select("employee_id, date, code_id, approval_state, updated_at")
-        .in("employee_id", empIds)
-        .gte("date", run.period_start)
-        .lte("date", run.period_end)
-        .order("id", { ascending: true })
-        .range(from, to),
+    const currentEntries = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        employee_id: string;
+        date: string;
+        code_id: string;
+        approval_state: string;
+        updated_at: string;
+      }>((from, to) =>
+        db
+          .from("attendance_entries")
+          .select("employee_id, date, code_id, approval_state, updated_at")
+          .in("employee_id", ids)
+          .gte("date", run.period_start)
+          .lte("date", run.period_end)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     );
     const { data: currentHolidays, error: holidaysErr } = await db
       .from("company_holidays")
@@ -1783,20 +1802,22 @@ export async function finalizePayrollRunCore(
       throw dbError(codesErr, "Could not load the attendance codes.");
     if (leaveRulesErr)
       throw dbError(leaveRulesErr, "Could not load the leave rules.");
-    const currentSalaryHistory = await fetchAll<{
-      id: string;
-      employee_id: string;
-      base_salary: number;
-      effective_from: string;
-      effective_to: string | null;
-    }>((from, to) =>
-      db
-        .from("employee_salary_history")
-        .select("id, employee_id, base_salary, effective_from, effective_to")
-        .in("employee_id", empIds)
-        .order("effective_from", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
+    const currentSalaryHistory = await collectInChunks(empIds, (ids) =>
+      fetchAll<{
+        id: string;
+        employee_id: string;
+        base_salary: number;
+        effective_from: string;
+        effective_to: string | null;
+      }>((from, to) =>
+        db
+          .from("employee_salary_history")
+          .select("id, employee_id, base_salary, effective_from, effective_to")
+          .in("employee_id", ids)
+          .order("effective_from", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     );
     // One-Time Earnings: read only here (finalize never claims a pending adjustment).
     const {
@@ -2952,10 +2973,9 @@ export async function publishPayrollRunCore(
   );
   // The publish is already committed, so a failed read here is logged and the
   // notifications go out without a user id, rather than reporting a failed publish.
-  const { data: empUsers, error: empUsersErr } = await db
-    .from("employees")
-    .select("id, user_id")
-    .in("id", empIds);
+  const { data: empUsers, error: empUsersErr } = await inChunks(empIds, (ids) =>
+    db.from("employees").select("id, user_id").in("id", ids),
+  );
   if (empUsersErr)
     console.error("Could not load employees for payslip notices:", empUsersErr);
   const userIdByEmp = new Map(

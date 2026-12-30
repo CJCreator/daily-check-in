@@ -109,7 +109,8 @@ export async function loadLeavePools(
         code_id: string;
         slot?: string | null;
       }>((rangeFrom, rangeTo) => {
-        let q = db
+        // The two tables name their "approved" column differently.
+        let q = (db as any)
           .from(table)
           .select("employee_id, date, code_id, slot")
           .in("code_id", leaveCodeIds)

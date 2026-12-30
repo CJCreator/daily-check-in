@@ -12,6 +12,7 @@
  * by the sync.
  */
 
+import { inChunks } from "@/lib/in-chunks";
 import { hasPermission, type UserClient } from "@/lib/authz.server";
 import { dbError } from "@/lib/server-utils.server";
 import {
@@ -365,11 +366,13 @@ async function syncOvertimeRequests(
     if (error) throw dbError(error, "Could not update overtime.");
   }
   if (plan.deletes.length > 0) {
-    const { error } = await db
-      .from("overtime_requests")
-      .delete()
-      .in("id", plan.deletes)
-      .eq("status", "pending");
+    const { error } = await inChunks(plan.deletes, (ids) =>
+      db
+        .from("overtime_requests")
+        .delete()
+        .in("id", ids)
+        .eq("status", "pending"),
+    );
     if (error) throw dbError(error, "Could not update overtime.");
   }
 

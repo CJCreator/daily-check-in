@@ -1,3 +1,4 @@
+import { inChunks } from "@/lib/in-chunks";
 import { isArchivedStatus } from "@/lib/fnf";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
 import type { Tables } from "@/integrations/supabase/types";
@@ -146,13 +147,15 @@ export async function runBlockers(
   const ids = employees.map((e) => e.id);
   if (ids.length === 0) return [];
 
-  const { data: requests, error: requestsErr } = await db
-    .from("leave_requests")
-    .select("id, employee_id, date, code_id, visible_status, status")
-    .in("employee_id", ids)
-    .eq("visible_status", "applied")
-    .gte("date", run.period_start)
-    .lte("date", run.period_end);
+  const { data: requests, error: requestsErr } = await inChunks(ids, (chunk) =>
+    db
+      .from("leave_requests")
+      .select("id, employee_id, date, code_id, visible_status, status")
+      .in("employee_id", chunk)
+      .eq("visible_status", "applied")
+      .gte("date", run.period_start)
+      .lte("date", run.period_end),
+  );
   if (requestsErr)
     throw dbError(requestsErr, "Could not load the leave requests.");
 

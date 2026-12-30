@@ -1,3 +1,4 @@
+import { inChunks } from "@/lib/in-chunks";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
@@ -113,14 +114,21 @@ async function buildBankPayoutRowsFromRun(
   if (!payslips.length) throw new Error(BANK_SHEET_NOTHING_TO_PAY_MESSAGE);
 
   const ids = payslips.map((p) => p.employee_id as string);
-  const { data: emps, error: empErr } = await db
-    .from("employees")
-    .select(
-      "id, bank_account_holder_name, bank_name, bank_account_number, bank_ifsc",
-    )
-    .in("id", ids);
+  const { data: emps, error: empErr } = await inChunks(
+    ids,
+    (chunk) =>
+      db
+        .from("employees")
+        .select(
+          "id, bank_account_holder_name, bank_name, bank_account_number, bank_ifsc",
+        )
+        .in("id", chunk) as unknown as PromiseLike<{
+        data: Row[] | null;
+        error: { message: string } | null;
+      }>,
+  );
   if (empErr) throw new Error("Could not read bank details. Try again.");
-  const byId = new Map(((emps ?? []) as Row[]).map((e) => [e.id, e]));
+  const byId = new Map((emps ?? []).map((e) => [e.id, e]));
 
   const missing = payslips
     .filter((p) => {
