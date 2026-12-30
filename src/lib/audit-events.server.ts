@@ -27,3 +27,30 @@ export async function recordRoutineAudit(
 ): Promise<void> {
   await write(db, entry);
 }
+
+/**
+ * Runs a step that undoes a change. If it fails, the change is left standing, so the failure is
+ * logged and written to the audit log. Never throws; false means the undo did not happen.
+ */
+export async function undoStep(
+  db: any,
+  trace: AuditLogInput,
+  step: () => PromiseLike<unknown>,
+  write: AuditWriter = recordAuditLog,
+): Promise<boolean> {
+  let failure: unknown;
+  try {
+    failure = ((await step()) as { error?: unknown } | undefined)?.error;
+  } catch (caught) {
+    failure = caught;
+  }
+  if (!failure) return true;
+  const { code, message } = failure as { code?: string; message?: string };
+  console.error(`${trace.action}:`, trace.metadata, code, message);
+  try {
+    await recordRoutineAudit(db, trace, write);
+  } catch (auditFailure) {
+    console.error("Could not record the failed undo:", auditFailure);
+  }
+  return false;
+}

@@ -3,7 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireOrgPermission } from "@/lib/authz.server";
-import type { JobRun } from "@/lib/cron-health";
+import { loadJobRuns, type JobRun } from "@/lib/cron-health";
 import {
   GO_LIVE_JOBS,
   evaluateReadiness,
@@ -85,35 +85,10 @@ async function one<T>(db: SupabaseClient, table: string, columns: string) {
   return ((data ?? [])[0] ?? null) as T | null;
 }
 
-type JobRunQueryResult = {
-  data: unknown[] | null;
-  error: { message: string } | null;
-};
-
 async function jobRuns(db: SupabaseClient): Promise<JobRun[]> {
-  const columns = "job_name, status, started_at, error_message";
-  const latest = (
-    jobName: string,
-    status?: string,
-  ): PromiseLike<JobRunQueryResult> => {
-    const base = db
-      .from("cron_job_runs")
-      .select(columns)
-      .eq("job_name", jobName);
-    return (status ? base.eq("status", status) : base)
-      .order("started_at", { ascending: false })
-      .limit(1);
-  };
-  const results = await Promise.all(
-    GO_LIVE_JOBS.flatMap((job) => [
-      latest(job.name),
-      latest(job.name, "success"),
-    ]),
-  );
-  const failed = results.find((r) => r.error);
-  if (failed?.error)
-    throw dbError(failed.error, "Could not load cron job runs.");
-  return results.flatMap((r) => (r.data ?? []) as JobRun[]);
+  const { data, error } = await loadJobRuns(db, GO_LIVE_JOBS);
+  if (error) throw dbError(error, "Could not load cron job runs.");
+  return data;
 }
 
 type Emp = {

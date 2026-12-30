@@ -639,11 +639,11 @@ export function PayslipTable({
                       Deductions
                     </span>
                     {selected.status === "draft" ? (
-                      <div className="flex items-center gap-1 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
                         <DeductionInput
                           payslip={payslip}
                           saveDeduction={saveDeduction}
-                          className="h-7 w-24 px-1.5 text-right text-xs tabular-nums"
+                          className="h-7 w-24 max-w-full px-1.5 text-right text-xs tabular-nums"
                         />
                         <Button
                           variant="ghost"

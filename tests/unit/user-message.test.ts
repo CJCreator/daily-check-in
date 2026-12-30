@@ -406,3 +406,89 @@ describe("eslint REM-035 rule (SRV-33)", () => {
     LINT_TIMEOUT_MS,
   );
 });
+
+describe("dbError: refusals our own database functions write for people (item 61)", () => {
+  let errorSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    errorSpy = spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+  });
+
+  const refused = (message: string) =>
+    dbError({ code: "P0001", message }, "Fallback.").message;
+
+  it("shows the reason", () => {
+    for (const reason of [
+      "You cannot approve or reject your own request.",
+      "Payroll for September 2026 is finalized, so this day can't be corrected.",
+      "Cannot finalize settlement: clearance checkpoints are still pending (IT laptop, ID card).",
+    ]) {
+      expect(refused(reason)).toBe(reason);
+    }
+  });
+
+  it("hides a refusal that carries an id or an internal name", () => {
+    for (const reason of [
+      "employee 5b1c9a2e-7f30-4c1d-9b2a-0d6f3e8a1c44 cannot be deleted",
+      "audit_logs is never subject to retention.",
+      "check_in_at cannot be set to a forged timestamp far from current time.",
+      "Unknown settlement figure gross.",
+      "Retention is not implemented for record type notices.",
+      'duplicate key value violates unique constraint "employees_code_key"',
+    ]) {
+      expect(refused(reason)).toBe("Fallback.");
+    }
+  });
+
+  it("keeps other database codes hidden", () => {
+    expect(
+      dbError(
+        { code: "XX000", message: "You cannot approve your own request." },
+        "Fallback.",
+      ).message,
+    ).toBe("Fallback.");
+  });
+
+  const checked = (message: string) =>
+    dbError({ code: "23514", message }, "Fallback.").message;
+
+  it("shows a refusal raised as a check violation", () => {
+    for (const reason of [
+      "This comp-off credit has expired.",
+      "Cannot remove the last active Admin account.",
+    ]) {
+      expect(checked(reason)).toBe(reason);
+    }
+  });
+
+  it("hides what the database itself says about a failed check", () => {
+    for (const reason of [
+      'new row for relation "payslips" violates check constraint "payslips_net_check"',
+      'value for domain pan violates check constraint "pan_format"',
+      'check constraint "payslips_net_check" of relation "payslips" is violated by some row',
+      "last_active_admin",
+      "last_active_hr_admin",
+    ]) {
+      expect(checked(reason)).toBe("Fallback.");
+    }
+  });
+
+  it("drops the parts written for developers", () => {
+    expect(
+      refused(
+        "Concurrent modification: this request was already decided or advanced by another user.",
+      ),
+    ).toBe("This request was already decided or advanced by another user.");
+    expect(
+      checked(
+        "Payroll for 2026-09-01 is finalized, so this request can't be decided here. Record it as a payroll adjustment in the next payroll period (ADR-0013).",
+      ),
+    ).toBe(
+      "Payroll for 2026-09-01 is finalized, so this request can't be decided here. Record it as a payroll adjustment in the next payroll period.",
+    );
+  });
+});

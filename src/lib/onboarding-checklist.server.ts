@@ -348,6 +348,19 @@ export async function sendProbationReviewReminders(
   return { reminders, people: people.length };
 }
 
+function overdueNotices(type: string, counts: Map<string, number>) {
+  return [...counts].map(([userId, count]) => ({
+    userId,
+    type,
+    entityType: "onboarding_tasks",
+    entityId: null,
+    message:
+      count === 1
+        ? "You have 1 overdue onboarding task."
+        : `You have ${count} overdue onboarding tasks.`,
+  }));
+}
+
 type OverdueRunResult = { recipients: number; tasks: number };
 
 /**
@@ -384,6 +397,8 @@ export async function sendOverdueTaskReminders(
 
   const claimedIds: string[] = [];
   const perRecipient = new Map<string, number>();
+  // The person's own tasks are on their profile, not on the checklist page.
+  const perOwner = new Map<string, number>();
   for (const task of tasks) {
     const { data: claimed, error: claimErr } = await db
       .from("onboarding_task_reminders")
@@ -410,25 +425,17 @@ export async function sendOverdueTaskReminders(
               leadUserId: r?.leadUserId,
               hrUserIds,
             });
+    const counts = task.owner === "employee" ? perOwner : perRecipient;
     for (const userId of owners)
-      perRecipient.set(userId, (perRecipient.get(userId) ?? 0) + 1);
+      counts.set(userId, (counts.get(userId) ?? 0) + 1);
   }
 
   try {
     if (
-      (await deps.notify(
-        db,
-        [...perRecipient].map(([userId, count]) => ({
-          userId,
-          type: "onboarding_task_overdue",
-          entityType: "onboarding_tasks",
-          entityId: null,
-          message:
-            count === 1
-              ? "You have 1 overdue onboarding task."
-              : `You have ${count} overdue onboarding tasks.`,
-        })),
-      )) === false
+      (await deps.notify(db, [
+        ...overdueNotices("onboarding_task_overdue", perRecipient),
+        ...overdueNotices("onboarding_task_overdue_own", perOwner),
+      ])) === false
     ) {
       throw new Error("Could not save the reminder.");
     }
@@ -448,5 +455,6 @@ export async function sendOverdueTaskReminders(
     }
     throw err;
   }
-  return { recipients: perRecipient.size, tasks: claimedIds.length };
+  const recipients = new Set([...perRecipient.keys(), ...perOwner.keys()]);
+  return { recipients: recipients.size, tasks: claimedIds.length };
 }

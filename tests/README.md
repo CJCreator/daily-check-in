@@ -4,17 +4,17 @@ Reference for the CheckInDaily test layout, commands, coverage gate, and CI work
 
 ## Directory layout
 
-| Directory            | Count                                             | Purpose                                                                                                |
-| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `tests/unit/`        | 270 files (104 scan source text)                  | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
-| `tests/integration/` | 54 files (39 `real-db-*.test.ts`)                 | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
-| `tests/perf/`        | 3 files                                           | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
-| `tests/e2e/`         | 16 specs (includes `mobile/core-screens.spec.ts`) | Playwright browser journeys against mock Supabase fixtures                                             |
-| `tests/a11y/`        | 3 specs                                           | `accessibility.spec.ts`, `landing.spec.ts`, and `mobile-core.spec.ts` (axe-core)                       |
-| `tests/quality/`     | 2 specs                                           | `design-quality.spec.ts` and `state-coverage.spec.ts`                                                  |
-| `tests/visual/`      | 1 spec, 30 `*-linux.png` baselines                | `screens.spec.ts` and `tests/visual/baselines/*-linux.png`                                             |
-| `tests/types/`       | 1 file                                            | `bun-test.d.ts`                                                                                        |
-| `tests/fixtures/`    | 10 files                                          | Shared DB, auth, seed, teardown, time-control, warmup, env isolation, and Playwright mock fixtures     |
+| Directory            | Count                                  | Purpose                                                                                                |
+| -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `tests/unit/`        | 271 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
+| `tests/integration/` | 54 files (40 `real-db-*.test.ts`)      | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
+| `tests/perf/`        | 3 files                                | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
+| `tests/e2e/`         | 18 specs (two in `mobile/`)            | Playwright browser journeys against mock Supabase fixtures                                             |
+| `tests/a11y/`        | 3 specs                                | `accessibility.spec.ts`, `landing.spec.ts`, and `mobile-core.spec.ts` (axe-core)                       |
+| `tests/quality/`     | 2 specs                                | `design-quality.spec.ts` and `state-coverage.spec.ts`                                                  |
+| `tests/visual/`      | 1 spec, 30 `*-linux.png` baselines     | `screens.spec.ts` and `tests/visual/baselines/*-linux.png`                                             |
+| `tests/types/`       | 1 file                                 | `bun-test.d.ts`                                                                                        |
+| `tests/fixtures/`    | 10 files                               | Shared DB, auth, seed, teardown, time-control, warmup, env isolation, and Playwright mock fixtures     |
 
 Key fixture files:
 
@@ -64,7 +64,7 @@ Key fixture files:
 
 ## Real-Postgres tests
 
-The 39 `tests/integration/real-db-*.test.ts` files, `apply-migrations.test.ts`, and `payroll-overlap-db.test.ts` skip locally unless `TEST_DATABASE_URL` is set. When `CI=true`, missing `TEST_DATABASE_URL` causes failure instead of skipping.
+The 40 `tests/integration/real-db-*.test.ts` files, `apply-migrations.test.ts`, and `payroll-overlap-db.test.ts` skip locally unless `TEST_DATABASE_URL` is set. When `CI=true`, missing `TEST_DATABASE_URL` causes failure instead of skipping.
 
 Run them only against a local throwaway Postgres container (never your local Supabase dev database):
 
@@ -91,11 +91,12 @@ bun run test:integration
 
 ## Continuous integration (`.github/workflows/ci.yml`)
 
-| Job              | Steps and configuration                                                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `check`          | `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets`                                          |
-| `database-tests` | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                       |
-| `browser-tests`  | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure |
-| `ci-passed`      | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                   |
+| Job                  | Steps and configuration                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check`              | `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets`                                          |
+| `dependency-notices` | Runs `bun audit`; fails on high and critical notices. Not needed by `ci-passed`, so it turns red on its own                                                                                            |
+| `database-tests`     | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                       |
+| `browser-tests`      | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure |
+| `ci-passed`          | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                   |
 
 CI does **not** run `test:coverage`, `test:visual`, or the `quarantine` project.

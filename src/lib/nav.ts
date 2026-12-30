@@ -52,6 +52,7 @@ export type NavPath =
   | "/data-retention"
   | "/data-requests"
   | "/mfa"
+  | "/notifications"
   | "/system-health"
   | "/access"
   | "/balances-import"
@@ -209,6 +210,15 @@ const BASE_ROUTES: readonly NavRoute[] = [
     keywords: ["mfa", "authenticator", "security", "2fa", "two step"],
     requires: "signed-in",
     placement: "me",
+    layout: "narrow",
+  },
+
+  {
+    // Opened from the bell and from announcement notices; not listed in the menu.
+    path: "/notifications",
+    label: "Notifications",
+    requires: "signed-in",
+    placement: "unlisted",
     layout: "narrow",
   },
 

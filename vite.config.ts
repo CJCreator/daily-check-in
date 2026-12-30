@@ -4,11 +4,17 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
+import { builtMigrations } from "./scripts/built-migrations";
 
 export default defineConfig(({ command }) => {
   const nitroPreset = process.env["NITRO_PRESET"] || "vercel";
 
   return {
+    define: {
+      __BUILT_MIGRATIONS__: JSON.stringify(
+        builtMigrations(resolve(process.cwd(), "drizzle/migrations")),
+      ),
+    },
     server: {
       host: "::",
       port: 8080,

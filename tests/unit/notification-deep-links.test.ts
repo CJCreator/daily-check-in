@@ -18,7 +18,6 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
           related_entity_id: "req-123",
         },
         expectedTo: "/requests",
-        expectedSearchId: "req-123",
       },
       {
         item: {
@@ -27,7 +26,6 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
           related_entity_id: "req-456",
         },
         expectedTo: "/requests",
-        expectedSearchId: "req-456",
       },
       {
         item: {
@@ -36,7 +34,6 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
           related_entity_id: "req-789",
         },
         expectedTo: "/requests",
-        expectedSearchId: "req-789",
       },
       {
         item: {
@@ -63,7 +60,6 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
           related_entity_id: "ps-99",
         },
         expectedTo: "/my-payslips",
-        expectedSearchId: "ps-99",
       },
       {
         item: {
@@ -72,7 +68,6 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
           related_entity_id: "pr-88",
         },
         expectedTo: "/payroll-runs",
-        expectedSearchId: "pr-88",
       },
       {
         item: {
@@ -112,7 +107,9 @@ describe("Notification Deep Links & Visible Polling (Ticket 18)", () => {
       const dest = getNotificationDestination(fullItem);
       expect(dest.to).toBe(expectedTo);
       if (expectedSearchId) {
-        expect(dest.search?.id).toBe(expectedSearchId);
+        // Each page reads its own parameter name.
+        const key = dest.to === "/employees" ? "employee" : "request";
+        expect(dest.search?.[key]).toBe(expectedSearchId);
         expect(dest.href).toContain(encodeURIComponent(expectedSearchId));
       } else {
         expect(dest.search).toBeUndefined();

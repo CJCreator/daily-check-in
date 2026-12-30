@@ -13,6 +13,7 @@ import {
   DbHealthTab,
   type DbStatusFilter,
 } from "@/features/system-health/DbHealthTab";
+import { FailedNotices } from "@/features/system-health/FailedNotices";
 import { SweepsTab } from "@/features/system-health/SweepsTab";
 import { runApprovalTimeouts } from "@/lib/approvals.functions";
 import { cronRunsQuery, latestCronRunQuery, meQuery } from "@/lib/data";
@@ -109,6 +110,8 @@ function SystemHealthPage() {
         </p>
 
         <ScheduledJobsHealth />
+
+        <FailedNotices enabled={canSeeInternals} />
 
         <Tabs
           value={activeTab}

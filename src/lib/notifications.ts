@@ -34,7 +34,23 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   work_checkin_reminder: "/mark",
   work_checkout_reminder: "/mark",
   unconfirmed_day: "/approvals",
-  unconfirmed_day_confirmed: "/approvals",
+  unconfirmed_day_own: "/mark",
+  unconfirmed_day_confirmed: "/mark",
+  cancellation_requested: "/approvals",
+  cancellation_approved: "/requests",
+  cancellation_rejected: "/requests",
+  attendance_overridden: "/mark",
+  team_lead_appointed: "/approvals",
+  leave_override_executed: "/approvals",
+  document_expiring: "/my-documents",
+  document_expiring_hr: "/documents",
+  offboarding_clearance: "/employees/offboarding",
+  probation_review: "/onboarding-checklist",
+  onboarding_task_overdue: "/onboarding-checklist",
+  onboarding_task_overdue_own: "/profile",
+  retention_report: "/data-retention",
+  announcement: "/notifications",
+  tax_proof_checked: "/tax-declaration",
   leave_carry_forward_changed: "/policies",
   fnf_overdue: "/employees/offboarding",
 };
@@ -46,7 +62,7 @@ interface NotificationDestination {
 }
 
 /**
- * Maps every notification type to its exact entity destination.
+ * Maps every notification type to its destination. An id is added only where the page reads it.
  * Safely falls back if entity id is stale, deleted, or missing,
  * and ensures employee identifiers are not mixed into leave request/run fields.
  */
@@ -58,65 +74,58 @@ export function getNotificationDestination(
   const hasId = Boolean(entityId && entityId.length > 0);
 
   switch (item.type) {
-    case "request_stage":
-    case "request_approved":
-    case "request_rejected": {
-      if (hasId && entityType === "leave_request") {
-        return {
-          to: "/requests",
-          search: { id: entityId! },
-          href: `/requests?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/requests", href: "/requests" };
-    }
-
     case "approval_waiting":
-    case "approval_escalated": {
+    case "approval_escalated":
+    case "cancellation_requested":
+    case "leave_override_executed": {
+      // A failed scheduled job reports through the escalation type.
+      if (entityType === "system") {
+        return { to: "/system-health", href: "/system-health" };
+      }
       if (
         hasId &&
         (entityType === "leave_request" || entityType === "approval")
       ) {
         return {
           to: "/approvals",
-          search: { id: entityId! },
-          href: `/approvals?id=${encodeURIComponent(entityId!)}`,
+          search: { request: entityId! },
+          href: `/approvals?request=${encodeURIComponent(entityId!)}`,
         };
       }
       return { to: "/approvals", href: "/approvals" };
-    }
-
-    case "payslip_published": {
-      if (hasId && (entityType === "payslip" || entityType === "payroll_run")) {
-        return {
-          to: "/my-payslips",
-          search: { id: entityId! },
-          href: `/my-payslips?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/my-payslips", href: "/my-payslips" };
-    }
-
-    case "payroll_ready": {
-      if (hasId && entityType === "payroll_run") {
-        return {
-          to: "/payroll-runs",
-          search: { id: entityId! },
-          href: `/payroll-runs?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/payroll-runs", href: "/payroll-runs" };
     }
 
     case "account_first_login": {
       if (hasId && entityType === "employee") {
         return {
           to: "/employees",
-          search: { id: entityId! },
-          href: `/employees?id=${encodeURIComponent(entityId!)}`,
+          search: { employee: entityId! },
+          href: `/employees?employee=${encodeURIComponent(entityId!)}`,
         };
       }
       return { to: "/employees", href: "/employees" };
+    }
+
+    case "offboarding_clearance": {
+      if (hasId && entityType === "employee") {
+        return {
+          to: "/employees/offboarding",
+          search: { employeeId: entityId! },
+          href: `/employees/offboarding?employeeId=${encodeURIComponent(entityId!)}`,
+        };
+      }
+      return {
+        to: "/employees/offboarding",
+        href: "/employees/offboarding",
+      };
+    }
+
+    case "probation_review": {
+      return {
+        to: "/onboarding-checklist",
+        search: { tab: "probation" },
+        href: "/onboarding-checklist?tab=probation",
+      };
     }
 
     case "work_checkin_reminder":

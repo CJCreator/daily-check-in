@@ -570,7 +570,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 <ShiftStatusBadge active={isClockedIn} />
               </Link>
             )}
-            <NotificationBell />
+            <NotificationBell formerEmployee={navOpts.isSettledAlumni} />
             <button
               type="button"
               onClick={() => setProfileOpen(true)}

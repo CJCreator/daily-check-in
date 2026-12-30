@@ -36,8 +36,15 @@ type FakeBuilder = {
 /** A tiny PostgREST-shaped fake: select, insert, update, delete with eq / in filters. */
 function fakeDb(
   seed: Record<string, Row[]>,
-  opts: { failAudit?: boolean } = {},
+  opts: {
+    failAudit?: boolean;
+    /** Only the first audit write fails, so later ones can be read back. */
+    failAuditOnce?: boolean;
+    /** Once an audit write has failed, this write fails too. */
+    breakAfterAudit?: { table: string; op: string };
+  } = {},
 ) {
+  let auditFailed = false;
   const tables: Record<string, Row[]> = {};
   for (const [name, rows] of Object.entries(seed)) {
     tables[name] = rows.map((r) => ({ ...r }));
@@ -80,7 +87,8 @@ function fakeDb(
     async function run(single: boolean) {
       const rows = (tables[table] ??= []);
       if (table === "audit_logs" && op === "insert") {
-        if (opts.failAudit) {
+        if (opts.failAudit || (opts.failAuditOnce && !auditFailed)) {
+          auditFailed = true;
           return {
             data: null,
             error: { message: "audit refused", code: "42501" },
@@ -89,6 +97,13 @@ function fakeDb(
         auditInserts.push(payload!);
         rows.push({ id: String(nextId++), ...payload });
         return { data: null, error: null };
+      }
+      if (
+        auditFailed &&
+        opts.breakAfterAudit?.table === table &&
+        opts.breakAfterAudit.op === op
+      ) {
+        return { data: null, error: { message: "db down", code: "08006" } };
       }
       const matching = rows.filter((r) => filters.every((f) => f(r)));
       if (op === "insert") {
@@ -343,6 +358,32 @@ describe("revokeRole", () => {
     ).rejects.toThrow(/Could not record audit log/);
     expect(db.tables["user_roles"]!.map((r) => r.role)).toEqual(["team_lead"]);
     expect(db.tables["teams"]![0]!.lead_employee_id).toBe("e-ana");
+  });
+
+  test("a role that cannot be put back says so and names the teams", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        teams: [{ id: "t1", name: "Ops", lead_employee_id: "e-ana" }],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "team_lead" }],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "user_roles", op: "insert" },
+      },
+    );
+    await expect(
+      revokeRole(db.client, actor, target("ana"), "team_lead"),
+    ).rejects.toThrow(
+      "The role was removed and could not be restored. Check Roles & access now.",
+    );
+    expect(db.tables["teams"]![0]!.lead_employee_id).toBeNull();
+    expect(db.auditInserts).toMatchObject([
+      {
+        action: "role_change_undo_failed",
+        metadata: { step: "restore_role", clearedLeadTeamIds: ["t1"] },
+      },
+    ]);
   });
 
   test("the last active Admin cannot be revoked and the row stays", async () => {
@@ -627,5 +668,77 @@ describe("manager teams", () => {
         { managerEmployeeId: "e-mia", teamId: "t1" },
       ),
     ).rejects.toBeInstanceOf(RoleChangeError);
+  });
+});
+
+describe("an undo that fails leaves a trace (item 117)", () => {
+  const traced = (db: ReturnType<typeof fakeDb>) =>
+    db.auditInserts.map((row) => ({
+      action: row["action"],
+      step: (row["metadata"] as Row)["step"],
+    }));
+
+  test("a granted role that cannot be taken back", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "employee" }],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "user_roles", op: "delete" },
+      },
+    );
+    await expect(
+      grantRole(db.client, ACTOR, target("ana"), "manager", "promotion"),
+    ).rejects.toThrow(/Could not record audit log/);
+    expect(traced(db)).toEqual([
+      { action: "role_change_undo_failed", step: "remove_granted_role" },
+    ]);
+  });
+
+  test("a role that cannot be given back does not leave the person leading", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        teams: [{ id: "t1", name: "Ops", lead_employee_id: "e-ana" }],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "team_lead" }],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "user_roles", op: "insert" },
+      },
+    );
+    await expect(
+      revokeRole(db.client, ACTOR, target("ana"), "team_lead", "moved"),
+    ).rejects.toThrow();
+    expect(db.tables["teams"]).toMatchObject([{ lead_employee_id: null }]);
+    expect(traced(db)).toEqual([
+      { action: "role_change_undo_failed", step: "restore_role" },
+    ]);
+  });
+
+  test("a manager team assignment that cannot be removed", async () => {
+    const db = fakeDb(
+      {
+        employees: [person("ana")],
+        teams: [{ id: "t1", name: "Ops" }],
+        user_roles: [{ id: "r1", user_id: "u-ana", role: "manager" }],
+        manager_teams: [],
+      },
+      {
+        failAuditOnce: true,
+        breakAfterAudit: { table: "manager_teams", op: "delete" },
+      },
+    );
+    await expect(
+      assignManagerTeam(db.client, ACTOR, {
+        managerEmployeeId: "e-ana",
+        teamId: "t1",
+      }),
+    ).rejects.toThrow(/Could not record audit log/);
+    expect(traced(db)).toEqual([
+      { action: "role_change_undo_failed", step: "remove_team_assignment" },
+    ]);
   });
 });

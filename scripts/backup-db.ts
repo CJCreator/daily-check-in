@@ -158,6 +158,7 @@ export const ALL_DATABASE_TABLES = [
   "secure_document_links",
   "mfa_backup_codes",
   "mfa_recovery_events",
+  "system_events",
 ] as const;
 
 /**
@@ -179,6 +180,7 @@ export const TABLES_FROM_PENDING_MIGRATIONS: ReadonlySet<string> = new Set([
   "secure_document_links",
   "mfa_backup_codes",
   "mfa_recovery_events",
+  "system_events",
 ]);
 
 export interface TableManifestEntry {

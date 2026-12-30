@@ -30,6 +30,7 @@ import {
   type RoleChangeWarning,
 } from "@/lib/role-grants";
 import type { Role } from "@/lib/roles";
+import { undoStep } from "@/lib/audit-events.server";
 import { recordAuditLog } from "@/lib/security";
 import { dbError } from "@/lib/server-utils.server";
 
@@ -220,6 +221,23 @@ async function loadRoles(db: AdminClient, userId: string): Promise<Role[]> {
   return (data ?? []).map((r: { role: Role }) => r.role);
 }
 
+/** `subjectId` is the user for a role change, the manager's employee row for a team change. */
+function undoTrace(
+  actor: Actor,
+  subjectId: string,
+  role: Role,
+  step: string,
+  teamId?: string,
+) {
+  return {
+    actorUserId: actor.userId,
+    action: "role_change_undo_failed",
+    entityType: "user_roles",
+    entityId: subjectId,
+    metadata: { role, step, ...(teamId ? { teamId } : {}) },
+  };
+}
+
 async function auditCritical(
   db: AdminClient,
   entry: {
@@ -282,13 +300,11 @@ export async function grantRole(
       },
     });
   } catch (err) {
-    await store.deleteRole(target.userId, role).catch((undoError) => {
-      console.error("Could not undo a role grant after an audit failure", {
-        target,
-        role,
-        undoError,
-      });
-    });
+    await undoStep(
+      db,
+      undoTrace(actor, target.userId, role, "remove_granted_role"),
+      () => store.deleteRole(target.userId, role),
+    );
     throw err;
   }
   return { changed: true, warnings: [], previousRoles, roles };
@@ -359,7 +375,15 @@ export async function revokeRole(
       .eq("lead_employee_id", target.employeeId)
       .select("id");
     if (error) {
-      await putBack(store, target.userId, role);
+      const restored = await undoStep(
+        db,
+        undoTrace(actor, target.userId, role, "restore_role"),
+        () => putBack(store, target.userId, role),
+      );
+      if (!restored)
+        throw new Error(
+          "The role was removed and could not be restored. Check Roles & access now.",
+        );
       throw dbError(error, "Could not load teams.");
     }
     clearedLeadTeamIds = (data ?? []).map((t: { id: string }) => t.id);
@@ -382,20 +406,33 @@ export async function revokeRole(
       },
     });
   } catch (err) {
-    try {
-      await putBack(store, target.userId, role);
-      for (const teamId of clearedLeadTeamIds) {
-        await db
-          .from("teams")
-          .update({ lead_employee_id: target.employeeId })
-          .eq("id", teamId);
-      }
-    } catch (undoError) {
-      console.error("Could not undo a role revoke after an audit failure", {
-        target,
-        role,
-        undoError,
-      });
+    const trace = undoTrace(actor, target.userId, role, "restore_role");
+    const restored = await undoStep(
+      db,
+      {
+        ...trace,
+        metadata: {
+          ...trace.metadata,
+          ...(clearedLeadTeamIds.length > 0 ? { clearedLeadTeamIds } : {}),
+        },
+      },
+      () => putBack(store, target.userId, role),
+    );
+    // Without the role back, no team may name this person as its lead.
+    if (!restored)
+      throw new Error(
+        "The role was removed and could not be restored. Check Roles & access now.",
+      );
+    for (const teamId of clearedLeadTeamIds) {
+      await undoStep(
+        db,
+        undoTrace(actor, target.userId, role, "restore_team_lead", teamId),
+        () =>
+          db
+            .from("teams")
+            .update({ lead_employee_id: target.employeeId })
+            .eq("id", teamId),
+      );
     }
     throw err;
   }
@@ -467,7 +504,17 @@ export async function assignManagerTeam(
     });
   } catch (err) {
     if (inserted?.id) {
-      await db.from("manager_teams").delete().eq("id", inserted.id);
+      await undoStep(
+        db,
+        undoTrace(
+          actor,
+          input.managerEmployeeId,
+          "manager",
+          "remove_team_assignment",
+          input.teamId,
+        ),
+        () => db.from("manager_teams").delete().eq("id", inserted.id),
+      );
     }
     throw err;
   }
@@ -510,10 +557,21 @@ export async function removeManagerTeam(
       },
     });
   } catch (err) {
-    await db.from("manager_teams").insert({
-      manager_employee_id: input.managerEmployeeId,
-      team_id: input.teamId,
-    });
+    await undoStep(
+      db,
+      undoTrace(
+        actor,
+        input.managerEmployeeId,
+        "manager",
+        "restore_team_assignment",
+        input.teamId,
+      ),
+      () =>
+        db.from("manager_teams").insert({
+          manager_employee_id: input.managerEmployeeId,
+          team_id: input.teamId,
+        }),
+    );
     throw err;
   }
   return { changed: true };

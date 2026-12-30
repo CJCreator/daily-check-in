@@ -873,7 +873,7 @@ async function closeStaleWorkSessions(
     if (person.user_id) {
       notices.push({
         userId: person.user_id,
-        type: "unconfirmed_day",
+        type: "unconfirmed_day_own",
         entityType: "work_session",
         entityId: `${person.id}:${session.date}`,
         message: `You did not log out on ${day}, so you were logged out automatically at ${shortTime(

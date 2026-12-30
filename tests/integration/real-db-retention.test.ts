@@ -4,6 +4,7 @@
  * (younger than the floor, open payroll run, employee not archived) and audit_logs, which is never
  * a retention type. Every case rolls back.
  */
+import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import {
@@ -308,6 +309,37 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           ).rejects.toThrow();
         }
       });
+    });
+
+    test("the failed notice log is trimmed after 90 days (item 64)", async () => {
+      const left = await asRole("service_role", async (tx, f) => {
+        await tx`INSERT INTO public.system_events (kind, detail, created_at) VALUES
+                 ('cliq_not_sent', 'old', now() - interval '100 days'),
+                 ('cliq_not_sent', 'recent', now() - interval '10 days')`;
+        await tx`SELECT public.retention_run('dry_run', ${f.userId})`;
+        await tx`SELECT public.retention_run('execute', ${f.userId})`;
+        return tx`SELECT detail FROM public.system_events`;
+      });
+      expect(left.map((r: { detail: string }) => r.detail)).toEqual(["recent"]);
+    });
+
+    test("the clean-up still runs when the failed notice log is missing (item 64)", async () => {
+      const update = readFileSync(
+        "drizzle/migrations/0184_system_events_retention.sql",
+        "utf8",
+      );
+      const runs = await asRole("owner", async (tx, f) => {
+        await tx`DROP TABLE public.system_events`;
+        await tx.unsafe(update);
+        await tx`SELECT public.retention_run('dry_run', ${f.userId})`;
+        await tx`SELECT public.retention_run('execute', ${f.userId})`;
+        return tx`SELECT counts FROM public.retention_runs WHERE mode = 'execute' AND started_by = ${f.userId}`;
+      });
+      expect(
+        runs.map(
+          (r: { counts: Record<string, number> }) => r.counts.system_events,
+        ),
+      ).toEqual([0]);
     });
 
     describe("dry run then purge", () => {

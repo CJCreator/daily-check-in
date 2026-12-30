@@ -10,12 +10,22 @@ import {
   notificationsQuery,
   type Notification,
 } from "@/lib/notifications";
+import { ALUMNI_PATHS } from "@/lib/nav";
 import { Button } from "@/components/ui/button";
 import { toastError } from "@/lib/friendly-error";
 import { formatRelativeIst } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-export function NotificationBell() {
+/** Whether a former employee can open this page. Two-step sign-in sits outside the menu guard. */
+const openToFormer = (to: string) =>
+  to === "/mfa" || (ALUMNI_PATHS as readonly string[]).includes(to);
+
+export function NotificationBell({
+  formerEmployee = false,
+}: {
+  /** Settled former employees are offered only the pages they can open. */
+  formerEmployee?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
@@ -163,50 +173,73 @@ export function NotificationBell() {
                   Mark all as read
                 </Button>
               </div>
-              <div className="border-b px-3 py-1">
-                <Link
-                  to="/notifications"
-                  onClick={() => setOpen(false)}
-                  className="flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                >
-                  See all notifications
-                </Link>
-              </div>
+              {!formerEmployee && (
+                <div className="border-b px-3 py-1">
+                  <Link
+                    to="/notifications"
+                    onClick={() => setOpen(false)}
+                    className="flex min-h-[44px] items-center text-xs font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    See all notifications
+                  </Link>
+                </div>
+              )}
               <ul className="max-h-96 divide-y overflow-auto">
                 {items.map((item) => {
                   const dest = getNotificationDestination(item);
-                  return (
-                    <li key={item.id}>
-                      <Link
-                        to={dest.to as NonNullable<LinkProps["to"]>}
-                        search={dest.search as NonNullable<LinkProps["search"]>}
-                        onClick={() => handleNotificationClick(item)}
+                  const rowClass = cn(
+                    "block px-3 py-2 text-sm hover:bg-accent transition-colors",
+                    !item.read_at && "bg-muted/40",
+                  );
+                  const body = (
+                    <>
+                      <div
                         className={cn(
-                          "block px-3 py-2 text-sm hover:bg-accent transition-colors",
-                          !item.read_at && "bg-muted/40",
+                          "flex items-start gap-2",
+                          !item.read_at && "font-medium",
                         )}
                       >
-                        <div
-                          className={cn(
-                            "flex items-start gap-2",
-                            !item.read_at && "font-medium",
-                          )}
+                        {!item.read_at && (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="mt-1.5 size-2 shrink-0 rounded-full bg-info"
+                            />
+                            <span className="sr-only">Unread: </span>
+                          </>
+                        )}
+                        <span>{item.message}</span>
+                      </div>
+                      <div className="text-xs tabular-nums text-muted-foreground">
+                        {formatRelativeIst(item.created_at)}
+                      </div>
+                    </>
+                  );
+                  return (
+                    <li key={item.id}>
+                      {formerEmployee && !openToFormer(dest.to) ? (
+                        // Nothing to open: pressing it only marks it as read.
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!item.read_at) markRead.mutate([item.id]);
+                          }}
+                          className={cn(rowClass, "w-full text-left")}
                         >
-                          {!item.read_at && (
-                            <>
-                              <span
-                                aria-hidden="true"
-                                className="mt-1.5 size-2 shrink-0 rounded-full bg-info"
-                              />
-                              <span className="sr-only">Unread: </span>
-                            </>
-                          )}
-                          <span>{item.message}</span>
-                        </div>
-                        <div className="text-xs tabular-nums text-muted-foreground">
-                          {formatRelativeIst(item.created_at)}
-                        </div>
-                      </Link>
+                          {body}
+                        </button>
+                      ) : (
+                        <Link
+                          to={dest.to as NonNullable<LinkProps["to"]>}
+                          search={
+                            dest.search as NonNullable<LinkProps["search"]>
+                          }
+                          onClick={() => handleNotificationClick(item)}
+                          className={rowClass}
+                        >
+                          {body}
+                        </Link>
+                      )}
                     </li>
                   );
                 })}

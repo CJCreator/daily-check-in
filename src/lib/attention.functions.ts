@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { fetchAll } from "@/lib/fetch-all";
 import { dbError } from "@/lib/user-message";
 
 /*
@@ -201,6 +202,43 @@ export function emptyAttention(): AttentionData {
   };
 }
 
+/** Ids per request, to keep the query address short. */
+const ID_BATCH = 200;
+
+/**
+ * Pending requests that were ever escalated. Pending requests are few; the escalation history only
+ * grows, so it is read for those ids alone.
+ */
+export async function loadEscalatedRequests(
+  db: any,
+): Promise<PendingRequestDbRow[]> {
+  const pending = await fetchAll<PendingRequestDbRow>((from, to) =>
+    db
+      .from("leave_requests")
+      .select("id, employee_id, status")
+      .eq("status", "pending")
+      .order("id")
+      .range(from, to),
+  );
+  const escalated = new Set<string>();
+  for (let i = 0; i < pending.length; i += ID_BATCH) {
+    const events = await fetchAll<{ request_id: string }>((from, to) =>
+      db
+        .from("leave_request_events")
+        .select("request_id")
+        .eq("action", "escalated_to_admin")
+        .in(
+          "request_id",
+          pending.slice(i, i + ID_BATCH).map((r) => r.id),
+        )
+        .order("id")
+        .range(from, to),
+    );
+    for (const e of events) escalated.add(e.request_id);
+  }
+  return pending.filter((r) => escalated.has(r.id));
+}
+
 export const getAttentionStrip = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<AttentionData | null> => {
@@ -278,34 +316,16 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
 
     try {
       const items: AttentionItem[] = [];
-      const { data: events, error } = await db
-        .from("leave_request_events")
-        .select("request_id")
-        .eq("action", "escalated_to_admin");
-      if (error) throw dbError(error, "Could not load approvals.");
-      const reqIds = [
-        ...new Set(
-          ((events ?? []) as { request_id: string }[]).map((e) => e.request_id),
-        ),
-      ];
-      if (reqIds.length > 0) {
-        const { data: reqs, error: reqsErr } = await db
-          .from("leave_requests")
-          .select("id, employee_id, status")
-          .in("id", reqIds)
-          .eq("status", "pending");
-        if (reqsErr) throw dbError(reqsErr, "Could not load approvals.");
-        const pending = (reqs ?? []) as PendingRequestDbRow[];
+      const pending = await loadEscalatedRequests(db);
+      if (pending.length > 0) {
         const empIds = [...new Set(pending.map((r) => r.employee_id))];
         const names = new Map<string, string | null>();
-        if (empIds.length > 0) {
-          const { data: emps, error: empsErr } = await db
-            .from("employees")
-            .select("id, name")
-            .in("id", empIds);
-          if (empsErr) throw dbError(empsErr, "Could not load employees.");
-          for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
-        }
+        const { data: emps, error: empsErr } = await db
+          .from("employees")
+          .select("id, name")
+          .in("id", empIds);
+        if (empsErr) throw dbError(empsErr, "Could not load employees.");
+        for (const e of (emps ?? []) as NameDbRow[]) names.set(e.id, e.name);
         for (const r of pending)
           items.push({
             id: `esc-${r.id}`,

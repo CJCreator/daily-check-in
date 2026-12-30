@@ -10,9 +10,11 @@ import {
   overrideLeaveRequest,
 } from "@/lib/approvals.functions";
 import { requestQueueQuery, type RequestWithEvents } from "@/lib/data";
+import { formatDayShortIst } from "@/lib/format";
 import { toastError } from "@/lib/friendly-error";
 import { queryKeys } from "@/lib/queryKeys";
 import { approveCompOffCredit } from "@/lib/leave-balance.functions";
+import { toUserMessage } from "@/lib/user-message";
 
 import type { Setter, WaitingItem } from "../helpers";
 
@@ -28,6 +30,30 @@ interface UseApprovalsActionsInput {
   setSelectedIds?: Setter<Set<string>>;
   setBatchModalOpen?: Setter<boolean>;
   setBatchApproveComment?: Setter<string>;
+  setBulkMode?: Setter<boolean>;
+}
+
+/** What to tell the approver when some of a bulk approval was refused. */
+export function describeBatchFailures(
+  result: {
+    total: number;
+    succeeded: string[];
+    failed: { id: string; reason: string }[];
+  },
+  requests: { id: string; employee_id: string; date: string }[],
+  nameById: Map<string, string>,
+) {
+  const lines = result.failed.map(({ id, reason }) => {
+    const request = requests.find((r) => r.id === id);
+    const who = request
+      ? `${nameById.get(request.employee_id) ?? "Employee"} (${formatDayShortIst(request.date)})`
+      : "One request";
+    return `${who}: ${toUserMessage(reason, "Could not approve it.")}`;
+  });
+  const title = result.succeeded.length
+    ? `Approved ${result.succeeded.length} of ${result.total}. ${result.failed.length} could not be approved.`
+    : `None of the ${result.total} request${result.total === 1 ? "" : "s"} could be approved.`;
+  return { title, lines, failedIds: result.failed.map((f) => f.id) };
 }
 
 /** Reads `visible_status` from a mutation result whose shape the server does not type. */
@@ -40,12 +66,14 @@ function visibleStatusOf(result: unknown): unknown {
 }
 
 export function useApprovalsActions({
+  nameById,
   visibleWaiting,
   setOpen,
   setFocusedIndex,
   setSelectedIds,
   setBatchModalOpen,
   setBatchApproveComment,
+  setBulkMode,
 }: UseApprovalsActionsInput = {}) {
   const queryClient = useQueryClient();
 
@@ -195,8 +223,30 @@ export function useApprovalsActions({
       }
       toastError(e);
     },
-    onSuccess: (result) => {
-      toast.success(`Successfully approved ${result.count} request(s).`);
+    onSuccess: (result, _, context) => {
+      if (result.failed.length === 0) {
+        toast.success(`Successfully approved ${result.count} request(s).`);
+        return;
+      }
+      const previous = context?.previous ?? [];
+      const { title, lines, failedIds } = describeBatchFailures(
+        result,
+        previous,
+        nameById ?? new Map(),
+      );
+      const done = new Set(result.succeeded);
+      queryClient.setQueryData(
+        requestQueueQuery.queryKey,
+        previous.filter((r) => !done.has(r.id)),
+      );
+      setSelectedIds?.(new Set(failedIds));
+      setBulkMode?.(true);
+      toast.error(title, {
+        description: lines.join("\n"),
+        descriptionClassName: "whitespace-pre-line",
+        duration: Infinity,
+        closeButton: true,
+      });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.requests.all() });

@@ -41,8 +41,25 @@ function fakeClient(options: { dbToken?: string; hrAdmins?: string[] } = {}) {
         return {
           select: () => chain,
           insert: async (row: Row) => {
-            runs.push(row);
+            runs.push({ ...row });
             return { error: null };
+          },
+          update: (patch: Row) => {
+            const filters: [string, unknown][] = [];
+            const update = {
+              eq: (column: string, value: unknown) => {
+                filters.push([column, value]);
+                return update;
+              },
+              select: async () => {
+                const hits = runs.filter((r) =>
+                  filters.every(([column, value]) => r[column] === value),
+                );
+                for (const hit of hits) Object.assign(hit, patch);
+                return { data: hits, error: null };
+              },
+            };
+            return update;
           },
         };
       }
@@ -120,6 +137,39 @@ test("Cron Job: a successful run is recorded and its result is returned", async 
       completed_at: "2026-10-19T10:00:00.000Z",
     },
   ]);
+});
+
+test("Cron Job: the start is recorded before the work, so a job that dies half way shows (item 62)", async () => {
+  const fake = fakeClient();
+  let during: Row[] = [];
+
+  await runCronJob(
+    {
+      name: "work_sessions",
+      handler: async () => {
+        during = fake.runs.map((r) => ({ ...r }));
+        return { itemsProcessed: 1 };
+      },
+    },
+    request(),
+    {
+      client: fake.client,
+      authenticate: async () => null,
+      notifyHrOfFailure: async () => {},
+      now: fixedNow,
+    },
+  );
+
+  assert.deepEqual(during, [
+    {
+      job_name: "work_sessions",
+      status: "running",
+      items_processed: 0,
+      started_at: "2026-10-19T10:00:00.000Z",
+    },
+  ]);
+  assert.equal(fake.runs.length, 1);
+  assert.equal(fake.runs[0]?.status, "success");
 });
 
 test("Cron Job: a failure is recorded, alerted and returned as a 500", async () => {

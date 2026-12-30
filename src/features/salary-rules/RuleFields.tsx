@@ -42,7 +42,7 @@ export function RuleFields({
 }) {
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-days`}>Standard days per period</Label>
           <Input
@@ -349,8 +349,8 @@ export function RuleFields({
                   key={idx}
                   className="p-2.5 border rounded-md space-y-2 bg-muted/20"
                 >
-                  <div className="flex items-center gap-2 text-sm">
-                    <div className="flex-1">
+                  <div className="flex flex-wrap items-end gap-2 text-sm">
+                    <div className="min-w-32 flex-1">
                       <Label
                         htmlFor={`${idPrefix}-slab-${idx}-min`}
                         className="text-xs text-muted-foreground"
@@ -372,8 +372,8 @@ export function RuleFields({
                         }}
                       />
                     </div>
-                    <span className="mt-4">to</span>
-                    <div className="flex-1">
+                    <span className="pb-2">to</span>
+                    <div className="min-w-32 flex-1">
                       <Label
                         htmlFor={`${idPrefix}-slab-${idx}-max`}
                         className="text-xs text-muted-foreground"
@@ -398,7 +398,7 @@ export function RuleFields({
                         }}
                       />
                     </div>
-                    <span className="mt-4">= ₹</span>
+                    <span className="pb-2">= ₹</span>
                     <div className="w-24">
                       <Label
                         htmlFor={`${idPrefix}-slab-${idx}-amount`}
@@ -421,7 +421,7 @@ export function RuleFields({
                         }}
                       />
                     </div>
-                    <div className="mt-4">
+                    <div>
                       <Button
                         type="button"
                         variant="ghost"
@@ -445,7 +445,7 @@ export function RuleFields({
 
                   {/* Surcharges & Demographic Exemptions */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1.5 border-t border-dashed">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium text-muted-foreground whitespace-nowrap">
                         Month override:
                       </span>
@@ -497,7 +497,7 @@ export function RuleFields({
                       />
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium text-muted-foreground whitespace-nowrap">
                         Gender exemption:
                       </span>
@@ -570,7 +570,7 @@ export function RuleFields({
           <h3 className="text-xs font-semibold text-muted-foreground mb-3">
             PF and ESI rates (company-wide only)
           </h3>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor={`${idPrefix}-pf-rate`}>PF rate (%)</Label>
               <Input

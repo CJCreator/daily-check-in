@@ -9,7 +9,8 @@ name: CI
 # the screenshot comparison (`bun run test:visual`, which depends on the machine's fonts) still run
 # locally.
 #
-# `ci-passed` succeeds only when every other job does, so branch protection needs one check name.
+# `ci-passed` gives branch protection one check name. It succeeds only when every job it needs does;
+# `dependency-notices` reports new security notices and is deliberately not one of them.
 #
 # NOTE: this file was removed twice (commits 7d0c7e0 and 7628560) because the token used to push
 # to GitHub lacked the `workflow` scope. Pushing changes to it again needs a token or GitHub App
@@ -105,6 +106,23 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  # Its own job, outside ci-passed: a newly published notice or an unreachable registry turns this
+  # red without stopping the other checks.
+  dependency-notices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.8
+      - run: bun install --frozen-lockfile
+      # Fails on high and critical notices. Allowed until fixed:
+      # GHSA-mrhx-c7xc-m3w5 | added 2026-12-30 | review by 2027-03-31 | zod: fixed only in zod 4, a separate move
+      # GHSA-2756-j7rr-9464 | added 2026-12-30 | review by 2027-03-31 | unzipper: about extracting zips to disk; the app only calls book.xlsx.load, and exceljs uses unzipper only in its streaming reader
+      - name: Dependency notices
+        run: bun audit --audit-level=high --ignore=GHSA-mrhx-c7xc-m3w5 --ignore=GHSA-2756-j7rr-9464
 
   ci-passed:
     if: always()
