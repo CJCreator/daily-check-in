@@ -4,6 +4,7 @@
  * (younger than the floor, open payroll run, employee not archived) and audit_logs, which is never
  * a retention type. Every case rolls back.
  */
+import { readFileSync } from "node:fs";
 import type postgres from "postgres";
 import { describe, expect, test } from "bun:test";
 import {
@@ -323,9 +324,10 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("the clean-up still runs when the failed notice log is missing (item 64)", async () => {
-      const update = await Bun.file(
+      const update = readFileSync(
         "drizzle/migrations/0184_system_events_retention.sql",
-      ).text();
+        "utf8",
+      );
       const runs = await asRole("owner", async (tx, f) => {
         await tx`DROP TABLE public.system_events`;
         await tx.unsafe(update);
@@ -333,7 +335,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
         await tx`SELECT public.retention_run('execute', ${f.userId})`;
         return tx`SELECT counts FROM public.retention_runs WHERE mode = 'execute' AND started_by = ${f.userId}`;
       });
-      expect(runs.map((r: any) => r.counts.system_events)).toEqual([0]);
+      expect(
+        runs.map(
+          (r: { counts: Record<string, number> }) => r.counts.system_events,
+        ),
+      ).toEqual([0]);
     });
 
     describe("dry run then purge", () => {
