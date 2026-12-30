@@ -1256,6 +1256,7 @@ export function computePayslip(input: {
   // that long would leave too much or nothing, so the payable days are paid instead.
   const fixedDivisorFullPeriod =
     isFullPeriod &&
+    rule.standard_days_per_period === 30 &&
     rule.pay_divisor_strategy !== "actual_calendar_days" &&
     rule.pay_divisor_strategy !== "actual_working_days";
   let earnedBaseSalary: number;
