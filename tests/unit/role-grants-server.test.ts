@@ -675,7 +675,7 @@ describe("an undo that fails leaves a trace (item 117)", () => {
     const db = fakeDb(
       {
         employees: [person("ana")],
-        teams: [{ id: "t1", name: "Ops", lead_employee_id: "ana" }],
+        teams: [{ id: "t1", name: "Ops", lead_employee_id: "e-ana" }],
         user_roles: [{ id: "r1", user_id: "u-ana", role: "team_lead" }],
       },
       {
