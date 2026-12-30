@@ -336,5 +336,31 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(await runRow(runId)).toBeUndefined();
       expect(await slips(runId)).toHaveLength(0);
     });
+
+    test("saving the file link on a published payslip cannot change its amounts", async () => {
+      const runId = await finalizedRun();
+      await payroll.publishPayrollRunCore(
+        { runId },
+        asUser(world.confirmer.userId),
+      );
+      // As between publishing and saving the link: published, no file yet.
+      await sql.begin(async (tx: any) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE public.payslips SET pdf_url = NULL
+                  WHERE payroll_run_id = ${runId}`;
+      });
+      const change = async () => {
+        await sql`UPDATE public.payslips SET pdf_url = 'a.pdf', net_pay = 1
+                   WHERE payroll_run_id = ${runId}`;
+      };
+      await expect(change()).rejects.toThrow("published payroll run");
+
+      await sql`UPDATE public.payslips SET pdf_url = 'a.pdf'
+                 WHERE payroll_run_id = ${runId}`;
+      expect((await slips(runId)).map((r: any) => r.pdf_url)).toEqual([
+        "a.pdf",
+        "a.pdf",
+      ]);
+    });
   },
 );
