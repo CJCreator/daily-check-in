@@ -569,3 +569,11 @@ test("the reader stops at the same number of rows the server accepts", async () 
       err instanceof BulkUploadError && /at most 500 rows/i.test(err.message),
   );
 });
+
+test("a spreadsheet too big to reach the server through hosting is refused by size", () => {
+  assert.throws(
+    () =>
+      decodeUploadPayload("A".repeat(Math.ceil((3.5 * 1024 * 1024) / 3) * 4)),
+    /too large/i,
+  );
+});
