@@ -192,6 +192,7 @@ function HrPayrollRunsPage() {
     reopen,
     forceLop,
     overrideSalary,
+    confirmNoSalary,
     saveDeduction,
   } = usePayrollMutations({
     runId,
@@ -363,6 +364,7 @@ function HrPayrollRunsPage() {
                   blockers={blockers}
                   overrideSalary={overrideSalary}
                   forceLop={forceLop}
+                  confirmNoSalary={confirmNoSalary}
                 />
               )}
 

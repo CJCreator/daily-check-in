@@ -4,7 +4,12 @@
  */
 import { afterAll, describe, expect, it, mock } from "bun:test";
 
-import { hrContext, payrollWorld, RUN } from "../fixtures/payroll-run-world";
+import {
+  hrContext,
+  markDays,
+  payrollWorld,
+  RUN,
+} from "../fixtures/payroll-run-world";
 
 let currentAdmin: any = null;
 mock.module("@/integrations/supabase/client.server", () => ({
@@ -68,6 +73,9 @@ function bigCompany() {
       name: `Person ${String(i).padStart(3, "0")}`,
     });
   }
+  // A day each: a run with nobody's attendance waits for HR to confirm each person.
+  for (let i = 1; i <= PEOPLE; i++)
+    markDays(db, "2026-04-01", "2026-04-01", "c-p", `e${i}`);
   currentAdmin = refusingLongLists(db.createClient());
   return db;
 }

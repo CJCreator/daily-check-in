@@ -473,7 +473,11 @@ export async function listRunBlockersCore(
   );
   const db = await admin();
   const run = await loadRun(db, data.runId);
-  return blockersFor(db, run);
+  const { noAttendanceHolds } = await import("@/lib/blockers.server");
+  return [
+    ...(await blockersFor(db, run)),
+    ...(await noAttendanceHolds(db, run)),
+  ];
 }
 
 export async function overrideBlockerCore(
@@ -481,7 +485,7 @@ export async function overrideBlockerCore(
     runId: string;
     leaveRequestId: string | null;
     employeeId: string | null;
-    kind: "pending_leave" | "missing_salary";
+    kind: "pending_leave" | "missing_salary" | "no_attendance";
     note: string | null;
   },
   context: PayrollContext,
@@ -504,22 +508,50 @@ export async function overrideBlockerCore(
   assertPayrollRunAction(run, "override_blocker");
   let overriddenEmployeeId = data.employeeId;
 
-  if (data.kind === "missing_salary" && data.employeeId) {
-    // Upsert on the run+employee unique index (migration 0015)
-    // instead of a bare insert, so clicking "override" twice for the same
-    // employee updates the one row instead of racing the constraint into
-    // a raw error or (pre-0015) creating a duplicate.
-    const { error } = await db.from("payroll_run_overrides").upsert(
-      {
-        payroll_run_id: data.runId,
-        employee_id: data.employeeId,
-        kind: "missing_salary",
-        overridden_by: employeeId,
-        note: data.note ?? "Zero/unpaid salary authorized by HR",
-      },
-      { onConflict: "payroll_run_id,employee_id" },
-    );
-    if (error) throw dbError(error, "Could not save payroll run overrides.");
+  if (
+    (data.kind === "missing_salary" || data.kind === "no_attendance") &&
+    data.employeeId
+  ) {
+    // One row per run and person. The index behind that rule is partial (migration 0015), which
+    // an upsert cannot name, so look first.
+    const { data: existing, error: existingError } = await db
+      .from("payroll_run_overrides")
+      .select("id, kind")
+      .eq("payroll_run_id", data.runId)
+      .eq("employee_id", data.employeeId)
+      .is("leave_request_id", null)
+      .maybeSingle();
+    if (existingError)
+      throw dbError(existingError, "Could not load the run overrides.");
+    if (data.kind === "no_attendance" && !existing) {
+      const { noAttendanceHolds } = await import("@/lib/blockers.server");
+      const holds = await noAttendanceHolds(db, run);
+      if (!holds.some((h) => h.employee_id === data.employeeId))
+        throw new Error(
+          "This person is not waiting for this confirmation. Reload the page.",
+        );
+    }
+    const row = {
+      payroll_run_id: data.runId,
+      employee_id: data.employeeId,
+      kind: data.kind,
+      overridden_by: employeeId,
+      note:
+        data.note ??
+        (data.kind === "no_attendance"
+          ? "No salary confirmed by HR: no approved attendance"
+          : "Zero/unpaid salary authorized by HR"),
+    };
+    // A recorded zero salary already covers "no attendance", so it is never overwritten by it.
+    if (!(existing?.kind === "missing_salary" && data.kind !== existing.kind)) {
+      const { error } = existing
+        ? await db
+            .from("payroll_run_overrides")
+            .update(row)
+            .eq("id", existing.id)
+        : await db.from("payroll_run_overrides").insert(row);
+      if (error) throw dbError(error, "Could not save payroll run overrides.");
+    }
   } else if (data.leaveRequestId) {
     const { data: request, error: requestError } = await db
       .from("leave_requests")
@@ -1864,6 +1896,13 @@ export async function finalizePayrollRunCore(
       nameById,
     );
     if (cancellationProblem) throw new Error(cancellationProblem);
+
+    const { noAttendanceHolds, noAttendanceError } =
+      await import("@/lib/blockers.server");
+    const attendanceProblem = noAttendanceError(
+      await noAttendanceHolds(db, run, employees),
+    );
+    if (attendanceProblem) throw new Error(attendanceProblem);
 
     const { data: modifiedAttendance, error: modifiedErr } = await inChunks(
       employees.map((e) => e.id),

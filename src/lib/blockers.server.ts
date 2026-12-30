@@ -1,8 +1,11 @@
-import { inChunks } from "@/lib/in-chunks";
+import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { fetchAll } from "@/lib/fetch-all";
 import { isArchivedStatus } from "@/lib/fnf";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
 import { formatDateIst } from "@/lib/format";
+import { isWeekOff, ruleFor, type RuleSnapshot } from "@/lib/payroll";
+import { holidayDatesForEmployee } from "@/lib/holidays";
+import { getTodayInIst } from "@/lib/timezone";
 import type { Tables } from "@/integrations/supabase/types";
 import { dbError } from "@/lib/server-utils.server";
 
@@ -10,6 +13,7 @@ import { dbError } from "@/lib/server-utils.server";
  * One definition of "this payroll run is blocked": leave requests still showing
  * as applied inside the period for the run's employees, minus explicit overrides,
  * cancellations of approved leave nobody has decided, and missing salaries.
+ * People with no approved attendance at all hold finalizing only (`noAttendanceHolds`).
  */
 
 type Db = any;
@@ -111,7 +115,11 @@ export type RunBlocker = {
   employee_name: string;
   date: string;
   code_id: string;
-  kind: "pending_leave" | "pending_cancellation" | "missing_salary";
+  kind:
+    | "pending_leave"
+    | "pending_cancellation"
+    | "missing_salary"
+    | "no_attendance";
   reason: string;
   suggestedAction?:
     | "override_and_proceed"
@@ -134,6 +142,13 @@ function nextStepFor(kind: RunBlocker["kind"]): {
     return {
       action: "must_resolve_first",
       label: "Set the salary or record zero pay before finalizing.",
+    };
+  }
+  if (kind === "no_attendance") {
+    return {
+      action: "must_resolve_first",
+      label:
+        "Get the attendance approved, or confirm no salary before finalizing.",
     };
   }
   if (kind === "pending_cancellation") {
@@ -233,9 +248,11 @@ export async function runBlockers(
   );
   const overriddenSalaries = new Set(
     ((overrides ?? []) as Tables<"payroll_run_overrides">[])
+      // Confirming that someone had no attendance does not waive a missing salary.
       .filter(
         (o) =>
-          o.kind === "missing_salary" || (o.employee_id && !o.leave_request_id),
+          o.kind === "missing_salary" ||
+          (o.employee_id && !o.leave_request_id && o.kind !== "no_attendance"),
       )
       .map((o) => o.employee_id as string)
       .filter(Boolean),
@@ -300,4 +317,134 @@ export async function runBlockers(
   }
 
   return blockers;
+}
+
+/**
+ * People with at least one working day in their part of the period and no approved attendance in
+ * it. Finalizing waits until HR confirms each one; calculating does not. Nobody is listed while
+ * the period is still running, as their attendance may yet arrive.
+ */
+export async function noAttendanceHolds(
+  db: Db,
+  run: Pick<
+    Tables<"payroll_runs">,
+    "id" | "team_id" | "period_start" | "period_end"
+  > & { rule_snapshot?: unknown },
+  preloadedEmployees?: ScopedEmployee[],
+): Promise<RunBlocker[]> {
+  if (run.period_end >= getTodayInIst()) return [];
+  const employees =
+    preloadedEmployees ??
+    (await scopeEmployees(db, run.team_id, run.period_start, run.period_end));
+  const ids = employees.map((e) => e.id);
+  if (ids.length === 0) return [];
+
+  const { data: overrides, error: overridesErr } = await db
+    .from("payroll_run_overrides")
+    .select("leave_request_id, employee_id, kind")
+    .eq("payroll_run_id", run.id);
+  if (overridesErr)
+    throw dbError(overridesErr, "Could not load the run overrides.");
+  // Confirmed already, or HR has recorded zero salary for them.
+  const settled = new Set(
+    ((overrides ?? []) as Tables<"payroll_run_overrides">[])
+      .filter((o) => o.employee_id && !o.leave_request_id)
+      .map((o) => o.employee_id),
+  );
+
+  const { data: holidays, error: holidaysErr } = await db
+    .from("company_holidays")
+    .select("date, location_id")
+    .eq("is_optional", false)
+    .gte("date", run.period_start)
+    .lte("date", run.period_end);
+  if (holidaysErr)
+    throw dbError(holidaysErr, "Could not load the company holidays.");
+
+  type Entry = { employee_id: string; date: string; approval_state: string };
+  const entries = await collectInChunks(ids, (chunk) =>
+    fetchAll<Entry>((from, to) =>
+      db
+        .from("attendance_entries")
+        .select("employee_id, date, approval_state")
+        .in("employee_id", chunk)
+        .gte("date", run.period_start)
+        .lte("date", run.period_end)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  ).catch(() => {
+    throw new Error("Could not load the attendance entries.");
+  });
+  const byEmployee = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const list = byEmployee.get(entry.employee_id);
+    if (list) list.push(entry);
+    else byEmployee.set(entry.employee_id, [entry]);
+  }
+
+  const periodDates: string[] = [];
+  const day = new Date(`${run.period_start}T00:00:00Z`);
+  while (day.toISOString().slice(0, 10) <= run.period_end) {
+    periodDates.push(day.toISOString().slice(0, 10));
+    day.setUTCDate(day.getUTCDate() + 1);
+  }
+
+  const holds: RunBlocker[] = [];
+  for (const e of employees) {
+    if (settled.has(e.id)) continue;
+    const serviceStart = currentServiceStartDate(e);
+    const start =
+      serviceStart && serviceStart > run.period_start
+        ? serviceStart
+        : run.period_start;
+    const end =
+      e.exit_date && e.exit_date < run.period_end
+        ? e.exit_date
+        : run.period_end;
+    const rule = ruleFor(
+      (run.rule_snapshot ?? null) as RuleSnapshot | null,
+      e.team_id,
+    );
+    const holidayDates = holidayDatesForEmployee(holidays ?? [], e.location_id);
+    const hasWorkingDay = periodDates.some(
+      (d) =>
+        d >= start &&
+        d <= end &&
+        !holidayDates.has(d) &&
+        !isWeekOff(d, rule.week_off_pattern, rule.custom_week_off_days),
+    );
+    if (!hasWorkingDay) continue;
+    const own = (byEmployee.get(e.id) ?? []).filter(
+      (a) => a.date >= start && a.date <= end,
+    );
+    if (own.some((a) => a.approval_state === "approved")) continue;
+    const step = nextStepFor("no_attendance");
+    holds.push({
+      id: `attendance-${e.id}`,
+      employee_id: e.id,
+      employee_name: e.name,
+      date: start,
+      code_id: "ATTENDANCE",
+      kind: "no_attendance",
+      reason: own.some((a) => a.approval_state === "applied")
+        ? "Attendance is still waiting for approval"
+        : "No approved attendance in this period",
+      suggestedAction: step.action,
+      suggestedActionLabel: step.label,
+    });
+  }
+  return holds;
+}
+
+/** Why finalize is refused, naming who. Null when nobody is held. */
+export function noAttendanceError(holds: RunBlocker[]): string | null {
+  const [first, ...rest] = holds;
+  if (!first) return null;
+  const more = rest.length ? ` (and ${rest.length} more)` : "";
+  const waiting =
+    first.reason === "Attendance is still waiting for approval"
+      ? " Some is waiting for approval."
+      : "";
+  return `${first.employee_name} has no approved attendance in this period${more}.${waiting} Get it approved and recalculate, or choose "Confirm no salary".`;
 }

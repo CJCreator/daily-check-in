@@ -63,6 +63,7 @@ export const CANONICAL_STATUS_MAP: Record<
   finalized: { intent: "info", label: "Finalized" },
   published: { intent: "success", label: "Published" },
   missing_salary: { intent: "warning", label: "Missing salary" },
+  no_attendance: { intent: "warning", label: "No attendance" },
   pending_leave: { intent: "warning", label: "Pending leave" },
   pending_cancellation: { intent: "warning", label: "Pending cancellation" },
 
