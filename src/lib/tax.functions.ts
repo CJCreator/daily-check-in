@@ -42,6 +42,12 @@ type TaxDeclarationView = {
   declaration: DeclarationFields;
 };
 
+// Not in the generated types until update 0179 is applied. The column holds a metro tick changed
+// after HR's check, so that `metro_city` stays the one pay uses.
+type MetroRow = { metro_city?: boolean | null; metro_city_claimed?: unknown };
+const claimedMetro = (row: MetroRow): boolean =>
+  Boolean(row.metro_city_claimed ?? row.metro_city);
+
 export function rowToDeclaration(
   row: Tables<"employee_tax_declarations">,
 ): DeclarationFields {
@@ -57,7 +63,11 @@ export function rowToDeclaration(
     section_24b: Number(row.section_24b ?? 0),
     annual_rent_paid: Number(row.annual_rent_paid ?? 0),
     landlord_pan: row.landlord_pan ?? null,
-    metro_city: Boolean(row.metro_city),
+    metro_city: claimedMetro(row as MetroRow),
+    metro_city_verified:
+      (row.verification_status ?? "pending") === "pending"
+        ? null
+        : Boolean(row.metro_city),
     other_exemptions: Number(row.other_exemptions ?? 0),
     section_80c_verified: Number(row.section_80c_verified ?? 0),
     section_80d_verified: Number(row.section_80d_verified ?? 0),
@@ -373,6 +383,19 @@ export async function handleSaveTaxDeclaration(
   const before = row ? rowToDeclaration(row) : null;
   const unchanged =
     before !== null && CLAIMED_KEYS.every((key) => before[key] === d[key]);
+  // After HR's check a changed tick waits in its own column until HR checks again. A row without
+  // the column (before update 0179) keeps the old behaviour.
+  let metro: MetroRow = { metro_city: d.metro_city };
+  if (row && "metro_city_claimed" in row) {
+    const paid = Boolean(row.metro_city);
+    const checked = (row.verification_status ?? "pending") !== "pending";
+    metro = checked
+      ? {
+          metro_city: paid,
+          metro_city_claimed: d.metro_city === paid ? null : d.metro_city,
+        }
+      : { metro_city: d.metro_city, metro_city_claimed: null };
+  }
   const { error } = await db.from("employee_tax_declarations").upsert(
     {
       employee_id: employeeId,
@@ -381,6 +404,7 @@ export async function handleSaveTaxDeclaration(
         DeclarationFields,
         (typeof CLAIMED_KEYS)[number]
       >),
+      ...(metro as { metro_city: boolean }),
       status: "submitted",
       // A real change clears HR's check stamp, which the screens read as "changed after HR's check".
       ...(unchanged ? {} : { verified_by: null, verified_at: null }),
@@ -647,6 +671,18 @@ export async function handleVerifyTaxDeclaration(
     verified_at: now,
     updated_at: now,
   };
+  const { data: row, error: readError } = await db
+    .from("employee_tax_declarations")
+    .select("*")
+    .eq("employee_id", data.employeeId)
+    .eq("financial_year", data.financialYear)
+    .maybeSingle();
+  if (readError) throw dbError(readError, "Could not update data.");
+  // HR's check accepts a tick that was waiting.
+  const metro =
+    row && "metro_city_claimed" in row
+      ? { metro_city: claimedMetro(row as MetroRow), metro_city_claimed: null }
+      : {};
   const note = data.note?.trim() || null;
   const write = (
     values: typeof patch & { verification_note?: string | null },
@@ -657,7 +693,11 @@ export async function handleVerifyTaxDeclaration(
       .eq("employee_id", data.employeeId)
       .eq("financial_year", data.financialYear);
 
-  let { error, count } = await write({ ...patch, verification_note: note });
+  let { error, count } = await write({
+    ...patch,
+    ...(metro as { metro_city?: boolean }),
+    verification_note: note,
+  });
   if (
     error &&
     (error.code === "PGRST204" || error.code === "42703") &&

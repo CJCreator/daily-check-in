@@ -78,6 +78,8 @@ export type TaxDeclarations = {
   verification_note?: string | null;
   /** The employee changed a claimed figure or choice after HR checked it. */
   changed_after_check?: boolean;
+  /** The metro tick HR checked, on a checked form. Pay uses it over `metro_city`. */
+  metro_city_verified?: boolean | null;
 };
 
 export type TaxComputationResult = {
@@ -550,6 +552,10 @@ export function calculateProjectedMonthlyTds(params: {
       section_24b: Number(declarations.section_24b_verified ?? 0),
       annual_rent_paid: Number(declarations.annual_rent_paid_verified ?? 0),
       other_exemptions: Number(declarations.other_exemptions_verified ?? 0),
+      metro_city:
+        (checked ? declarations.metro_city_verified : null) ??
+        declarations.metro_city ??
+        false,
     };
   }
 

@@ -1,0 +1,148 @@
+import { describe, expect, it } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { InMemoryTestDatabase } from "../fixtures/test-db";
+import { DeclarationForm } from "@/features/tax/components/DeclarationForm";
+import { calculateProjectedMonthlyTds } from "@/lib/tax";
+import {
+  DEFAULT_DECLARATION,
+  EMPTY_YTD,
+  resolveTds,
+  type DeclarationFields,
+} from "@/lib/tax-declarations";
+import {
+  handleSaveTaxDeclaration,
+  handleVerifyTaxDeclaration,
+  rowToDeclaration,
+} from "@/lib/tax.functions";
+
+const FY = "2026-27";
+
+const claims = (over: Partial<DeclarationFields> = {}): DeclarationFields => ({
+  ...DEFAULT_DECLARATION,
+  regime: "old",
+  annual_rent_paid: 480000,
+  landlord_pan: "ABCDE1234F",
+  ...over,
+});
+
+/** `migrated` false is the table before update 0179: it has no claimed-tick column. */
+async function world(migrated = true) {
+  const db = new InMemoryTestDatabase();
+  db.tables.company_profile = [{ id: 1 }];
+  db.tables.employee_tax_declarations = [];
+  const client = db.createClient();
+  await save(client, claims());
+  const row = () => db.tables.employee_tax_declarations[0];
+  if (migrated) row().metro_city_claimed = null;
+  return { db, client, row, read: () => rowToDeclaration(row()) };
+}
+
+const save = (client: unknown, declaration: DeclarationFields) =>
+  handleSaveTaxDeclaration(
+    client,
+    "emp-1",
+    { financialYear: FY, declaration },
+    "2026-12-30",
+  );
+const check = (client: unknown) =>
+  handleVerifyTaxDeclaration(client, "emp-hr", "user-hr", {
+    employeeId: "emp-1",
+    financialYear: FY,
+    verifiedAmounts: { annual_rent_paid: 480000 },
+    verificationStatus: "verified",
+  });
+
+/** April payroll: 1,00,000 a month, basic 50,000, HRA 25,000. */
+const april = (declaration: DeclarationFields) =>
+  calculateProjectedMonthlyTds({
+    ...resolveTds({
+      flatMonthlyTds: 0,
+      declaration,
+      ytd: { ...EMPTY_YTD },
+      periodEnd: "2026-04-30",
+      cutoffDate: "02-15",
+    }).taxProfile!,
+    currentMonthGross: 100000,
+    basicWageMonthly: 50000,
+    hraMonthly: 25000,
+  }).annualTaxResult;
+
+const screen = (initial: DeclarationFields, isHr: boolean) =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <DeclarationForm
+        initial={initial}
+        readOnly={isHr}
+        isHr={isHr}
+        saving={false}
+        onSave={() => {}}
+        financialYear={FY}
+        employeeId="emp-1"
+      />
+    </QueryClientProvider>,
+  );
+
+describe("the metro city tick after HR's check", () => {
+  it("leaves pay on the tick HR checked", async () => {
+    const { client, row, read } = await world();
+    await check(client);
+    const before = april(read());
+    await save(client, claims({ metro_city: true }));
+    expect(april(read())).toEqual(before);
+    // Payroll and the settlement read this column directly.
+    expect(row().metro_city).toBe(false);
+    expect(read().metro_city).toBe(true);
+    expect(read().changed_after_check).toBe(true);
+  });
+
+  it("is shown to HR and the employee as changed", async () => {
+    const { client, read } = await world();
+    await check(client);
+    await save(client, claims({ metro_city: true }));
+    expect(screen(read(), true)).toContain(
+      "Metro city tick changed after your check: now ticked. Pay uses the earlier choice until you check again.",
+    );
+    expect(screen(read(), false)).toContain(
+      "Pay still uses the metro city choice HR checked.",
+    );
+  });
+
+  it("takes effect when HR checks again", async () => {
+    const { client, row, read } = await world();
+    await check(client);
+    const before = april(read()).hraExemption;
+    await save(client, claims({ metro_city: true }));
+    await check(client);
+    expect(row().metro_city).toBe(true);
+    expect(row().metro_city_claimed).toBeNull();
+    expect(april(read()).hraExemption).toBeGreaterThan(before);
+  });
+
+  it("forgets a tick that was put back", async () => {
+    const { client, row, read } = await world();
+    await check(client);
+    await save(client, claims({ metro_city: true }));
+    await save(client, claims());
+    expect(row().metro_city_claimed).toBeNull();
+    expect(read().metro_city).toBe(false);
+  });
+
+  it("counts at once while HR has never checked", async () => {
+    const { client, row } = await world();
+    await save(client, claims({ metro_city: true }));
+    expect(row().metro_city).toBe(true);
+    expect(row().metro_city_claimed).toBeNull();
+  });
+
+  it("works as before when update 0179 is missing", async () => {
+    const { client, row, read } = await world(false);
+    await check(client);
+    await save(client, claims({ metro_city: true }));
+    await check(client);
+    expect(row().metro_city).toBe(true);
+    expect(row()).not.toHaveProperty("metro_city_claimed");
+    expect(read().metro_city).toBe(true);
+  });
+});

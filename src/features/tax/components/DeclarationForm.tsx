@@ -209,6 +209,9 @@ export function DeclarationForm({
   const frozen = readOnly || locked;
   const checked = (initial.verification_status ?? "pending") !== "pending";
   const changed = Boolean(initial.changed_after_check);
+  const metroWaiting =
+    initial.metro_city_verified != null &&
+    initial.metro_city_verified !== initial.metro_city;
   const dirty = JSON.stringify(cleanForm(form)) !== baseline;
   const fieldErrors: Record<string, string | null> = {};
   for (const k of MONEY_KEYS) fieldErrors[k] = amountProblem(form[k] ?? 0);
@@ -438,6 +441,7 @@ export function DeclarationForm({
     section_24b: amountOf(form["section_24b"]),
     annual_rent_paid: amountOf(form["annual_rent_paid"]),
     metro_city: Boolean(form["metro_city"]),
+    metro_city_verified: initial.metro_city_verified ?? null,
     other_exemptions: amountOf(form["other_exemptions"]),
     // After HR's check the estimate uses the approved amounts, as pay does.
     verification_status: initial.verification_status ?? "pending",
@@ -533,6 +537,9 @@ export function DeclarationForm({
               Changed after HR&apos;s check. HR&apos;s approved amounts stay in
               force for the whole form until HR checks again. New or larger
               claims do not count until then.
+              {metroWaiting &&
+                !isHr &&
+                " Pay still uses the metro city choice HR checked."}
             </p>
           )}
         </div>
@@ -1111,6 +1118,12 @@ export function DeclarationForm({
               Copy declared amounts
             </Button>
           </div>
+
+          {metroWaiting && (
+            <p className="text-xs text-warning-text">
+              {`Metro city tick changed after your check: now ${initial.metro_city ? "ticked" : "not ticked"}. Pay uses the earlier choice until you check again.`}
+            </p>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-3">
             {AMOUNT_FIELDS.map(({ key, label }) => (

@@ -19,7 +19,12 @@ function fakeDb({ noteColumn = true, filed = true } = {}) {
   const db = {
     from(table: string) {
       if (table === "employee_tax_declarations") {
+        const read = {
+          eq: () => read,
+          maybeSingle: async () => ({ data: null, error: null }),
+        };
         return {
+          select: () => read,
           update(patch: Row) {
             const missing = !noteColumn && "verification_note" in patch;
             const result = missing
