@@ -464,8 +464,8 @@ export function payslipProfile<T extends Record<string, unknown>>(
   if (frozen === null || "logo_url" in frozen) return frozen;
   return {
     ...frozen,
-    logo_url: live?.logo_url ?? null,
-    logo_pdf_url: live?.logo_pdf_url ?? null,
+    logo_url: live?.["logo_url"] ?? null,
+    logo_pdf_url: live?.["logo_pdf_url"] ?? null,
   };
 }
 
