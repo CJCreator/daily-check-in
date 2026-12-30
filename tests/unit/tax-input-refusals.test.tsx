@@ -83,3 +83,11 @@ describe("a year whose tax rates are not in yet", () => {
     expect(employee).toContain("Treat them as estimates");
   });
 });
+
+describe("the label on HR's note", () => {
+  it("says the employee will read it", () => {
+    expect(screen(true, "2026-27")).toContain(
+      "Note to the employee (optional)",
+    );
+  });
+});

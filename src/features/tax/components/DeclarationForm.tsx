@@ -1164,7 +1164,7 @@ export function DeclarationForm({
 
           <div className="space-y-1">
             <Label htmlFor="hr-audit-note" className="text-xs">
-              Note (optional)
+              Note to the employee (optional)
             </Label>
             <Input
               id="hr-audit-note"
