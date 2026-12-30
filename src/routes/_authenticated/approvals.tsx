@@ -99,6 +99,7 @@ function ApprovalsPage() {
     setSelectedIds,
     setBatchModalOpen,
     setBatchApproveComment,
+    setBulkMode,
   });
 
   const deepLinkVisible = visibleWaiting.some(
