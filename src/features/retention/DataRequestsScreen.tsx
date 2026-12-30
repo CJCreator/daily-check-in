@@ -35,6 +35,7 @@ import {
   anonymiseFormerEmployees,
   createDataRequest,
   getDataRequestsOverview,
+  removeKeptTaxProofs,
   updateDataRequest,
   updateRetentionYears,
   type DataRequestsOverview,
@@ -48,6 +49,7 @@ import {
   DATA_REQUEST_TYPE_LABELS,
   MAX_RETENTION_YEARS,
   MIN_RETENTION_YEARS,
+  TAX_PROOF_MIN_YEARS,
   dataRequestDueDate,
   formatIstDate,
   isDataRequestOverdue,
@@ -56,6 +58,7 @@ import {
   type DataRequest,
   type DataRequestStatus,
   type DataRequestType,
+  type KeptProofCandidate,
 } from "./pii-retention";
 
 const queryKey = ["privacy", "data-requests"] as const;
@@ -512,8 +515,10 @@ function CandidatesSection({
         description={
           <>
             Their personal data (PAN, bank details, addresses, documents,
-            letters, tax proofs, the landlord's PAN and personal details in
-            audit entries) will be removed, and their sign-in closed, for good:{" "}
+            letters, the landlord's PAN and personal details in audit entries)
+            will be removed, and their sign-in closed, for good. Tax proofs are
+            removed only for those who left more than {TAX_PROOF_MIN_YEARS}{" "}
+            years ago:{" "}
             {candidates
               .filter((c) => picked.has(c.employee_id))
               .map((c) => c.name)
@@ -525,6 +530,98 @@ function CandidatesSection({
         irreversible
         typedWord={ANONYMISE_CONFIRMATION_WORD}
         confirmLabel="Anonymise"
+        onConfirm={async () => {
+          await run.mutateAsync();
+        }}
+      />
+    </div>
+  );
+}
+
+function KeptProofsSection({
+  people,
+  years,
+}: {
+  people: KeptProofCandidate[];
+  years: number;
+}) {
+  const refresh = useRefresh();
+  const remove = useServerFn(removeKeptTaxProofs);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const run = useMutation({
+    mutationFn: () =>
+      remove({
+        data: {
+          employeeIds: [...picked],
+          confirmation: ANONYMISE_CONFIRMATION_WORD,
+        },
+      }),
+    onSuccess: (result) => {
+      if (result.done.length > 0) {
+        toast.success(
+          `Tax proofs removed for ${plural(result.done.length, "person", "people")}.`,
+        );
+      }
+      for (const f of result.failed) {
+        const who =
+          people.find((p) => p.employee_id === f.employeeId)?.name ??
+          "One person";
+        toast.error(`${who}: ${f.reason}`);
+      }
+      setPicked(new Set());
+      return refresh();
+    },
+    onError: (err: unknown) => toastError(err),
+  });
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="space-y-3">
+      <h3 className="text-xs font-medium">
+        Tax proofs past {years} years (nothing happens until you confirm)
+      </h3>
+      <ul className="space-y-1 text-xs">
+        {people.map((p) => (
+          <li key={p.employee_id}>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={picked.has(p.employee_id)}
+                onChange={() => toggle(p.employee_id)}
+              />
+              {p.name}
+              {p.employee_code ? ` (${p.employee_code})` : ""}, left{" "}
+              {formatIstDate(p.exit_date)}, {plural(p.files, "file")}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <Button
+        size="sm"
+        variant="destructive"
+        disabled={run.isPending || picked.size === 0}
+        onClick={() => setConfirmOpen(true)}
+      >
+        Remove tax proofs
+      </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`Remove tax proofs for ${plural(picked.size, "former employee")}?`}
+        description="Their tax proof files and the list of proofs will be removed for good."
+        tone="destructive"
+        irreversible
+        typedWord={ANONYMISE_CONFIRMATION_WORD}
+        confirmLabel="Remove"
         onConfirm={async () => {
           await run.mutateAsync();
         }}
@@ -591,12 +688,13 @@ function Overview({
           After someone leaves, their PAN, bank details, address, date of birth,
           phone numbers, stored documents, stored payslip PDFs, the names and
           numbers printed on payslips, F&F nominee details, the filled-in
-          details of their letters, tax proofs, the landlord's PAN and personal
-          details in audit entries are kept for {data.retentionYears} years
-          after their exit date, then anonymised and their sign-in is closed for
-          good. Wage, attendance, leave and payroll amounts are kept as they
-          are, linked only to an anonymous record. Current employees are never
-          listed.{" "}
+          details of their letters, the landlord's PAN and personal details in
+          audit entries are kept for {data.retentionYears} years after their
+          exit date, then anonymised and their sign-in is closed for good. Wage,
+          attendance, leave and payroll amounts are kept as they are, linked
+          only to an anonymous record. Current employees are never listed. Tax
+          proofs are kept for at least {TAX_PROOF_MIN_YEARS} years after the
+          exit date, even if the period here is shorter.{" "}
           {data.retentionYears === 8
             ? "8 years is a working figure. Confirm it with your company accountant."
             : ""}
@@ -610,6 +708,12 @@ function Overview({
           Due for anonymisation (nothing happens until you confirm)
         </h3>
         <CandidatesSection candidates={data.candidates} />
+        {data.keptProofs.length > 0 && (
+          <KeptProofsSection
+            people={data.keptProofs}
+            years={Math.max(TAX_PROOF_MIN_YEARS, data.retentionYears)}
+          />
+        )}
       </section>
     </div>
   );

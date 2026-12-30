@@ -22,6 +22,7 @@ import {
   type AnonymisationCandidate,
   type DataRequest,
   type DataRequestStatus,
+  type KeptProofCandidate,
 } from "@/features/retention/pii-retention";
 
 const DENIED = "Only HR can manage data requests and personal-data retention.";
@@ -103,6 +104,7 @@ export type DataRequestsOverview =
       retentionYears: number;
       requests: DataRequest[];
       candidates: AnonymisationCandidate[];
+      keptProofs: KeptProofCandidate[];
       employees: { id: string; name: string; employee_code: string | null }[];
     };
 
@@ -139,6 +141,10 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
       );
     if (employees.error)
       throw dbError(employees.error, "Could not load employees.");
+    // Before 0165 nothing has been kept back, so there is nothing to list.
+    const past = await db.rpc("pii_kept_proof_candidates");
+    if (past.error && !isMissingProofFilesFunction(past.error))
+      throw dbError(past.error, "Could not load the kept tax proofs.");
     const listed = (candidates.data ?? []) as AnonymisationCandidate[];
     const pdfCounts = await countPayslipPdfs(
       db,
@@ -154,6 +160,7 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
         ...c,
         payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0,
       })),
+      keptProofs: (past.data ?? []) as KeptProofCandidate[],
       employees: (employees.data ?? []) as {
         id: string;
         name: string;
@@ -336,6 +343,23 @@ type AnonymiseResult = {
   failed: { employeeId: string; reason: string }[];
 };
 
+/** The people HR ticked, once HR has typed the confirmation word. */
+function confirmedPeople(input: {
+  employeeIds: string[];
+  confirmation: string;
+}) {
+  const ids = Array.isArray(input?.employeeIds)
+    ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
+    : [];
+  if (ids.length === 0) throw new Error("Choose at least one person.");
+  if (ids.length > 200)
+    throw new Error("Anonymise at most 200 people at a time.");
+  if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
+    throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
+  }
+  return { employeeIds: ids };
+}
+
 /**
  * Anonymises the former employees HR saw on the list and ticked. Each person is re-checked by the
  * database. Their stored files are removed first; if that fails, their database record is left
@@ -343,18 +367,7 @@ type AnonymiseResult = {
  */
 export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { employeeIds: string[]; confirmation: string }) => {
-    const ids = Array.isArray(input?.employeeIds)
-      ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
-      : [];
-    if (ids.length === 0) throw new Error("Choose at least one person.");
-    if (ids.length > 200)
-      throw new Error("Anonymise at most 200 people at a time.");
-    if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
-      throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
-    }
-    return { employeeIds: ids };
-  })
+  .validator(confirmedPeople)
   .handler(async ({ data, context }): Promise<AnonymiseResult> => {
     await requireOrgPermission(context.supabase, "people.edit", DENIED);
     const db = await admin();
@@ -523,6 +536,23 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
       }
       // pii_anonymise_employee writes the critical audit row in the same transaction.
       result.done.push(employeeId);
+    }
+    return result;
+  });
+
+/** Removes the kept tax proofs HR ticked. The database re-checks each person's period has ended. */
+export const removeKeptTaxProofs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(confirmedPeople)
+  .handler(async ({ data, context }): Promise<AnonymiseResult> => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { removeKeptProofs } = await import("@/lib/tax-proof-removal.server");
+    const result: AnonymiseResult = { done: [], failed: [] };
+    for (const employeeId of data.employeeIds) {
+      const reason = await removeKeptProofs(db, employeeId, context.userId);
+      if (reason) result.failed.push({ employeeId, reason });
+      else result.done.push(employeeId);
     }
     return result;
   });

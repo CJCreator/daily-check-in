@@ -1,8 +1,11 @@
 -- 0165: anonymisation covers tax proofs, the landlord's PAN and identity in audit details.
 --
 -- What:
---   1. pii_proof_files_to_remove(employee)  Stored tax proofs the server deletes before
---      anonymising. Listed only while the person is due. Service role only.
+--   1. Tax proofs are kept at least 8 years after the exit date (longer if HR's period is longer).
+--      pii_proof_files_to_remove(employee) lists the stored proofs only after that, for a person
+--      who is due or already anonymised. pii_kept_proof_candidates() shows HR the anonymised
+--      people whose kept proofs are past it, and pii_remove_kept_proofs() clears them when HR
+--      confirms. Nothing is removed on its own. Service role only.
 --   2. pii_redact_jsonb(...)  Replaces identity values (and, for entries about the person,
 --      identity and free-text fields) with "[removed]".
 --   3. guard_audit_logs_append_only (0097): audit rows may change in one case only, inside
@@ -18,6 +21,39 @@
 -- Undo: re-run pii_anonymise_employee from 0142 and guard_audit_logs_append_only from 0097, then
 --   DROP FUNCTION IF EXISTS public.pii_proof_files_to_remove(uuid);
 --   DROP FUNCTION IF EXISTS public.pii_redact_jsonb(jsonb, text[], boolean);
+--   DROP FUNCTION IF EXISTS public.pii_remove_kept_proofs(uuid, uuid);
+--   DROP FUNCTION IF EXISTS public.pii_kept_proof_candidates();
+--   DROP FUNCTION IF EXISTS public.pii_tax_proofs_expired(date);
+--   DROP FUNCTION IF EXISTS public.pii_tax_proof_min_years();
+
+-- Tax proofs are kept at least this long after the exit date. A working figure: the accountant
+-- confirms it. TAX_PROOF_MIN_YEARS in pii-retention.ts is the same number.
+CREATE OR REPLACE FUNCTION public.pii_tax_proof_min_years()
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT 8;
+$$;
+REVOKE ALL ON FUNCTION public.pii_tax_proof_min_years() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pii_tax_proof_min_years() TO service_role;
+
+-- True once the longer of that and HR's own period has passed. Never without an exit date.
+CREATE OR REPLACE FUNCTION public.pii_tax_proofs_expired(_exit_date date)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = public
+AS $$
+  SELECT coalesce(
+    (now() AT TIME ZONE 'Asia/Kolkata')::date
+      > (_exit_date + make_interval(years =>
+          greatest(public.pii_tax_proof_min_years(), public.pii_retention_years())))::date,
+    false);
+$$;
+REVOKE ALL ON FUNCTION public.pii_tax_proofs_expired(date) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pii_tax_proofs_expired(date) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.pii_proof_files_to_remove(_employee_id uuid)
 RETURNS TABLE (storage_path text)
@@ -27,12 +63,75 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT o.name FROM storage.objects o
+  JOIN public.employees e ON e.id = _employee_id
   WHERE o.bucket_id = 'employee-documents'
     AND o.name LIKE _employee_id::text || '/tax-proof-%'
-    AND EXISTS (SELECT 1 FROM public.pii_retention_candidates() c WHERE c.employee_id = _employee_id);
+    AND public.pii_tax_proofs_expired(e.exit_date)
+    AND NOT e.active
+    AND (EXISTS (SELECT 1 FROM public.pii_retention_candidates() c WHERE c.employee_id = e.id)
+      OR EXISTS (SELECT 1 FROM public.pii_anonymised_employees a WHERE a.employee_id = e.id));
 $$;
 REVOKE ALL ON FUNCTION public.pii_proof_files_to_remove(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.pii_proof_files_to_remove(uuid) TO service_role;
+
+-- Anonymised people whose kept proofs are now past the period, waiting for HR.
+CREATE OR REPLACE FUNCTION public.pii_kept_proof_candidates()
+RETURNS TABLE (employee_id uuid, employee_code text, name text, exit_date date, files integer)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT e.id, e.employee_code, e.name, e.exit_date, f.files
+  FROM public.pii_anonymised_employees a
+  JOIN public.employees e ON e.id = a.employee_id
+  CROSS JOIN LATERAL (
+    SELECT count(*)::integer AS files FROM storage.objects o
+    WHERE o.bucket_id = 'employee-documents' AND o.name LIKE e.id::text || '/tax-proof-%'
+  ) f
+  WHERE NOT e.active
+    AND public.pii_tax_proofs_expired(e.exit_date)
+    AND (f.files > 0 OR EXISTS (
+      SELECT 1 FROM public.employee_tax_declarations d
+      WHERE d.employee_id = e.id AND coalesce(d.proof_documents, '[]'::jsonb) <> '[]'::jsonb))
+  ORDER BY e.exit_date, e.id;
+$$;
+REVOKE ALL ON FUNCTION public.pii_kept_proof_candidates() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pii_kept_proof_candidates() TO service_role;
+
+-- Clears the list of proofs once the server has removed the files, with its audit entry.
+CREATE OR REPLACE FUNCTION public.pii_remove_kept_proofs(_employee_id uuid, _actor uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  IF _actor IS NULL THEN
+    RAISE EXCEPTION 'Removing tax proofs needs the signed-in HR person who confirmed it.';
+  END IF;
+  PERFORM 1 FROM public.employees e WHERE e.id = _employee_id FOR UPDATE;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.pii_kept_proof_candidates() c WHERE c.employee_id = _employee_id
+  ) THEN
+    RAISE EXCEPTION 'These tax proofs are still being kept, or there are none left.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  UPDATE public.employee_tax_declarations d SET proof_documents = '[]'::jsonb
+  WHERE d.employee_id = _employee_id
+    AND coalesce(d.proof_documents, '[]'::jsonb) <> '[]'::jsonb;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+
+  INSERT INTO public.audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+  VALUES (_actor, 'pii_remove_tax_proofs', 'employees', _employee_id::text,
+          jsonb_build_object('critical', true, 'declarationsCleared', v_count));
+  RETURN v_count;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.pii_remove_kept_proofs(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pii_remove_kept_proofs(uuid, uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.pii_redact_jsonb(_value jsonb, _identity text[], _by_field boolean)
 RETURNS jsonb
@@ -117,6 +216,7 @@ DECLARE
   v_identity text[];
   v_declarations integer := 0;
   v_audit integer := 0;
+  v_keep_proofs boolean;
   v_table record;
   v_ids text[];
   v_owned text[] := '{}';
@@ -256,12 +356,15 @@ BEGIN
     GET DIAGNOSTICS v_prev_employers = ROW_COUNT;
   END IF;
 
-  -- Declarations keep their amounts; the landlord's PAN and the proof references go. The proof
-  -- files were deleted by the server before this call (pii_proof_files_to_remove).
+  -- Declarations keep their amounts; the landlord's PAN goes. The proofs and their list stay
+  -- until their own period ends; past it, the server has already deleted the files.
+  v_keep_proofs := NOT public.pii_tax_proofs_expired(v_candidate.exit_date);
   UPDATE public.employee_tax_declarations d
-     SET landlord_pan = NULL, proof_documents = '[]'::jsonb
+     SET landlord_pan = NULL,
+         proof_documents = CASE WHEN v_keep_proofs THEN d.proof_documents ELSE '[]'::jsonb END
    WHERE d.employee_id = _employee_id
-     AND (d.landlord_pan IS NOT NULL OR coalesce(d.proof_documents, '[]'::jsonb) <> '[]'::jsonb);
+     AND (d.landlord_pan IS NOT NULL
+       OR (NOT v_keep_proofs AND coalesce(d.proof_documents, '[]'::jsonb) <> '[]'::jsonb));
   GET DIAGNOSTICS v_declarations = ROW_COUNT;
 
   -- HR's note on the proofs (0179, may not be applied yet) is free text written to this person.

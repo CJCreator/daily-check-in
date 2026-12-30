@@ -41,8 +41,9 @@ test("both texts on the screen say what anonymising removes", () => {
     "utf8",
   ).replace(/\s+/g, " ");
   for (const text of [
-    "tax proofs, the landlord's PAN and personal details in audit entries) will be removed, and their sign-in closed, for good",
-    "tax proofs, the landlord's PAN and personal details in audit entries are kept",
+    "the landlord's PAN and personal details in audit entries) will be removed, and their sign-in closed, for good. Tax proofs are removed only for those who left more than",
+    "the landlord's PAN and personal details in audit entries are kept",
+    "Tax proofs are kept for at least",
     "then anonymised and their sign-in is closed for good",
   ])
     expect(screen).toContain(text);
