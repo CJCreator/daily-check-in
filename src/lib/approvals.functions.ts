@@ -527,15 +527,13 @@ export async function submitLeaveRequestRangeCore({
       if (adminEventsErr)
         throw dbError(adminEventsErr, "Could not save leave request events.");
 
-      const { data: hrAdmins, error: hrAdminsErr } = await db
-        .from("user_roles")
-        .select("user_id")
-        .eq("role", "hr_admin");
-      if (hrAdminsErr)
-        throw dbError(hrAdminsErr, "Could not load HR / Admin users.");
-      const hrUserIds = (hrAdmins ?? [])
-        .map((r) => r.user_id as string)
-        .filter((uid: string) => uid && uid !== userId);
+      const { hrEscalationUserIds, usersWithRole } =
+        await import("@/lib/notify.server");
+      const hrUserIds = (
+        needsOwnerReview
+          ? await hrEscalationUserIds(db, employee.id)
+          : await usersWithRole(db, "hr_admin")
+      ).filter((uid) => uid !== userId);
       if (hrUserIds.length > 0) {
         await notify(
           db,
@@ -740,7 +738,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         comment: data.comment,
         convertToLwp: data.convertToLwp,
       },
-      { employeeId: employee.id, roles, client: supabase },
+      { employeeId: employee.id, userId, roles, client: supabase },
     );
   });
 
@@ -844,7 +842,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       data.requestIds,
       data.action,
       data.comment,
-      { employeeId: employee.id, roles, client: supabase },
+      { employeeId: employee.id, userId, roles, client: supabase },
       data.convertToLwp,
     );
     return {
@@ -915,6 +913,23 @@ export const decideLeaveCancellation = createServerFn({ method: "POST" })
       { requestId: data.requestId, action: data.action, comment: data.comment },
       { employeeId: employee.id, client: supabase },
     );
+  });
+
+/** For an Admin standing in: the only HR person's own requests (issue 60). */
+export const listSoleHrRequests = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { employee, roles } = await myContext(supabase, userId);
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
+    const db = await admin();
+    const { listStandInRequests } = await import("@/lib/leave-approval.server");
+    return listStandInRequests(db, {
+      employeeId: employee.id,
+      userId,
+      roles,
+    });
   });
 
 /** Manual sweep; restricted to HR / Admin. */

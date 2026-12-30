@@ -198,6 +198,119 @@ async function debitBalanceChecked(
   );
 }
 
+const NEEDS_0167 =
+  "An Admin can decide this leave only after update 0167 is applied. Ask your admin to apply update 0167.";
+
+/**
+ * True when an Admin is standing in because the requester is the only HR person (migration 0167,
+ * which owns the rule). False for anyone else.
+ */
+async function adminStandsIn(
+  db: Db,
+  requestId: string,
+  actor: LeaveDecisionActor,
+): Promise<boolean> {
+  if (!actor.userId || !holdsAtLeast(actor.roles, "roles.assign", "org")) {
+    return false;
+  }
+  const { data, error } = await db.rpc("admin_may_decide_request", {
+    _request_id: requestId,
+    _actor_user_id: actor.userId,
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new Error(NEEDS_0167);
+    throw dbError(error, "Could not check who can decide this request.");
+  }
+  return data === true;
+}
+
+export type StandInRequest = {
+  id: string;
+  kind: "leave" | "cancellation";
+  employeeName: string;
+  codeLabel: string;
+  date: string;
+  slot: string;
+  note: string | null;
+};
+
+/**
+ * The HR person's own requests an Admin may decide, and nothing else. `needsUpdate` means some are
+ * waiting but migration 0167, which allows the decision, is not applied yet.
+ */
+export async function listStandInRequests(
+  db: Db,
+  actor: LeaveDecisionActor,
+): Promise<{ needsUpdate: boolean; requests: StandInRequest[] }> {
+  const none = { needsUpdate: false, requests: [] as StandInRequest[] };
+  if (
+    holdsAtLeast(actor.roles, "request.approve", "org") ||
+    !holdsAtLeast(actor.roles, "roles.assign", "org")
+  ) {
+    return none;
+  }
+  const { usersWithRole } = await import("@/lib/notify.server");
+  const hrUserIds = await usersWithRole(db, "hr_admin");
+  if (hrUserIds.length === 0) return none;
+  const { data: people, error: peopleError } = await db
+    .from("employees")
+    .select("id, name, user_id")
+    .in("user_id", hrUserIds);
+  if (peopleError) throw dbError(peopleError, "Could not load the employees.");
+  const nameById = new Map<string, string>(
+    (people ?? [])
+      .filter((p: { id: string }) => p.id !== actor.employeeId)
+      .map((p: { id: string; name: string }) => [p.id, p.name]),
+  );
+  if (nameById.size === 0) return none;
+
+  const { data: rows, error } = await db
+    .from("leave_requests")
+    .select(
+      "id, employee_id, code_id, date, slot, note, status, cancellation_requested_at",
+    )
+    .in("employee_id", [...nameById.keys()])
+    .eq("request_kind", "leave")
+    .in("status", ["pending", "approved"])
+    .order("date");
+  if (error) throw dbError(error, "Could not load leave requests.");
+  const waiting = (rows ?? []).filter(
+    (r: { status: string; cancellation_requested_at: string | null }) =>
+      r.status === "pending" || !!r.cancellation_requested_at,
+  );
+  if (waiting.length === 0) return none;
+
+  const { data: codes, error: codesError } = await db
+    .from("attendance_codes")
+    .select("id, label");
+  if (codesError) throw dbError(codesError, "Could not load attendance codes.");
+  const labelById = new Map<string, string>(
+    (codes ?? []).map((c: { id: string; label: string }) => [c.id, c.label]),
+  );
+
+  const requests: StandInRequest[] = [];
+  for (const row of waiting) {
+    try {
+      if (!(await adminStandsIn(db, row.id, actor))) continue;
+    } catch (err) {
+      if (err instanceof Error && err.message === NEEDS_0167) {
+        return { needsUpdate: true, requests: [] };
+      }
+      throw err;
+    }
+    requests.push({
+      id: row.id,
+      kind: row.status === "pending" ? "leave" : "cancellation",
+      employeeName: nameById.get(row.employee_id) ?? "Employee",
+      codeLabel: labelById.get(row.code_id) ?? "Leave",
+      date: row.date,
+      slot: row.slot ?? "full_day",
+      note: row.note ?? null,
+    });
+  }
+  return { needsUpdate: false, requests };
+}
+
 /**
  * Refuse a decision the caller may not make, before anything is written. Same rules as
  * transition_request: the request must be pending; with no current stage only an org-wide approver
@@ -209,6 +322,7 @@ async function debitBalanceChecked(
 async function assertCanDecide(
   db: Db,
   request: {
+    id: string;
     employee_id: string;
     status?: string | null;
     chain_id: string | null;
@@ -220,7 +334,10 @@ async function assertCanDecide(
     throw new Error("This request is already resolved.");
   }
   if (!stage) {
-    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+    if (
+      !holdsAtLeast(actor.roles, "request.approve", "org") &&
+      !(await adminStandsIn(db, request.id, actor))
+    ) {
       throw new Error(
         request.chain_id
           ? "This request's approval step no longer exists."
@@ -237,7 +354,9 @@ async function assertCanDecide(
     { employeeId: actor.employeeId, roles: actor.roles },
     request.employee_id,
   );
-  if (!allowed) throw new Error("You can't act on this step.");
+  if (!allowed && !(await adminStandsIn(db, request.id, actor))) {
+    throw new Error("You can't act on this step.");
+  }
 }
 
 export async function decide(
@@ -556,16 +675,24 @@ async function cancellationApproverUserIds(
   stages: ChainStage[],
   employeeId: string,
 ): Promise<string[]> {
-  const { stageApproverUserIds, usersWithRole } =
-    await import("@/lib/notify.server");
-  if (stages.length === 0) return usersWithRole(db, "hr_admin");
+  const {
+    stageApproverUserIds,
+    usersWithRole,
+    employeeUserId,
+    hrEscalationUserIds,
+  } = await import("@/lib/notify.server");
   const ids = new Set<string>();
+  if (stages.length === 0) {
+    for (const id of await usersWithRole(db, "hr_admin")) ids.add(id);
+  }
   for (const stage of stages) {
     for (const id of await stageApproverUserIds(db, stage, employeeId)) {
       ids.add(id);
     }
   }
-  return [...ids];
+  ids.delete((await employeeUserId(db, employeeId)) ?? "");
+  // Nobody but the requester: the Admin users hear it instead.
+  return ids.size > 0 ? [...ids] : hrEscalationUserIds(db, employeeId);
 }
 
 /** Refuse cancellation when payroll covering the date is finalized (matches SQL check). */

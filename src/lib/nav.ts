@@ -142,7 +142,11 @@ const BASE_ROUTES: readonly NavRoute[] = [
     path: "/approvals",
     label: "Approvals",
     keywords: ["approval inbox", "approve"],
-    requires: [["request.approve", "team"]],
+    // roles.assign: an Admin opens it to decide the only HR person's own leave.
+    requires: [
+      ["request.approve", "team"],
+      ["roles.assign", "org"],
+    ],
     skipLevel: true,
     placement: "primary",
     layout: "narrow",
