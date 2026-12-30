@@ -256,3 +256,21 @@ describe("a day already taken as Loss of Pay does not use up later credits", () 
     expect((await pool("2026-02-28"))?.totalEarned).toBe(3);
   });
 });
+
+describe("a credit the yearly limit may have swallowed", () => {
+  it("is not taken back when part of a balance at the limit was imported", async () => {
+    // 8 imported, then July to December credits of 1; the limit of 12 held the balance at 12.
+    balance(12);
+    for (let m = 7; m <= 12; m++) credited(m);
+    db.tables.leave_rules.push({
+      id: "rule-1",
+      code_id: CL,
+      team_id: null,
+      monthly_allowance: 1,
+      annual_quota: 12,
+      max_carry_forward: 0,
+    });
+
+    expect((await pool("2026-11-30"))?.totalEarned).toBe(12);
+  });
+});

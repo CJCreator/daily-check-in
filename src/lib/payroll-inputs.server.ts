@@ -345,7 +345,11 @@ async function loadEarnedAsOf(
       date: string,
       accruedDays: number,
     ) => {
-      void accruedDays;
+      const { total, quota } = monthly(employeeId, codeId, date);
+      // At the limit with less than that credited here, part of the balance was imported and there
+      // is no telling which credits the limit swallowed, so none are taken back.
+      if (quota != null && accruedDays >= quota && total < quota)
+        return Math.max(0, today - compOffsAfter(employeeId, codeId, date));
       return byThen(employeeId, codeId, today, date);
     },
   };
