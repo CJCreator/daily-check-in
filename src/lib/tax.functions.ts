@@ -526,6 +526,11 @@ export async function handleVerifyTaxDeclaration(
       "You can't verify your own tax declaration. Ask another HR person.",
     );
   }
+  const badAmount = Object.values(data.verifiedAmounts).some(
+    (value) => !Number.isFinite(Number(value)) || Number(value) < 0,
+  );
+  if (badAmount)
+    throw new Error("Approved amounts must be numbers, zero or more.");
   const db = dbInput as AdminClient;
 
   const now = new Date().toISOString();

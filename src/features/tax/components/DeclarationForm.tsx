@@ -217,12 +217,12 @@ export function DeclarationForm({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
-  const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => {
+  const [hrVerified, setHrVerified] = useState<Record<string, string>>(() => {
     // Once HR has checked, an approved amount of 0 is an answer, not an empty box.
     return Object.fromEntries(
       MONEY_KEYS.map((key) => [
         key,
-        Number(initial[checked ? (`${key}_verified` as const) : key] ?? 0),
+        String(initial[checked ? (`${key}_verified` as const) : key] ?? 0),
       ]),
     );
   });
@@ -342,6 +342,13 @@ export function DeclarationForm({
       toast.error("Employee ID and financial year are required.");
       return;
     }
+    if (
+      status !== "rejected" &&
+      MONEY_KEYS.some((key) => amountProblem(hrVerified[key] ?? 0))
+    ) {
+      toast.error("Fix the approved amounts marked in red, then try again.");
+      return;
+    }
     setIsVerifying(true);
     try {
       const amounts =
@@ -357,7 +364,12 @@ export function DeclarationForm({
               annual_rent_paid: 0,
               other_exemptions: 0,
             }
-          : hrVerified;
+          : Object.fromEntries(
+              MONEY_KEYS.map((key) => [
+                key,
+                parseAmountText(hrVerified[key] ?? 0),
+              ]),
+            );
 
       const trimmedNote = hrNote.trim();
       const res = await verifyTaxDeclarationFn({
@@ -384,7 +396,8 @@ export function DeclarationForm({
     }
   }
 
-  const annualGross = Math.max(0, Number(simulatedSalary) || 0);
+  const salaryProblem = amountProblem(simulatedSalary);
+  const annualGross = salaryProblem ? 0 : parseAmountText(simulatedSalary);
   const monthlyGross = Math.round(annualGross / 12);
 
   const currentDeclarations: Partial<TaxDeclarations> = {
@@ -527,10 +540,14 @@ export function DeclarationForm({
                 onChange={(e) => setSimulatedSalary(e.target.value)}
                 className="h-8 w-36 pl-6 text-xs"
                 placeholder="12,00,000"
+                aria-invalid={Boolean(salaryProblem)}
+                aria-describedby="simSalary-err"
               />
             </div>
           </div>
         </div>
+
+        <FieldError id="simSalary-err">{salaryProblem}</FieldError>
 
         {tableWarning && (
           <p
@@ -542,175 +559,181 @@ export function DeclarationForm({
           </p>
         )}
 
-        {/* Side-by-Side Comparison Grid */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {/* New regime */}
-          <div
-            className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
-              form["regime"] === "new"
-                ? "border-primary bg-primary/5"
-                : "border-border bg-background/50"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span
-                className="text-xs font-semibold text-foreground"
-                title="The new regime is set by Section 115BAC of the Income Tax Act."
+        {!salaryProblem && (
+          <>
+            {/* Side-by-Side Comparison Grid */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {/* New regime */}
+              <div
+                className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
+                  form["regime"] === "new"
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-background/50"
+                }`}
               >
-                New regime
-              </span>
-              {recommendedRegime === "new" && (
-                <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
-                  Recommended
-                </span>
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-xs font-semibold text-foreground"
+                    title="The new regime is set by Section 115BAC of the Income Tax Act."
+                  >
+                    New regime
+                  </span>
+                  {recommendedRegime === "new" && (
+                    <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
+                      Recommended
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Standard deduction:</span>
+                    <span className="font-medium text-foreground">
+                      ₹
+                      {formatNumberIn(
+                        newRegimeSim.annualTaxResult.standardDeduction,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Taxable income:</span>
+                    <span className="font-medium text-foreground">
+                      ₹
+                      {formatNumberIn(
+                        newRegimeSim.annualTaxResult.netTaxableIncome,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
+                    <span>Estimated yearly tax:</span>
+                    <span className="text-primary tabular-nums">
+                      ₹{formatNumberIn(newAnnualTax)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Monthly TDS:</span>
+                    <span className="font-medium tabular-nums">
+                      ₹{formatNumberIn(newMonthlyTds)}/mo
+                    </span>
+                  </div>
+                </div>
+
+                {!frozen && (
+                  <button
+                    type="button"
+                    onClick={() => set("regime", "new")}
+                    className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
+                  >
+                    {form["regime"] === "new"
+                      ? "✓ Selected"
+                      : "Switch to new regime"}
+                  </button>
+                )}
+              </div>
+
+              {/* Old regime */}
+              <div
+                className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
+                  form["regime"] === "old"
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-background/50"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">
+                    Old regime
+                  </span>
+                  {recommendedRegime === "old" && (
+                    <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
+                      Recommended
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Total deductions:</span>
+                    <span className="font-medium text-foreground">
+                      ₹
+                      {formatNumberIn(
+                        oldRegimeSim.annualTaxResult.totalDeductions,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Taxable income:</span>
+                    <span className="font-medium text-foreground">
+                      ₹
+                      {formatNumberIn(
+                        oldRegimeSim.annualTaxResult.netTaxableIncome,
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
+                    <span>Estimated yearly tax:</span>
+                    <span className="text-primary tabular-nums">
+                      ₹{formatNumberIn(oldAnnualTax)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>Monthly TDS:</span>
+                    <span className="font-medium tabular-nums">
+                      ₹{formatNumberIn(oldMonthlyTds)}/mo
+                    </span>
+                  </div>
+                </div>
+
+                {!frozen && (
+                  <button
+                    type="button"
+                    onClick={() => set("regime", "old")}
+                    className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
+                  >
+                    {form["regime"] === "old"
+                      ? "✓ Selected"
+                      : "Switch to old regime"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Variance Summary Callout */}
+            <div className="rounded-md bg-muted/40 border border-border/60 p-2.5 text-xs text-muted-foreground">
+              {recommendedRegime === "new" ? (
+                <p>
+                  <strong className="text-foreground">Comparison:</strong> The
+                  new regime (with the ₹75,000 standard deduction) saves{" "}
+                  <strong className="text-foreground">
+                    ₹{formatNumberIn(annualVariance)}
+                  </strong>{" "}
+                  in annual tax (~
+                  <strong className="text-foreground">
+                    ₹{formatNumberIn(monthlyVariance)}/mo
+                  </strong>{" "}
+                  TDS difference) over the old regime.
+                </p>
+              ) : recommendedRegime === "old" ? (
+                <p>
+                  <strong className="text-foreground">Comparison:</strong> The
+                  old regime saves{" "}
+                  <strong className="text-foreground">
+                    ₹{formatNumberIn(annualVariance)}
+                  </strong>{" "}
+                  in annual tax (~
+                  <strong className="text-foreground">
+                    ₹{formatNumberIn(monthlyVariance)}/mo
+                  </strong>{" "}
+                  TDS difference) with your declared investments.
+                </p>
+              ) : (
+                <p>
+                  <strong className="text-foreground">Comparison:</strong> Both
+                  regimes give the same tax for this salary.
+                </p>
               )}
             </div>
-
-            <div className="space-y-1 text-xs">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Standard deduction:</span>
-                <span className="font-medium text-foreground">
-                  ₹
-                  {formatNumberIn(
-                    newRegimeSim.annualTaxResult.standardDeduction,
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Taxable income:</span>
-                <span className="font-medium text-foreground">
-                  ₹
-                  {formatNumberIn(
-                    newRegimeSim.annualTaxResult.netTaxableIncome,
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
-                <span>Estimated yearly tax:</span>
-                <span className="text-primary tabular-nums">
-                  ₹{formatNumberIn(newAnnualTax)}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Monthly TDS:</span>
-                <span className="font-medium tabular-nums">
-                  ₹{formatNumberIn(newMonthlyTds)}/mo
-                </span>
-              </div>
-            </div>
-
-            {!frozen && (
-              <button
-                type="button"
-                onClick={() => set("regime", "new")}
-                className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
-              >
-                {form["regime"] === "new"
-                  ? "✓ Selected"
-                  : "Switch to new regime"}
-              </button>
-            )}
-          </div>
-
-          {/* Old regime */}
-          <div
-            className={`rounded-md border p-3.5 space-y-2.5 transition-colors ${
-              form["regime"] === "old"
-                ? "border-primary bg-primary/5"
-                : "border-border bg-background/50"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">
-                Old regime
-              </span>
-              {recommendedRegime === "old" && (
-                <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-semibold text-success-text">
-                  Recommended
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-1 text-xs">
-              <div className="flex justify-between text-muted-foreground">
-                <span>Total deductions:</span>
-                <span className="font-medium text-foreground">
-                  ₹
-                  {formatNumberIn(oldRegimeSim.annualTaxResult.totalDeductions)}
-                </span>
-              </div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>Taxable income:</span>
-                <span className="font-medium text-foreground">
-                  ₹
-                  {formatNumberIn(
-                    oldRegimeSim.annualTaxResult.netTaxableIncome,
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-border/50 pt-1 font-semibold text-foreground">
-                <span>Estimated yearly tax:</span>
-                <span className="text-primary tabular-nums">
-                  ₹{formatNumberIn(oldAnnualTax)}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs text-muted-foreground">
-                <span>Monthly TDS:</span>
-                <span className="font-medium tabular-nums">
-                  ₹{formatNumberIn(oldMonthlyTds)}/mo
-                </span>
-              </div>
-            </div>
-
-            {!frozen && (
-              <button
-                type="button"
-                onClick={() => set("regime", "old")}
-                className="w-full text-center text-xs text-primary hover:underline font-medium pt-1 cursor-pointer"
-              >
-                {form["regime"] === "old"
-                  ? "✓ Selected"
-                  : "Switch to old regime"}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Variance Summary Callout */}
-        <div className="rounded-md bg-muted/40 border border-border/60 p-2.5 text-xs text-muted-foreground">
-          {recommendedRegime === "new" ? (
-            <p>
-              <strong className="text-foreground">Comparison:</strong> The new
-              regime (with the ₹75,000 standard deduction) saves{" "}
-              <strong className="text-foreground">
-                ₹{formatNumberIn(annualVariance)}
-              </strong>{" "}
-              in annual tax (~
-              <strong className="text-foreground">
-                ₹{formatNumberIn(monthlyVariance)}/mo
-              </strong>{" "}
-              TDS difference) over the old regime.
-            </p>
-          ) : recommendedRegime === "old" ? (
-            <p>
-              <strong className="text-foreground">Comparison:</strong> The old
-              regime saves{" "}
-              <strong className="text-foreground">
-                ₹{formatNumberIn(annualVariance)}
-              </strong>{" "}
-              in annual tax (~
-              <strong className="text-foreground">
-                ₹{formatNumberIn(monthlyVariance)}/mo
-              </strong>{" "}
-              TDS difference) with your declared investments.
-            </p>
-          ) : (
-            <p>
-              <strong className="text-foreground">Comparison:</strong> Both
-              regimes give the same tax for this salary.
-            </p>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
       <fieldset className="space-y-2" disabled={frozen}>
@@ -1004,17 +1027,11 @@ export function DeclarationForm({
               size="sm"
               className="h-7 text-xs self-start sm:self-auto"
               onClick={() => {
-                setHrVerified({
-                  section_80c: amountOf(form["section_80c"]),
-                  section_80d: amountOf(form["section_80d"]),
-                  section_80ccd_1b: amountOf(form["section_80ccd_1b"]),
-                  section_80e: amountOf(form["section_80e"]),
-                  section_80g: amountOf(form["section_80g"]),
-                  section_80tta: amountOf(form["section_80tta"]),
-                  section_24b: amountOf(form["section_24b"]),
-                  annual_rent_paid: amountOf(form["annual_rent_paid"]),
-                  other_exemptions: amountOf(form["other_exemptions"]),
-                });
+                setHrVerified(
+                  Object.fromEntries(
+                    MONEY_KEYS.map((key) => [key, String(amountOf(form[key]))]),
+                  ),
+                );
                 toast.info("Populated with declared amounts");
               }}
             >
@@ -1038,14 +1055,19 @@ export function DeclarationForm({
                   id={`hr-${key}`}
                   inputMode="decimal"
                   className="h-8 text-xs font-mono"
-                  value={String(hrVerified[key] ?? 0)}
+                  value={hrVerified[key] ?? "0"}
                   onChange={(e) =>
                     setHrVerified((prev) => ({
                       ...prev,
-                      [key]: Math.max(0, Number(e.target.value) || 0),
+                      [key]: e.target.value,
                     }))
                   }
+                  aria-invalid={Boolean(amountProblem(hrVerified[key] ?? 0))}
+                  aria-describedby={`hr-${key}-err`}
                 />
+                <FieldError id={`hr-${key}-err`}>
+                  {amountProblem(hrVerified[key] ?? 0)}
+                </FieldError>
               </div>
             ))}
             <div className="space-y-1">
@@ -1059,14 +1081,21 @@ export function DeclarationForm({
                 id="hr-rent"
                 inputMode="decimal"
                 className="h-8 text-xs font-mono"
-                value={String(hrVerified["annual_rent_paid"] ?? 0)}
+                value={hrVerified["annual_rent_paid"] ?? "0"}
                 onChange={(e) =>
                   setHrVerified((prev) => ({
                     ...prev,
-                    annual_rent_paid: Math.max(0, Number(e.target.value) || 0),
+                    annual_rent_paid: e.target.value,
                   }))
                 }
+                aria-invalid={Boolean(
+                  amountProblem(hrVerified["annual_rent_paid"] ?? 0),
+                )}
+                aria-describedby="hr-rent-err"
               />
+              <FieldError id="hr-rent-err">
+                {amountProblem(hrVerified["annual_rent_paid"] ?? 0)}
+              </FieldError>
             </div>
           </div>
 
