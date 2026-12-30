@@ -79,3 +79,21 @@ A property-based review of `src/lib/tax.ts` fixed two defects:
 2. **Employer NPS cap.** Section 80CCD(2) allows 14% of basic pay under the new regime and 10% under the old regime for private employers. The engine previously applied 14% to both.
 
 Known simplifications that remain: senior-citizen and very-senior-citizen exemption limits in the old regime are not modeled; taxable income and tax are not rounded to the nearest ten rupees (Sections 288A and 288B); Section 80G donations use declared values subject to HR verification.
+
+## Addendum (2026-12-30): a table for each tax year
+
+`src/lib/tax.ts` keeps one table per tax year instead of a single set pinned to FY 2025-26. FY 2025-26 and tax year 2026-27 have the same rates, slabs, deductions and surcharge (only the HRA cities differ, below): the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025. A year with no table is worked out on the latest one, and the declaration screen and Form 16 say so. Add the next year's table from an official source.
+
+## Addendum (2026-12-30): HRA cities follow the tax year
+
+Rule 279 of the Income-tax Rules, 2026 adds Bengaluru, Hyderabad, Pune and Ahmedabad to Delhi, Mumbai, Kolkata and Chennai as cities with the 50% of basic HRA limit, from tax year 2026-27. The city list sits with each year's table in `src/lib/tax.ts`, and the declaration screen words the tick-box from it. The stored value stays a yes/no tick that only the employee sets; a 2026-27 declaration with rent and no tick shows a hint naming the four new cities.
+
+## Addendum (2026-12-30): changed after HR's check
+
+When an employee changes a claimed figure or choice after HR's check, HR's approved amounts stay in force for the whole form, and new or larger claims do not count, until HR checks again. The employee, the open declaration and HR's employee list say "changed after HR's check", and HR sees which claims are more than was approved.
+
+No new column is needed: HR's check stamps `verified_at`, and only an employee's change clears it, so a checked declaration (verification status other than pending) with no stamp has changed. Saving without a change keeps the stamp. This also covers declarations saved before this rule. Changing figures back still shows the mark until HR checks again.
+
+## Addendum (2026-12-30): HR's check counts straight away
+
+Owner decision. Once HR has checked a declaration (verified, partly verified or rejected), monthly payroll, final settlement, Form 16 and the employee's estimate use the approved amounts at once. This replaces "declared until the cut-off" for checked declarations only. A declaration HR has never checked still counts as claimed until the proof cut-off, and as zero after it. The rule lives in `calculateProjectedMonthlyTds`. A draft payroll run calculated before a check must be recalculated before it can be finalized.

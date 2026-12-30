@@ -3,6 +3,7 @@
  * No database access here, so every rule can be tested directly. The server side is in
  * tax-payroll.server.ts (payroll) and tax.functions.ts (screens).
  */
+import { parseAmountText } from "@/features/tax/amount";
 import type { TaxDeclarations, TaxRegime } from "@/lib/tax";
 
 export function financialYearOf(isoDate: string): string {
@@ -56,6 +57,15 @@ export const DEFAULT_DECLARATION: DeclarationFields = {
   other_exemptions: 0,
 };
 
+// An upload travels as base64, a third larger, and the host refuses requests over 4.5 MB.
+export const TAX_PROOF_MAX_BYTES = 3 * 1024 * 1024;
+
+export function proofSizeProblem(bytes: number): string | null {
+  return bytes > TAX_PROOF_MAX_BYTES
+    ? "The file is larger than 3 MB. Upload a smaller scan or photo."
+    : null;
+}
+
 const AMOUNT_LIMITS: {
   key: keyof DeclarationFields;
   label: string;
@@ -75,6 +85,36 @@ const AMOUNT_LIMITS: {
 /** Rent above this a year needs the landlord's PAN (Rule 2A). */
 const RENT_PAN_THRESHOLD = 100000;
 
+/** Text is read as the screen reads it, so "1e5" and "0x10" are not numbers here either. */
+function amountFrom(raw: unknown): number {
+  if (typeof raw === "number") return raw;
+  return typeof raw === "string" ? parseAmountText(raw) : NaN;
+}
+
+function assertWithinLimit(value: number, label: string, max: number | null) {
+  if (max !== null && value > max)
+    throw new Error(
+      `${label} cannot be more than ${max.toLocaleString("en-IN")}.`,
+    );
+}
+
+/**
+ * HR's approved amounts, held to the employee's limits. The screen sends numbers, so anything
+ * else, or a box left out, is refused.
+ */
+export function approvedAmounts(raw: Record<string, unknown>) {
+  return Object.fromEntries(
+    AMOUNT_LIMITS.map(({ key, label, max }) => {
+      const sent = raw[key];
+      const value = typeof sent === "number" ? sent : NaN;
+      if (!Number.isFinite(value) || value < 0)
+        throw new Error("Approved amounts must be numbers, zero or more.");
+      assertWithinLimit(value, label, max);
+      return [`${key}_verified`, Math.round(value * 100) / 100];
+    }),
+  );
+}
+
 /**
  * Validates what an employee typed. Throws a message the screen can show. Amounts are rupees with 2
  * decimals; the limits match the table's check constraints so the database never has to refuse.
@@ -88,13 +128,10 @@ export function normalizeDeclaration(raw: unknown): DeclarationFields {
 
   const out: DeclarationFields = { ...DEFAULT_DECLARATION, regime };
   for (const { key, label, max } of AMOUNT_LIMITS) {
-    const value = Number(input[key] ?? 0);
+    const value = amountFrom(input[key] ?? 0);
     if (!Number.isFinite(value) || value < 0)
       throw new Error(`${label} must be zero or more.`);
-    if (max !== null && value > max)
-      throw new Error(
-        `${label} cannot be more than ${max.toLocaleString("en-IN")}.`,
-      );
+    assertWithinLimit(value, label, max);
     (out as Record<string, unknown>)[key] = Math.round(value * 100) / 100;
   }
   out.metro_city = input["metro_city"] === true;
@@ -234,7 +271,7 @@ export function resolveTds(params: {
   };
 }
 
-const TDS_RULES_VERSION = "tds-2";
+const TDS_RULES_VERSION = "tds-3";
 
 /**
  * Text that goes into the run's input fingerprint, so a declaration edited or a year-to-date total

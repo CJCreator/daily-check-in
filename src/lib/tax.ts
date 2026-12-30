@@ -1,7 +1,9 @@
 /**
  * Indian Income Tax (Section 192 / Section 115BAC), TDS Projection & Form 16 Engine.
- * Supports FY 2025-26 (AY 2026-27) New and Old tax regimes with cumulative YTD projection.
+ * New and old tax regimes with cumulative YTD projection, with a table for each tax year.
  */
+
+import { financialYearOf } from "@/lib/tax-declarations";
 
 export type TaxRegime = "old" | "new";
 
@@ -72,6 +74,12 @@ export type TaxDeclarations = {
   proof_documents?: TaxProofDocument[];
   verification_status?:
     "pending" | "verified" | "rejected" | "partially_verified";
+  /** HR's reason from the last proof check (update 0179). */
+  verification_note?: string | null;
+  /** The employee changed a claimed figure or choice after HR checked it. */
+  changed_after_check?: boolean;
+  /** The metro tick HR checked, on a checked form. Pay uses it over `metro_city`. */
+  metro_city_verified?: boolean | null;
 };
 
 export type TaxComputationResult = {
@@ -93,7 +101,7 @@ export type TaxComputationResult = {
   totalAnnualTax: number;
 };
 
-type ProjectedTdsResult = {
+export type ProjectedTdsResult = {
   monthlyTds: number;
   projectedAnnualGross: number;
   annualTaxResult: TaxComputationResult;
@@ -101,6 +109,8 @@ type ProjectedTdsResult = {
   ytdTdsDeducted: number;
   monthsRemaining: number;
   remainingTaxToDeduct: number;
+  /** The declaration the tax was worked out on: approved amounts where they apply. */
+  declarationsUsed: Partial<TaxDeclarations> | undefined;
 };
 
 /**
@@ -125,6 +135,95 @@ export function calculateHraExemption(params: {
   return Math.min(annualHra, excessRent, salaryLimit);
 }
 
+/**
+ * Surcharge brackets, ascending. A bracket applies to taxable income *above* its threshold. The new
+ * regime caps the rate at 25%; the old regime adds 37% above ₹5Cr.
+ */
+const SURCHARGE_BRACKETS: Record<TaxRegime, { above: number; rate: number }[]> =
+  {
+    new: [
+      { above: 5_000_000, rate: 0.1 },
+      { above: 10_000_000, rate: 0.15 },
+      { above: 20_000_000, rate: 0.25 },
+    ],
+    old: [
+      { above: 5_000_000, rate: 0.1 },
+      { above: 10_000_000, rate: 0.15 },
+      { above: 20_000_000, rate: 0.25 },
+      { above: 50_000_000, rate: 0.37 },
+    ],
+  };
+
+type TaxTable = {
+  newSlabs: TaxSlab[];
+  oldSlabs: TaxSlab[];
+  standardDeduction: Record<TaxRegime, number>;
+  rebate87A: Record<TaxRegime, { maxTaxable: number; maxRebate: number }>;
+  surcharge: typeof SURCHARGE_BRACKETS;
+  /** Cities where the HRA exemption may be 50% of basic (40% elsewhere). */
+  hraHalfCities: string[];
+};
+
+const TABLE_2025_26: TaxTable = {
+  newSlabs: NEW_REGIME_SLABS_FY2025_26,
+  oldSlabs: OLD_REGIME_SLABS_FY2025_26,
+  standardDeduction: STANDARD_DEDUCTION,
+  rebate87A: SECTION_87A_LIMITS,
+  surcharge: SURCHARGE_BRACKETS,
+  hraHalfCities: ["Delhi", "Mumbai", "Kolkata", "Chennai"],
+};
+
+/** Added by rule 279 of the Income-tax Rules, 2026. */
+export const HRA_CITIES_ADDED_2026_27 = [
+  "Bengaluru",
+  "Hyderabad",
+  "Pune",
+  "Ahmedabad",
+];
+
+const TABLE_2026_27: TaxTable = {
+  ...TABLE_2025_26,
+  hraHalfCities: [...TABLE_2025_26.hraHalfCities, ...HRA_CITIES_ADDED_2026_27],
+};
+
+/**
+ * One entry per tax year (April to March), in order. Add a year only from an official source.
+ * 2026-27 rates: the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge
+ * and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025.
+ */
+const TAX_TABLES: Record<string, TaxTable> = {
+  "2025-26": TABLE_2025_26,
+  "2026-27": TABLE_2026_27,
+};
+
+const LATEST_TAX_YEAR = Object.keys(TAX_TABLES).at(-1)!;
+
+/** A year with no table of its own is worked out on the latest one; show taxTableWarning. */
+function taxTableFor(financialYear: string | undefined): TaxTable {
+  return (
+    TAX_TABLES[financialYear ?? LATEST_TAX_YEAR] ?? TAX_TABLES[LATEST_TAX_YEAR]!
+  );
+}
+
+export function hraHalfCities(financialYear?: string): string[] {
+  // A year before the first table must not pick up cities added later.
+  if (financialYear && financialYear < "2025-26")
+    return TABLE_2025_26.hraHalfCities;
+  return taxTableFor(financialYear).hraHalfCities;
+}
+
+export function taxTableWarning(
+  financialYear: string,
+  forHr = false,
+): string | null {
+  if (financialYear in TAX_TABLES) return null;
+  return `Tax rates for ${financialYear} have not been added yet. These figures use the ${LATEST_TAX_YEAR} rates. ${
+    forHr
+      ? "Ask your accountant to check them."
+      : "Treat them as estimates and ask HR if you need to be sure."
+  }`;
+}
+
 export function calculateProgressiveTax(
   taxableIncome: number,
   slabs: TaxSlab[],
@@ -146,25 +245,6 @@ export function calculateProgressiveTax(
 }
 
 /**
- * Surcharge brackets, ascending. A bracket applies to taxable income *above* its threshold. The new
- * regime caps the rate at 25%; the old regime adds 37% above ₹5Cr.
- */
-const SURCHARGE_BRACKETS: Record<TaxRegime, { above: number; rate: number }[]> =
-  {
-    new: [
-      { above: 5_000_000, rate: 0.1 },
-      { above: 10_000_000, rate: 0.15 },
-      { above: 20_000_000, rate: 0.25 },
-    ],
-    old: [
-      { above: 5_000_000, rate: 0.1 },
-      { above: 10_000_000, rate: 0.15 },
-      { above: 20_000_000, rate: 0.25 },
-      { above: 50_000_000, rate: 0.37 },
-    ],
-  };
-
-/**
  * Calculates Surcharge with marginal relief.
  *
  * Marginal relief: for income just over a bracket threshold, tax plus surcharge may not exceed the
@@ -175,12 +255,14 @@ export function calculateSurcharge(
   taxableIncome: number,
   tax: number,
   regime: TaxRegime,
+  financialYear?: string,
 ): number {
-  if (taxableIncome <= SURCHARGE_BRACKETS[regime][0]!.above || tax <= 0) {
+  const table = taxTableFor(financialYear);
+  const brackets = table.surcharge[regime];
+  if (taxableIncome <= brackets[0]!.above || tax <= 0) {
     return 0;
   }
 
-  const brackets = SURCHARGE_BRACKETS[regime];
   let index = 0;
   for (let i = 0; i < brackets.length; i++) {
     if (taxableIncome > brackets[i]!.above) index = i;
@@ -189,8 +271,7 @@ export function calculateSurcharge(
   const previousRate = index > 0 ? brackets[index - 1]!.rate : 0;
 
   // Above ₹50L no Section 87A rebate applies, so slab tax at the threshold is the tax there.
-  const slabs =
-    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const slabs = regime === "new" ? table.newSlabs : table.oldSlabs;
   const totalAtThreshold =
     calculateProgressiveTax(above, slabs) * (1 + previousRate);
   const cap = totalAtThreshold + (taxableIncome - above);
@@ -257,6 +338,8 @@ export function calculateAnnualIncomeTax(params: {
    * (capped at the constitutional limit of Rs 2,500); ignored under the new regime.
    */
   professionalTax?: number | undefined;
+  /** "2026-27". Picks the tax table; the latest one when left out. */
+  financialYear?: string | undefined;
 }): TaxComputationResult {
   const {
     grossSalary,
@@ -267,9 +350,11 @@ export function calculateAnnualIncomeTax(params: {
     monthsPaidHere = 12,
     employerNps = 0,
     professionalTax = 0,
+    financialYear,
   } = params;
 
-  const stdDeduction = STANDARD_DEDUCTION[regime];
+  const table = taxTableFor(financialYear);
+  const stdDeduction = table.standardDeduction[regime];
   let hraExemption = 0;
   let chapterViA = 0;
 
@@ -337,22 +422,17 @@ export function calculateAnnualIncomeTax(params: {
     Math.round(grossSalary - totalDeductions),
   );
 
-  const slabs =
-    regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
+  const slabs = regime === "new" ? table.newSlabs : table.oldSlabs;
   const slabTax = calculateProgressiveTax(netTaxableIncome, slabs);
 
   // Section 87A Rebate & Marginal Relief
   let rebate87A = 0;
-  const rebateConfig = SECTION_87A_LIMITS[regime];
+  const rebateConfig = table.rebate87A[regime];
   if (netTaxableIncome <= rebateConfig.maxTaxable) {
     rebate87A = Math.min(slabTax, rebateConfig.maxRebate);
-  } else if (
-    regime === "new" &&
-    netTaxableIncome > 1200000 &&
-    netTaxableIncome <= 1275000
-  ) {
-    // Marginal relief under Section 87A: tax payable cannot exceed income exceeding ₹12L
-    const excessIncome = netTaxableIncome - 1200000;
+  } else if (regime === "new") {
+    // Marginal relief: tax payable cannot exceed the income above the rebate limit.
+    const excessIncome = netTaxableIncome - rebateConfig.maxTaxable;
     if (slabTax > excessIncome) {
       rebate87A = slabTax - excessIncome;
     }
@@ -363,6 +443,7 @@ export function calculateAnnualIncomeTax(params: {
     netTaxableIncome,
     taxAfterRebate,
     regime,
+    financialYear,
   );
   const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
   const totalAnnualTax = taxAfterRebate + surcharge + cess;
@@ -414,6 +495,8 @@ export function calculateProjectedMonthlyTds(params: {
   currentDate?: string | undefined;
   cutoffDate?: string | undefined; // e.g. "02-15" or "YYYY-02-15"
   isPostCutoff?: boolean | undefined;
+  /** Picks the tax table; taken from currentDate when left out. */
+  financialYear?: string | undefined;
 }): ProjectedTdsResult {
   const {
     ytdGross,
@@ -446,21 +529,20 @@ export function calculateProjectedMonthlyTds(params: {
     const curMonth = parseInt(currentDate.slice(5, 7), 10);
     const curDay = parseInt(currentDate.slice(8, 10), 10);
 
-    if (curMonth === 3) {
-      isPostCutoff = true;
-    } else if (curMonth === cutoffMonth) {
-      isPostCutoff = curDay >= cutoffDay;
-    } else if (curMonth > cutoffMonth && curMonth <= 3) {
-      isPostCutoff = true;
-    } else {
-      isPostCutoff = false;
-    }
+    // Months are compared in tax-year order, April first. March is always past the cut-off.
+    const order = (month: number) => (month + 8) % 12;
+    isPostCutoff =
+      curMonth === 3 ||
+      order(curMonth) > order(cutoffMonth) ||
+      (curMonth === cutoffMonth && curDay >= cutoffDay);
   }
 
-  // Post-cutoff, switch from provisional declared amounts to HR-audited verified amounts.
-  // Any declared deductions without verified proofs automatically drop to zero.
+  // Once HR has checked a declaration, only the approved amounts count. After the cut-off the
+  // same holds for one HR never checked, so its claims drop to zero.
+  const checked =
+    (declarations?.verification_status ?? "pending") !== "pending";
   let effectiveDeclarations = declarations;
-  if (isPostCutoff && declarations) {
+  if ((checked || isPostCutoff) && declarations) {
     effectiveDeclarations = {
       ...declarations,
       section_80c: Number(declarations.section_80c_verified ?? 0),
@@ -472,6 +554,10 @@ export function calculateProjectedMonthlyTds(params: {
       section_24b: Number(declarations.section_24b_verified ?? 0),
       annual_rent_paid: Number(declarations.annual_rent_paid_verified ?? 0),
       other_exemptions: Number(declarations.other_exemptions_verified ?? 0),
+      metro_city:
+        (checked ? declarations.metro_city_verified : null) ??
+        declarations.metro_city ??
+        false,
     };
   }
 
@@ -498,6 +584,9 @@ export function calculateProjectedMonthlyTds(params: {
     annualHra,
     monthsPaidHere,
     employerNps: employerNpsMonthly * 12,
+    financialYear:
+      params.financialYear ??
+      (currentDate ? financialYearOf(currentDate) : undefined),
     // Old regime only (section 16(iii)); calculateAnnualIncomeTax ignores it under the new regime.
     professionalTax: ytdPt + ptMonthly * monthsRemaining,
   });
@@ -520,6 +609,7 @@ export function calculateProjectedMonthlyTds(params: {
     ytdTdsDeducted,
     monthsRemaining,
     remainingTaxToDeduct,
+    declarationsUsed: effectiveDeclarations,
   };
 }
 
@@ -588,6 +678,11 @@ export type Form16Document = {
       section80TTA: number;
       totalChapterVIA: number;
     };
+    /** Old regime amounts allowed outside Chapter VI-A. */
+    otherDeductions: {
+      homeLoanInterestSection24b: number;
+      otherExemptions: number;
+    };
     totalTaxableIncome: number;
     taxOnTotalIncome: number;
     rebateUnderSection87A: number;
@@ -628,6 +723,7 @@ export function generateForm16Data(params: {
   } = params;
 
   const taxComp = calculateAnnualIncomeTax({
+    financialYear: employee.financialYear,
     grossSalary: ytdGross,
     regime: employee.regime,
     declarations,
@@ -659,6 +755,13 @@ export function generateForm16Data(params: {
     employee.regime === "old"
       ? Math.min(10000, declarations?.section_80tta ?? 0)
       : 0;
+
+  const sec24B =
+    employee.regime === "old"
+      ? Math.min(200000, declarations?.section_24b ?? 0)
+      : 0;
+  const other =
+    employee.regime === "old" ? (declarations?.other_exemptions ?? 0) : 0;
 
   const totalChapterVIA =
     sec80C + sec80D + sec80CCD1B + sec80CCD2 + sec80E + sec80G + sec80TTA;
@@ -709,6 +812,10 @@ export function generateForm16Data(params: {
         section80G: sec80G,
         section80TTA: sec80TTA,
         totalChapterVIA,
+      },
+      otherDeductions: {
+        homeLoanInterestSection24b: sec24B,
+        otherExemptions: other,
       },
       totalTaxableIncome: taxComp.netTaxableIncome,
       taxOnTotalIncome: taxComp.slabTax,

@@ -19,7 +19,10 @@ import { useSaveTaxDeclaration } from "@/features/tax/hooks/useTaxDeclaration";
 import { formatDateIst } from "@/lib/format";
 import { employeesQuery, meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
-import { getTaxDeclaration } from "@/lib/tax.functions";
+import {
+  getTaxDeclaration,
+  listChangedDeclarations,
+} from "@/lib/tax.functions";
 import { financialYearOf } from "@/lib/tax-declarations";
 import { getTodayInIst } from "@/lib/timezone";
 
@@ -54,6 +57,12 @@ function TaxDeclarationPage() {
     enabled: Boolean(me),
   });
   const save = useSaveTaxDeclaration(financialYear);
+  const listChanged = useServerFn(listChangedDeclarations);
+  const changed = useQuery({
+    queryKey: ["tax-declaration", "changed", financialYear],
+    queryFn: () => listChanged({ data: { financialYear } }),
+    enabled: isHr,
+  });
 
   return (
     <AppShell title="Tax declaration">
@@ -100,6 +109,8 @@ function TaxDeclarationPage() {
                   {(employees.data ?? []).map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
                       {emp.name}
+                      {changed.data?.includes(emp.id) &&
+                        " (changed after HR's check)"}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -107,6 +118,12 @@ function TaxDeclarationPage() {
             </div>
           )}
         </div>
+
+        {changed.isError && (
+          <p role="alert" className="text-sm text-destructive-text">
+            Could not check which declarations changed after HR&apos;s check.
+          </p>
+        )}
 
         <QueryState query={query}>
           {(view) => (
@@ -143,6 +160,7 @@ function TaxDeclarationPage() {
                 cutoff={view.cutoff}
                 employeeId={view.employeeId}
                 isHr={isHr}
+                updatedAt={view.updatedAt}
               />
             </section>
           )}

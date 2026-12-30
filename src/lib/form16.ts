@@ -7,10 +7,11 @@ import { formatMoney } from "@/lib/payroll";
 import {
   calculateProjectedMonthlyTds,
   generateForm16Data,
+  taxTableWarning,
   type Form16Document,
   type Form16EmployerDetails,
-  type TaxComputationResult,
   type TaxDeclarations,
+  type ProjectedTdsResult,
   type TaxRegime,
 } from "@/lib/tax";
 import {
@@ -81,6 +82,18 @@ type Form16Result = {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** The boxes that make up the Chapter VI-A, home loan and other-exemption figures. */
+const CHAPTER_VIA_KEYS = [
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "other_exemptions",
+] as const;
+
 /** The TDS engine's year-end tax on these totals. `isPostCutoff` undefined lets the engine decide. */
 function yearEndTax(params: {
   gross: number;
@@ -95,8 +108,10 @@ function yearEndTax(params: {
   cutoffDate: string;
   isPostCutoff?: boolean;
   employerNpsForYear?: number;
-}): TaxComputationResult {
+  financialYear: string;
+}): ProjectedTdsResult {
   return calculateProjectedMonthlyTds({
+    financialYear: params.financialYear,
     ytdGross: params.gross,
     ytdTdsDeducted: params.tds,
     currentMonthGross: 0,
@@ -114,7 +129,7 @@ function yearEndTax(params: {
     currentDate: params.lastPeriodEnd,
     cutoffDate: params.cutoffDate,
     isPostCutoff: params.isPostCutoff,
-  }).annualTaxResult;
+  });
 }
 
 export function buildForm16(input: Form16Input): Form16Result {
@@ -163,6 +178,7 @@ export function buildForm16(input: Form16Input): Form16Result {
   };
 
   const common = {
+    financialYear: input.financialYear,
     gross: totals.gross,
     basic: totals.basic,
     hra: totals.hra,
@@ -175,10 +191,24 @@ export function buildForm16(input: Form16Input): Form16Result {
     cutoffDate: input.cutoffDate || "02-15",
     employerNpsForYear: input.employerNpsForYear ?? 0,
   };
-  const tax = yearEndTax(common);
-  const asDeclared = yearEndTax({ ...common, isPostCutoff: false });
+  const { annualTaxResult: tax, declarationsUsed } = yearEndTax(common);
+  // The figures as claimed, to tell whether HR's check or the cut-off removed anything.
+  const asDeclared = yearEndTax({
+    ...common,
+    declarations: input.declarations && {
+      ...input.declarations,
+      verification_status: "pending",
+    },
+    isPostCutoff: false,
+  }).annualTaxResult;
+  // Section by section: an amount approved under another box leaves the total unchanged.
   const chapterViaTotalOnly =
-    tax.chapterViADeductions !== asDeclared.chapterViADeductions;
+    input.regime === "old" &&
+    CHAPTER_VIA_KEYS.some(
+      (key) =>
+        Number(declarationsUsed?.[key] ?? 0) !==
+        Number(input.declarations?.[key] ?? 0),
+    );
   const verifiedAmountsOnly =
     chapterViaTotalOnly ||
     tax.hraExemption !== asDeclared.hraExemption ||
@@ -215,7 +245,21 @@ export function buildForm16(input: Form16Input): Form16Result {
       section80E: 0,
       section80G: 0,
       section80TTA: 0,
-      totalChapterVIA: tax.chapterViADeductions + tax.employerNpsDeduction,
+      totalChapterVIA: 0,
+    };
+    // Only approved amounts count here. The engine's total holds these two, so print them
+    // on their own lines and take them out of it.
+    const homeLoan = Math.round(
+      Math.min(200000, Number(input.declarations?.section_24b_verified ?? 0)),
+    );
+    const other = Math.round(
+      Number(input.declarations?.other_exemptions_verified ?? 0),
+    );
+    b.deductionsUnderChapterVIA.totalChapterVIA =
+      tax.chapterViADeductions - homeLoan - other + tax.employerNpsDeduction;
+    b.otherDeductions = {
+      homeLoanInterestSection24b: homeLoan,
+      otherExemptions: other,
     };
   }
   b.totalTaxableIncome = tax.netTaxableIncome;
@@ -324,10 +368,17 @@ export function form16Lines(
     text: `Financial year ${input.financialYear}  |  Assessment year ${emp.assessmentYear}`,
     size: 10,
   });
+  const tableWarning = taxTableWarning(input.financialYear);
+  if (tableWarning) {
+    lines.push({ kind: "text", text: tableWarning, size: 9 });
+  }
   if (result.verifiedAmountsOnly) {
     lines.push({
       kind: "text",
-      text: "The proof cutoff has passed, so deductions use only the amounts HR verified.",
+      text:
+        (input.declarations?.verification_status ?? "pending") === "pending"
+          ? "The proof cutoff has passed, so deductions use only the amounts HR verified."
+          : "HR has checked the proofs, so deductions use only the amounts HR approved.",
       size: 9,
     });
   }
@@ -397,7 +448,7 @@ export function form16Lines(
     lines.push(row("Chapter VI-A allowed (verified)", via.totalChapterVIA));
     lines.push({
       kind: "text",
-      text: "Declared amounts without verified proof are not allowed after the cutoff.",
+      text: "Declared amounts that HR has not approved are not counted.",
       size: 9,
       indent: 8,
     });
@@ -418,6 +469,19 @@ export function form16Lines(
       size: 10,
       indent: 8,
     });
+  }
+
+  const { homeLoanInterestSection24b, otherExemptions } = b.otherDeductions;
+  if (homeLoanInterestSection24b > 0) {
+    lines.push(
+      row(
+        "Less: home loan interest, section 24(b)",
+        homeLoanInterestSection24b,
+      ),
+    );
+  }
+  if (otherExemptions > 0) {
+    lines.push(row("Less: other exemptions", otherExemptions));
   }
 
   lines.push({ kind: "gap", height: 4 });

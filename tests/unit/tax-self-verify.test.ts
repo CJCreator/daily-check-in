@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { handleVerifyTaxDeclaration } from "@/lib/tax.functions";
+import { NOTHING_APPROVED } from "../fixtures/tax-amounts";
 
-/** The chain the handler uses: update and insert record the payload, eq returns the chain, then resolves. */
+/** The chain the handler uses: a row is read, update and insert record the payload, then resolves. */
 interface FakeBuilder {
+  select(): FakeBuilder;
+  maybeSingle(): Promise<{ data: unknown; error: null }>;
   update(values: unknown): FakeBuilder;
   insert(values: unknown): FakeBuilder;
   eq(): FakeBuilder;
@@ -15,6 +18,10 @@ function makeDb() {
   const db = {
     from(): FakeBuilder {
       const builder: FakeBuilder = {
+        select() {
+          return builder;
+        },
+        maybeSingle: async () => ({ data: null, error: null }),
         update(values: unknown) {
           writes.push(values);
           return builder;
@@ -39,7 +46,7 @@ function makeDb() {
 const input = (employeeId: string) => ({
   employeeId,
   financialYear: "2026-27",
-  verifiedAmounts: { section_80c: 100000 },
+  verifiedAmounts: { ...NOTHING_APPROVED, section_80c: 100000 },
   verificationStatus: "verified" as const,
   note: null,
 });

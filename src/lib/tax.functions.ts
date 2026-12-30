@@ -11,10 +11,14 @@ import {
   DEFAULT_DECLARATION,
   financialYearOf,
   isFinancialYear,
+  approvedAmounts,
   normalizeDeclaration,
+  proofSizeProblem,
+  TAX_PROOF_MAX_BYTES,
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import type { TaxProofDocument } from "@/lib/tax";
+import { fetchAll } from "@/lib/fetch-all";
 import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
@@ -39,7 +43,13 @@ type TaxDeclarationView = {
   declaration: DeclarationFields;
 };
 
-function rowToDeclaration(
+// Not in the generated types until update 0179 is applied. The column holds a metro tick changed
+// after HR's check, so that `metro_city` stays the one pay uses.
+type MetroRow = { metro_city?: boolean | null; metro_city_claimed?: unknown };
+const claimedMetro = (row: MetroRow): boolean =>
+  Boolean(row.metro_city_claimed ?? row.metro_city);
+
+export function rowToDeclaration(
   row: Tables<"employee_tax_declarations">,
 ): DeclarationFields {
   return {
@@ -54,7 +64,11 @@ function rowToDeclaration(
     section_24b: Number(row.section_24b ?? 0),
     annual_rent_paid: Number(row.annual_rent_paid ?? 0),
     landlord_pan: row.landlord_pan ?? null,
-    metro_city: Boolean(row.metro_city),
+    metro_city: claimedMetro(row as MetroRow),
+    metro_city_verified:
+      (row.verification_status ?? "pending") === "pending"
+        ? null
+        : Boolean(row.metro_city),
     other_exemptions: Number(row.other_exemptions ?? 0),
     section_80c_verified: Number(row.section_80c_verified ?? 0),
     section_80d_verified: Number(row.section_80d_verified ?? 0),
@@ -70,6 +84,12 @@ function rowToDeclaration(
     verification_status:
       (row.verification_status as DeclarationFields["verification_status"]) ??
       "pending",
+    // Not in the generated types until update 0179 is applied.
+    verification_note:
+      (row as { verification_note?: string | null }).verification_note ?? null,
+    // HR's check stamps verified_at; only a later change by the employee clears it.
+    changed_after_check:
+      (row.verification_status ?? "pending") !== "pending" && !row.verified_at,
   };
 }
 
@@ -205,7 +225,6 @@ export function assertStoredDocumentRef(ref: string, employeeId: string): void {
   if (!value.startsWith(`${employeeId}/`)) throw bad();
 }
 
-const PROOF_MAX_BYTES = 5 * 1024 * 1024;
 const PROOF_TYPES: Record<string, string> = {
   "application/pdf": ".pdf",
   "image/png": ".png",
@@ -291,6 +310,114 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
     };
   });
 
+/** Employees whose declaration for the year differs from what HR checked. */
+export async function handleListChangedDeclarations(
+  dbInput: unknown,
+  financialYear: string,
+): Promise<string[]> {
+  const db = dbInput as AdminClient;
+  const rows = await fetchAll<{ employee_id: string }>(async (from, to) => {
+    const result = await db
+      .from("employee_tax_declarations")
+      .select("employee_id")
+      .eq("financial_year", financialYear)
+      .neq("verification_status", "pending")
+      .is("verified_at", null)
+      .order("employee_id")
+      .range(from, to);
+    if (result.error) throw dbError(result.error, "Could not load this list.");
+    return result;
+  });
+  return rows.map((row) => row.employee_id);
+}
+
+export const listChangedDeclarations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { financialYear: string }) => ({
+    financialYear: validateYear(input),
+  }))
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(
+      context.supabase,
+      "salary.view",
+      "Only HR can see who changed a declaration.",
+    );
+    return handleListChangedDeclarations(await admin(), data.financialYear);
+  });
+
+/** The boxes and choices an employee fills in. */
+const CLAIMED_KEYS = [
+  "regime",
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "annual_rent_paid",
+  "landlord_pan",
+  "metro_city",
+  "other_exemptions",
+] as const;
+
+export async function handleSaveTaxDeclaration(
+  dbInput: unknown,
+  employeeId: string,
+  data: { financialYear: string; declaration: DeclarationFields },
+  todayIst?: string,
+) {
+  const db = dbInput as AdminClient;
+  const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
+  assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
+
+  const { data: row, error: readError } = await db
+    .from("employee_tax_declarations")
+    .select("*")
+    .eq("employee_id", employeeId)
+    .eq("financial_year", data.financialYear)
+    .maybeSingle();
+  if (readError)
+    throw dbError(readError, "Could not save employee tax declarations.");
+
+  const d = data.declaration;
+  const before = row ? rowToDeclaration(row) : null;
+  const unchanged =
+    before !== null && CLAIMED_KEYS.every((key) => before[key] === d[key]);
+  // After HR's check a changed tick waits in its own column until HR checks again. A row without
+  // the column (before update 0179) keeps the old behaviour.
+  let metro: MetroRow = { metro_city: d.metro_city };
+  if (row && "metro_city_claimed" in row) {
+    const paid = Boolean(row.metro_city);
+    const checked = (row.verification_status ?? "pending") !== "pending";
+    metro = checked
+      ? {
+          metro_city: paid,
+          metro_city_claimed: d.metro_city === paid ? null : d.metro_city,
+        }
+      : { metro_city: d.metro_city, metro_city_claimed: null };
+  }
+  const { error } = await db.from("employee_tax_declarations").upsert(
+    {
+      employee_id: employeeId,
+      financial_year: data.financialYear,
+      ...(Object.fromEntries(CLAIMED_KEYS.map((key) => [key, d[key]])) as Pick<
+        DeclarationFields,
+        (typeof CLAIMED_KEYS)[number]
+      >),
+      ...(metro as { metro_city: boolean }),
+      status: "submitted",
+      // A real change clears HR's check stamp, which the screens read as "changed after HR's check".
+      ...(unchanged ? {} : { verified_by: null, verified_at: null }),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "employee_id,financial_year" },
+  );
+  if (error) throw dbError(error, "Could not save employee tax declarations.");
+
+  return { ok: true as const };
+}
+
 /** Employees save only their own declaration. HR cannot write one on someone's behalf. */
 export const saveTaxDeclaration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -300,40 +427,8 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
-    const { getTodayInIst } = await import("@/lib/timezone");
     const db = await admin();
-    assertDeclarationEditable(
-      data.financialYear,
-      getTodayInIst(),
-      await loadTaxCutoff(db),
-    );
-
-    const d = data.declaration;
-    const { error } = await db.from("employee_tax_declarations").upsert(
-      {
-        employee_id: me.id,
-        financial_year: data.financialYear,
-        regime: d.regime,
-        section_80c: d.section_80c,
-        section_80d: d.section_80d,
-        section_80ccd_1b: d.section_80ccd_1b,
-        section_80e: d.section_80e,
-        section_80g: d.section_80g,
-        section_80tta: d.section_80tta,
-        section_24b: d.section_24b,
-        annual_rent_paid: d.annual_rent_paid,
-        landlord_pan: d.landlord_pan,
-        metro_city: d.metro_city,
-        other_exemptions: d.other_exemptions,
-        status: "submitted",
-        verified_by: null,
-        verified_at: null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "employee_id,financial_year" },
-    );
-    if (error)
-      throw dbError(error, "Could not save employee tax declarations.");
+    await handleSaveTaxDeclaration(db, me.id, data);
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
@@ -346,7 +441,7 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
         metadata: {
           employeeId: me.id,
           financialYear: data.financialYear,
-          regime: d.regime,
+          regime: data.declaration.regime,
         },
       },
       { critical: true },
@@ -445,6 +540,9 @@ export async function handleUploadTaxProof(
   const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
   assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
   assertStoredDocumentRef(data.fileUrl, employeeId);
+  const amount = data.amount ?? 0;
+  if (!Number.isFinite(amount) || amount < 0)
+    throw new Error("Enter the claimed amount as a number, zero or more.");
 
   const { data: decl, error: declErr } = await db
     .from("employee_tax_declarations")
@@ -464,7 +562,7 @@ export async function handleUploadTaxProof(
     section: data.section,
     fileName: data.fileName,
     fileUrl: data.fileUrl,
-    amount: data.amount,
+    amount,
     uploadedAt: new Date().toISOString(),
   };
 
@@ -475,6 +573,9 @@ export async function handleUploadTaxProof(
       .from("employee_tax_declarations")
       .update({
         proof_documents: updatedDocs,
+        // A proof HR has not seen: a checked form shows as changed until they check again.
+        verified_by: null,
+        verified_at: null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", decl.id);
@@ -494,6 +595,21 @@ export async function handleUploadTaxProof(
 
   return { ok: true as const, document: newDoc };
 }
+
+const APPROVED_KEYS = [
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "annual_rent_paid",
+  "other_exemptions",
+] as const;
+const REFUSED_AMOUNTS = Object.fromEntries(
+  APPROVED_KEYS.map((key) => [key, 0]),
+);
 
 export async function handleVerifyTaxDeclaration(
   dbInput: unknown,
@@ -515,6 +631,7 @@ export async function handleVerifyTaxDeclaration(
     };
     verificationStatus: "verified" | "rejected" | "partially_verified";
     note?: string | null;
+    seenUpdatedAt?: string;
   },
 ) {
   // Separation of duties: nobody verifies their own declaration. Checked before any write.
@@ -523,58 +640,76 @@ export async function handleVerifyTaxDeclaration(
       "You can't verify your own tax declaration. Ask another HR person.",
     );
   }
+  // A refusal approves nothing, whatever the screen sent.
+  const approved = approvedAmounts(
+    data.verificationStatus === "rejected"
+      ? REFUSED_AMOUNTS
+      : data.verifiedAmounts,
+  );
   const db = dbInput as AdminClient;
 
   const now = new Date().toISOString();
 
-  const { error } = await db
+  const patch = {
+    ...(approved as Record<
+      `${(typeof APPROVED_KEYS)[number]}_verified`,
+      number
+    >),
+    verification_status: data.verificationStatus,
+    verified_by: verifierEmployeeId,
+    verified_at: now,
+    updated_at: now,
+  };
+  const { data: row, error: readError } = await db
     .from("employee_tax_declarations")
-    .update({
-      section_80c_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80c ?? 0),
-      ),
-      section_80d_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80d ?? 0),
-      ),
-      section_80ccd_1b_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80ccd_1b ?? 0),
-      ),
-      section_80e_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80e ?? 0),
-      ),
-      section_80g_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80g ?? 0),
-      ),
-      section_80tta_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_80tta ?? 0),
-      ),
-      section_24b_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.section_24b ?? 0),
-      ),
-      annual_rent_paid_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.annual_rent_paid ?? 0),
-      ),
-      other_exemptions_verified: Math.max(
-        0,
-        Number(data.verifiedAmounts.other_exemptions ?? 0),
-      ),
-      verification_status: data.verificationStatus,
-      verified_by: verifierEmployeeId,
-      verified_at: now,
-      updated_at: now,
-    })
+    .select("*")
     .eq("employee_id", data.employeeId)
-    .eq("financial_year", data.financialYear);
+    .eq("financial_year", data.financialYear)
+    .maybeSingle();
+  if (readError) throw dbError(readError, "Could not update data.");
+  const seen = data.seenUpdatedAt;
+  if (row && seen !== undefined && row.updated_at !== seen)
+    throw new Error(FORM_CHANGED);
+  // HR's check accepts a tick that was waiting.
+  const metro =
+    row && "metro_city_claimed" in row
+      ? { metro_city: claimedMetro(row as MetroRow), metro_city_claimed: null }
+      : {};
+  const note = data.note?.trim() || null;
+  const write = (
+    values: typeof patch & { verification_note?: string | null },
+  ) => {
+    const query = db
+      .from("employee_tax_declarations")
+      .update(values as typeof patch, { count: "exact" })
+      .eq("employee_id", data.employeeId)
+      .eq("financial_year", data.financialYear);
+    // Also refuses a change that lands between the read above and this write.
+    return row && seen !== undefined ? query.eq("updated_at", seen) : query;
+  };
 
+  let { error, count } = await write({
+    ...patch,
+    ...(metro as { metro_city?: boolean }),
+    verification_note: note,
+  });
+  if (
+    error &&
+    (error.code === "PGRST204" || error.code === "42703") &&
+    error.message.includes("verification_note")
+  ) {
+    if (note)
+      throw new Error(
+        "Your note cannot be saved yet, so nothing was changed. Ask your admin to apply update 0179, or clear the note and save again.",
+      );
+    ({ error, count } = await write(patch));
+  }
   if (error) throw dbError(error, "Could not update data.");
+  if (count === 0 && row && seen !== undefined) throw new Error(FORM_CHANGED);
+  if (count === 0)
+    throw new Error(
+      "This person has not filed a declaration for that year, so there is nothing to check.",
+    );
 
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(
@@ -589,12 +724,47 @@ export async function handleVerifyTaxDeclaration(
         financialYear: data.financialYear,
         status: data.verificationStatus,
         verifiedAmounts: data.verifiedAmounts,
+        hasNote: Boolean(note),
       },
     },
     { critical: true },
   );
 
-  return { ok: true as const };
+  const notified = await tellEmployeeAboutCheck(db, data, note);
+  return { ok: true as const, notified };
+}
+
+const CHECK_OUTCOMES = {
+  verified: "approved them",
+  partially_verified: "approved part of them",
+  rejected: "rejected them",
+} as const;
+
+/** The check is already saved, so a failed notice is reported to HR instead of thrown. */
+async function tellEmployeeAboutCheck(
+  db: AdminClient,
+  data: {
+    employeeId: string;
+    financialYear: string;
+    verificationStatus: keyof typeof CHECK_OUTCOMES;
+  },
+  note: string | null,
+): Promise<boolean> {
+  try {
+    const { notify, employeeUserId } = await import("@/lib/notify.server");
+    const userId = await employeeUserId(db, data.employeeId);
+    if (!userId) return false;
+    return await notify(db, [
+      {
+        userId,
+        type: "tax_proof_checked",
+        message: `HR checked your tax proofs for ${data.financialYear} and ${CHECK_OUTCOMES[data.verificationStatus]}. Open Tax declaration to see the approved amounts${note ? " and HR's note" : ""}.`,
+      },
+    ]);
+  } catch (e) {
+    console.error("Could not notify the employee about the tax check:", e);
+    return false;
+  }
 }
 
 export const uploadTaxProof = createServerFn({ method: "POST" })
@@ -615,7 +785,8 @@ export const uploadTaxProof = createServerFn({ method: "POST" })
         section: String(input.section),
         fileName: String(input.fileName),
         fileUrl: String(input.fileUrl),
-        amount: Number(input.amount ?? 0),
+        // Checked in handleUploadTaxProof.
+        amount: input.amount ?? 0,
       };
     },
   )
@@ -625,44 +796,51 @@ export const uploadTaxProof = createServerFn({ method: "POST" })
     return handleUploadTaxProof(db, me.id, data);
   });
 
+const FORM_CHANGED =
+  "This declaration changed while you were checking it. Reload the page and check it again.";
+
+export function verifyInput(input: {
+  employeeId: string;
+  financialYear: string;
+  verifiedAmounts: {
+    section_80c?: number;
+    section_80d?: number;
+    section_80ccd_1b?: number;
+    section_80e?: number;
+    section_80g?: number;
+    section_80tta?: number;
+    section_24b?: number;
+    annual_rent_paid?: number;
+    other_exemptions?: number;
+  };
+  verificationStatus: "verified" | "rejected" | "partially_verified";
+  note?: string;
+  seenUpdatedAt?: string;
+}) {
+  if (!input?.employeeId) throw new Error("Employee ID is required.");
+  if (
+    !input?.verificationStatus ||
+    !["verified", "rejected", "partially_verified"].includes(
+      input.verificationStatus,
+    )
+  ) {
+    throw new Error("Invalid verification status.");
+  }
+  // The copy of the form HR was looking at; a screen that cannot say is out of date.
+  if (typeof input.seenUpdatedAt !== "string") throw new Error(FORM_CHANGED);
+  return {
+    seenUpdatedAt: input.seenUpdatedAt,
+    employeeId: String(input.employeeId),
+    financialYear: validateYear(input),
+    verifiedAmounts: input.verifiedAmounts ?? {},
+    verificationStatus: input.verificationStatus,
+    note: input.note ? String(input.note).slice(0, 300) : null,
+  };
+}
+
 export const verifyTaxDeclaration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      employeeId: string;
-      financialYear: string;
-      verifiedAmounts: {
-        section_80c?: number;
-        section_80d?: number;
-        section_80ccd_1b?: number;
-        section_80e?: number;
-        section_80g?: number;
-        section_80tta?: number;
-        section_24b?: number;
-        annual_rent_paid?: number;
-        other_exemptions?: number;
-      };
-      verificationStatus: "verified" | "rejected" | "partially_verified";
-      note?: string;
-    }) => {
-      if (!input?.employeeId) throw new Error("Employee ID is required.");
-      if (
-        !input?.verificationStatus ||
-        !["verified", "rejected", "partially_verified"].includes(
-          input.verificationStatus,
-        )
-      ) {
-        throw new Error("Invalid verification status.");
-      }
-      return {
-        employeeId: String(input.employeeId),
-        financialYear: validateYear(input),
-        verifiedAmounts: input.verifiedAmounts ?? {},
-        verificationStatus: input.verificationStatus,
-        note: input.note ? String(input.note).slice(0, 300) : null,
-      };
-    },
-  )
+  .validator(verifyInput)
   .handler(async ({ data, context }) => {
     await requireOrgPermission(
       context.supabase,
@@ -675,29 +853,33 @@ export const verifyTaxDeclaration = createServerFn({ method: "POST" })
     return handleVerifyTaxDeclaration(db, me.id, context.userId, data);
   });
 
+export function proofFileInput(input: {
+  financialYear: string;
+  fileName: string;
+  contentType: string;
+  base64: string;
+}) {
+  if (!PROOF_TYPES[String(input?.contentType)])
+    throw new Error("Upload a PDF, PNG or JPG file.");
+  const base64 = String(input?.base64 ?? "");
+  if (!base64) throw new Error("Proof document file is required.");
+  // Refused before decoding when the text alone is already too long.
+  if (base64.length > Math.ceil((TAX_PROOF_MAX_BYTES * 4) / 3) + 8)
+    throw new Error(proofSizeProblem(Infinity)!);
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const tooLarge = proofSizeProblem(bytes.byteLength);
+  if (tooLarge) throw new Error(tooLarge);
+  return {
+    financialYear: validateYear(input),
+    fileName: String(input.fileName ?? "proof").slice(0, 120),
+    contentType: String(input.contentType),
+    bytes,
+  };
+}
+
 export const storeTaxProofFile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      financialYear: string;
-      fileName: string;
-      contentType: string;
-      base64: string;
-    }) => {
-      if (!PROOF_TYPES[String(input?.contentType)])
-        throw new Error("Upload a PDF, PNG or JPG file.");
-      const base64 = String(input?.base64 ?? "");
-      if (!base64) throw new Error("Proof document file is required.");
-      if (base64.length > Math.ceil((PROOF_MAX_BYTES * 4) / 3) + 8)
-        throw new Error("The file is too large. Keep it under 5 MB.");
-      return {
-        financialYear: validateYear(input),
-        fileName: String(input.fileName ?? "proof").slice(0, 120),
-        contentType: String(input.contentType),
-        base64,
-      };
-    },
-  )
+  .validator(proofFileInput)
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
     const { getTodayInIst } = await import("@/lib/timezone");
@@ -707,9 +889,6 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
       getTodayInIst(),
       await loadTaxCutoff(db),
     );
-    const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
-    if (bytes.byteLength > PROOF_MAX_BYTES)
-      throw new Error("The file is too large. Keep it under 5 MB.");
     const ext = PROOF_TYPES[data.contentType];
     const safeName =
       data.fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_") ||
@@ -717,7 +896,10 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
     const path = `${me.id}/tax-proof-${crypto.randomUUID()}-${safeName}${ext}`;
     const { error } = await db.storage
       .from("employee-documents")
-      .upload(path, bytes, { contentType: data.contentType, upsert: false });
+      .upload(path, data.bytes, {
+        contentType: data.contentType,
+        upsert: false,
+      });
     if (error) throw new Error("Could not store the file. Please try again.");
     return { path };
   });

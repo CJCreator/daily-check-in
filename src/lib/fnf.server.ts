@@ -1072,6 +1072,49 @@ function tdsOverrideFromRow(stored: unknown): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+/**
+ * True when the stored TDS may predate a change to the tax declaration: the engine now gives a
+ * different figure, and the declaration was updated after the draft was last saved. The save time
+ * comes from the audit log, because clearances and preparation also stamp the settlement row.
+ */
+async function savedTdsIsStale(
+  db: AdminClient,
+  settlementId: string,
+  storedTds: number,
+  draft: {
+    employee_id: string;
+    last_working_day: string;
+    computed_tds: number;
+  },
+): Promise<boolean> {
+  if (round2(draft.computed_tds) === round2(storedTds)) return false;
+  const failed = "Could not check whether the tax declaration changed.";
+
+  const { financialYearOf } = await import("@/lib/tax-declarations");
+  const declaration = await db
+    .from("employee_tax_declarations")
+    .select("updated_at")
+    .eq("employee_id", draft.employee_id)
+    .eq("financial_year", financialYearOf(draft.last_working_day))
+    .maybeSingle();
+  if (declaration.error) throw dbError(declaration.error, failed);
+  if (!declaration.data) return false;
+
+  const saves = await db
+    .from("audit_logs")
+    .select("created_at")
+    .eq("action", "fnf_draft_saved")
+    .eq("entity_id", settlementId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (saves.error) throw dbError(saves.error, failed);
+  const savedAt = saves.data?.[0]?.created_at;
+  return (
+    !savedAt ||
+    Date.parse(String(declaration.data.updated_at)) > Date.parse(savedAt)
+  );
+}
+
 /** Preview using the draft's stored TDS so it matches the finalize recompute. */
 export async function previewFnfDraftCore(
   db: AdminClient,
@@ -1088,11 +1131,19 @@ export async function previewFnfDraftCore(
     Number(settlement?.settlement_tds ?? 0) === 0 &&
     Number(settlement?.gross_settlement ?? 0) === 0 &&
     Number(settlement?.net_settlement ?? 0) === 0;
-  return calculateFnfDraftCore(db, settlementId, {
-    settlementTds: neverSaved
-      ? undefined
-      : tdsOverrideFromRow(settlement?.settlement_tds),
+  const stored = neverSaved
+    ? undefined
+    : tdsOverrideFromRow(settlement?.settlement_tds);
+  const draft = await calculateFnfDraftCore(db, settlementId, {
+    settlementTds: stored,
   });
+  // Saving the reopened draft must not carry the old tax forward.
+  if (
+    stored !== undefined &&
+    (await savedTdsIsStale(db, settlementId, stored, draft))
+  )
+    return calculateFnfDraftCore(db, settlementId);
+  return draft;
 }
 
 /** Columns compared against a fresh recompute at finalize; null means unset and skipped. */
@@ -1573,6 +1624,19 @@ export async function finalizeAndSettleFnfCore(
   if (recomputed.pending_attendance.length > 0) {
     throw new Error(fnfPendingAttendanceMessage(recomputed.pending_attendance));
   }
+
+  if (
+    settlement.settlement_tds != null &&
+    (await savedTdsIsStale(
+      db,
+      settlement.id,
+      Number(settlement.settlement_tds),
+      recomputed,
+    ))
+  )
+    throw new Error(
+      "The tax declaration changed after this settlement was saved. Open it and save the draft again.",
+    );
 
   if (!actorUserId) {
     throw new Error("Sign in to finalize a full and final settlement.");

@@ -11,6 +11,8 @@ export type { PdfLine };
 const PAGE_WIDTH = 595.28; // A4
 const PAGE_HEIGHT = 841.89;
 const MARGIN = 56;
+// Lower than the top margin, so a closing line or two does not take a page of its own.
+const BOTTOM = 24;
 
 export function escapeText(value: string): string {
   return value
@@ -30,9 +32,12 @@ export function encodePdfText(value: string): string {
 
 export function extractPdfText(pdfBytes: Uint8Array): string {
   const text = new TextDecoder("latin1").decode(pdfBytes);
-  const streamMatch = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(text);
-  if (!streamMatch) return "";
-  const streamContent = streamMatch[1] ?? "";
+  // One content stream per page; fonts and images carry no text operators.
+  const streamContent = [
+    ...text.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g),
+  ]
+    .map((m) => m[1] ?? "")
+    .join("\n");
 
   const extractedLines: string[] = [];
   const hexRegex = /<([0-9a-fA-F]+)>\s*Tj/g;
@@ -57,7 +62,8 @@ export function extractPdfText(pdfBytes: Uint8Array): string {
 }
 
 interface BuildContentResult {
-  contentString: string;
+  /** The drawing operators, one entry per page. */
+  pages: string[];
   image?:
     | {
         bytes: Uint8Array;
@@ -67,11 +73,25 @@ interface BuildContentResult {
     | undefined;
 }
 
-function buildContent(lines: PdfLine[]): BuildContentResult {
+function buildContent(
+  lines: PdfLine[],
+  continued?: string,
+): BuildContentResult {
   let y = PAGE_HEIGHT - MARGIN;
-  const ops: string[] = [];
+  let ops: string[] = [];
+  const pages: string[][] = [ops];
   let embeddedImage:
     { bytes: Uint8Array; width: number; height: number } | undefined;
+
+  /** Moves down to where the next item sits, on a new page if it would cross the bottom limit. */
+  const drop = (height: number) => {
+    y -= height;
+    if (y >= BOTTOM || ops.length === 0) return;
+    ops = [];
+    pages.push(ops);
+    // Room for the heading added once the number of pages is known.
+    y = PAGE_HEIGHT - MARGIN - 20 - height;
+  };
 
   for (const line of lines) {
     if (line.kind === "gap") {
@@ -79,7 +99,7 @@ function buildContent(lines: PdfLine[]): BuildContentResult {
       continue;
     }
     if (line.kind === "rule") {
-      y -= 6;
+      drop(6);
       ops.push(
         `0.8 w 0.75 0.78 0.82 RG ${MARGIN} ${y.toFixed(2)} m ${(PAGE_WIDTH - MARGIN).toFixed(2)} ${y.toFixed(2)} l S`,
       );
@@ -87,7 +107,7 @@ function buildContent(lines: PdfLine[]): BuildContentResult {
       continue;
     }
     if (line.kind === "image") {
-      y -= line.height;
+      drop(line.height);
       const x = MARGIN + (line.indent ?? 0);
       ops.push(
         `q ${line.width.toFixed(2)} 0 0 ${line.height.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im1 Do Q`,
@@ -101,7 +121,7 @@ function buildContent(lines: PdfLine[]): BuildContentResult {
       continue;
     }
     const size = line.size ?? 10;
-    y -= size + 4;
+    drop(size + 4);
     const font = line.bold ? "/F2" : "/F1";
     const x = MARGIN + (line.indent ?? 0);
     ops.push(
@@ -109,8 +129,17 @@ function buildContent(lines: PdfLine[]): BuildContentResult {
     );
   }
 
+  pages.slice(1).forEach((page, i) => {
+    const heading = [continued, `page ${i + 2} of ${pages.length}`]
+      .filter(Boolean)
+      .join("  |  ");
+    page.unshift(
+      `BT /F1 8 Tf 0.07 0.09 0.13 rg ${MARGIN.toFixed(2)} ${(PAGE_HEIGHT - MARGIN - 8).toFixed(2)} Td ${encodePdfText(heading)} Tj ET`,
+    );
+  });
+
   return {
-    contentString: ops.join("\n"),
+    pages: pages.map((page) => page.join("\n")),
     image: embeddedImage,
   };
 }
@@ -147,27 +176,38 @@ function concatByteChunks(chunks: (Uint8Array | string)[]): Uint8Array {
   return result;
 }
 
-export function buildPdf(lines: PdfLine[]): Uint8Array {
-  const { contentString, image } = buildContent(lines);
-  const contentBytes = new TextEncoder().encode(contentString);
+/** `continued` names the document (who, which period) at the top of the second page onwards. */
+export function buildPdf(lines: PdfLine[], continued?: string): Uint8Array {
+  const { pages, image } = buildContent(lines, continued);
+  const [contentBytes, ...moreContent] = pages.map((page) =>
+    new TextEncoder().encode(page),
+  ) as [Uint8Array, ...Uint8Array[]];
   const cmapBytes = new TextEncoder().encode(TO_UNICODE_CMAP);
 
   const xobjectResource = image ? " /XObject << /Im1 12 0 R >>" : "";
+
+  const stream = (bytes: Uint8Array) =>
+    concatByteChunks([
+      `<< /Length ${bytes.byteLength} >>\nstream\n`,
+      bytes,
+      `\nendstream`,
+    ]);
+  const page = (contents: number) =>
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /ProcSet [/PDF /Text /ImageC]${xobjectResource} >> /Contents ${contents} 0 R >>`;
+  // Later pages are numbered after the fixed objects and the image, a page then its contents.
+  const firstExtra = image ? 13 : 12;
+  const kids = [3, ...moreContent.map((_, i) => firstExtra + i * 2)];
 
   // Bodies for objects 1 through 11
   const objectBodies: (string | Uint8Array)[] = [
     // 1: Catalog
     "<< /Type /Catalog /Pages 2 0 R >>",
     // 2: Pages
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Pages /Kids [${kids.map((n) => `${n} 0 R`).join(" ")}] /Count ${kids.length} >>`,
     // 3: Page
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> /ProcSet [/PDF /Text /ImageC]${xobjectResource} >> /Contents 4 0 R >>`,
+    page(4),
     // 4: Contents stream
-    concatByteChunks([
-      `<< /Length ${contentBytes.byteLength} >>\nstream\n`,
-      contentBytes,
-      `\nendstream`,
-    ]),
+    stream(contentBytes),
     // 5: Font F1 (Type0 Unicode)
     "<< /Type /Font /Subtype /Type0 /BaseFont /Helvetica /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 9 0 R >>",
     // 6: Font F2 (Type0 Unicode Bold)
@@ -198,6 +238,10 @@ export function buildPdf(lines: PdfLine[]): Uint8Array {
       ]),
     );
   }
+
+  moreContent.forEach((bytes, i) => {
+    objectBodies.push(page(firstExtra + i * 2 + 1), stream(bytes));
+  });
 
   const parts: (string | Uint8Array)[] = ["%PDF-1.4\n"];
   const offsets: number[] = [];

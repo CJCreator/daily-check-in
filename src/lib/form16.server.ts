@@ -3,6 +3,7 @@
  * checked who may see this employee's Form 16.
  */
 import { buildForm16, form16Lines } from "@/lib/form16";
+import type { TaxDeclarations } from "@/lib/tax";
 import { buildPdf, loadLogoBytes } from "@/lib/pdf.server";
 import {
   DEFAULT_DECLARATION,
@@ -182,7 +183,11 @@ export async function renderForm16(
           annual_rent_paid: Number(declaration.annual_rent_paid),
           metro_city: Boolean(declaration.metro_city),
           other_exemptions: Number(declaration.other_exemptions),
-          // Verified amounts: after the proof cutoff only these count, as in the TDS engine.
+          // Verified amounts: they alone count after HR's check or the proof cutoff, as in the
+          // TDS engine.
+          verification_status:
+            (declaration.verification_status as TaxDeclarations["verification_status"]) ??
+            "pending",
           section_80c_verified: Number(declaration.section_80c_verified ?? 0),
           section_80d_verified: Number(declaration.section_80d_verified ?? 0),
           section_80ccd_1b_verified: Number(
@@ -230,5 +235,9 @@ export async function renderForm16(
       { kind: "gap", height: 4 },
     );
   }
-  return { bytes: buildPdf(lines), employeeName: employee.name as string };
+  const heading = `${employee.name}, Form 16 for ${financialYear}`;
+  return {
+    bytes: buildPdf(lines, heading),
+    employeeName: employee.name as string,
+  };
 }

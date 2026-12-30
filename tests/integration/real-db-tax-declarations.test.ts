@@ -220,6 +220,32 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(counts).toEqual([1, 1, 1]);
     });
 
+    test("HR's note is read by that employee and HR only", async () => {
+      const noted = async (persona: Persona, whose: "own" | "colleague") =>
+        asRole(
+          "authenticated",
+          async (tx: Tx, f) => {
+            const id = whose === "own" ? f.employeeId : f.colleagueEmployeeId;
+            const rows = await tx`
+              SELECT verification_note FROM public.employee_tax_declarations
+              WHERE employee_id = ${id}`;
+            return rows.map((r) => r.verification_note as string);
+          },
+          {
+            persona,
+            extraSeed: async (tx: Tx, f: Fixture) => {
+              await plant(tx, f);
+              await tx`UPDATE public.employee_tax_declarations
+                       SET verification_note = 'Old receipt'`;
+            },
+          },
+        );
+      expect(await noted("employee", "own")).toEqual(["Old receipt"]);
+      expect(await noted("hr_admin", "colleague")).toEqual(["Old receipt"]);
+      for (const persona of ["employee", "team_lead", "manager"] as Persona[])
+        expect(await noted(persona, "colleague")).toEqual([]);
+    });
+
     test("a financial year must look like 2026-27", async () => {
       const bad = await refused(
         "employee",
