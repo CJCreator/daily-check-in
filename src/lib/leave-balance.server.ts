@@ -27,20 +27,6 @@ type LeaveBalanceRecord = {
 };
 
 /**
- * Migrations 0152 and 0153 add two set-based functions. The generated types do not list them yet,
- * so the calls go through this type.
- */
-type UntypedRpc = {
-  rpc: (
-    fn: string,
-    args: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
-
-/**
  * True only when the database does not have `fn` yet (migration not applied). PostgREST reports
  * that as PGRST202. Code 42883 alone is not enough: it also appears when something inside the
  * function is missing, and a fallback then would hide a fault.
@@ -58,22 +44,11 @@ function isRpcMissing(
   );
 }
 
-/**
- * WP 4.7: comp-off needs at least this many worked minutes on the day
- * (4 hours, a half day) before a credit is raised.
- */
 export const COMP_OFF_MIN_MINUTES = 240;
 
-/** WP 4.7: a comp-off credit lapses this many days after the worked day. */
 export const COMP_OFF_EXPIRY_DAYS = 90;
 
-/**
- * F15 (decision D7): resolve the max-carry-forward cap for a specific leave
- * code — the per-code, org-default `leave_rules` row (falling back to a
- * team-scoped one only if that's all that exists) — instead of an arbitrary
- * `salary_rules.limit(1)` row, which could be any team's row and has
- * nothing to do with the code being carried forward.
- */
+/** Resolve `max_carry_forward` from per-code `leave_rules` (org default, then team), before `salary_rules`. */
 async function resolveCarryForwardCapForCode(
   db: Db,
   codeId: string,
@@ -90,7 +65,6 @@ async function resolveCarryForwardCapForCode(
     targetCode?.is_comp_off_credit_target ||
     targetCode?.short_code === "CCL"
   ) {
-    // Ticket 09: Comp-Off balances enforce a strict 0-day carry-forward cap across annual rollover
     return 0;
   }
 
@@ -102,7 +76,6 @@ async function resolveCarryForwardCapForCode(
   const resolved = resolveLeaveRule(rules ?? [], codeId, teamId ?? null);
   if (resolved) return resolved.max_carry_forward;
 
-  // No leave_rules row for this code at all (e.g. general CL fallback)
   const { data: salaryRule, error: salaryError } = await db
     .from("salary_rules")
     .select("max_cl_carry_forward")
@@ -136,7 +109,6 @@ export function carryAllowedIntoYear(
   let floorYear = startYear;
   const recorded = rehiredAt ? new Date(rehiredAt) : null;
   if (recorded && !Number.isNaN(recorded.getTime())) {
-    // IST is UTC+05:30.
     const recordedYear = new Date(
       recorded.getTime() + 330 * 60_000,
     ).getUTCFullYear();
@@ -145,7 +117,6 @@ export function carryAllowedIntoYear(
   return year - 1 >= floorYear;
 }
 
-/** Employee columns read by the carry-over rules. service_start_date and rehired_at arrive with migration 0130, so the generated types may lack them. */
 type EmployeeCarryFields = {
   team_id?: string | null;
   service_start_date?: string | null;
@@ -176,18 +147,8 @@ async function carryContext(
 }
 
 /**
- * Retrieves the leave balance for an employee, leave code and calendar
- * year. If the record doesn't exist yet, it automatically carries forward
- * the previous year's closing balance for *that same code* (capped at the
- * code's own `max_carry_forward`).
- *
- * F15 (decision D7): `codeId` is required. The previous "fall back to the
- * general (code-less) row" behaviour pooled every leave type an employee
- * held into one balance — accruing Casual Leave silently inflated whatever
- * balance Comp-Off happened to read, and vice versa. `leave_balances` is
- * now keyed `(employee_id, code_id, year)` at the database level
- * (migration 0039); this function only ever reads/writes the row for the
- * code it was asked about.
+ * Reads or initializes the `(employee_id, code_id, year)` row (composite key,
+ * migration 0039), carrying forward from the prior year's row for the same code only.
  */
 export async function getOrInitializeLeaveBalance(
   db: Db,
@@ -216,8 +177,6 @@ export async function getOrInitializeLeaveBalance(
   const existing = await readExisting();
   if (existing) return toBalanceRecord(existing);
 
-  // Calculate opening balance from the previous year's closing balance for
-  // this same code only — never from a different leave type's row.
   let carriedForward = 0;
   const { data: prevYear, error: prevError } = await db
     .from("leave_balances")
@@ -236,7 +195,6 @@ export async function getOrInitializeLeaveBalance(
 
     if (prevClosing > 0) {
       const ctx = await carryContext(db, employeeId);
-      // Rehire: nothing comes across from the earlier period of service.
       if (carryAllowedIntoYear(year, ctx.serviceStartDate, ctx.rehiredAt)) {
         const maxCarryForward = await resolveCarryForwardCapForCode(
           db,
@@ -298,7 +256,6 @@ function toBalanceRecord(row: {
   };
 }
 
-/** True for the first or second half of a day (a Half-Day Leave slot). */
 function isHalfDaySlot(slot: string | null | undefined): boolean {
   return slot === "first_half" || slot === "second_half";
 }
@@ -316,7 +273,6 @@ export function leaveSlotWeight(
   return isHalfDaySlot(slot) ? Math.min(codeWeight, 0.5) : codeWeight;
 }
 
-/** Two slots on the same day overlap unless they are different halves. */
 function slotsOverlap(
   a: string | null | undefined,
   b: string | null | undefined,
@@ -445,7 +401,6 @@ export async function recalculateCarryForward(
   }
 }
 
-/** Tells HR and Admin users that a carried-forward balance was changed. Never throws. */
 async function notifyHrCarryForwardChanged(
   db: Db,
   change: {
@@ -492,10 +447,6 @@ async function notifyHrCarryForwardChanged(
   }
 }
 
-/**
- * Record approved leave consumption in the ledger.
- * Uses conditional update and retry loop to prevent lost updates under concurrency.
- */
 export async function recordLeaveConsumption(
   db: Db,
   employeeId: string,
@@ -531,10 +482,6 @@ export async function recordLeaveConsumption(
   );
 }
 
-/**
- * Restore consumed leave balance upon cancellation or withdrawal of approved leave.
- * Uses conditional update and retry loop to prevent lost updates under concurrency.
- */
 export async function restoreLeaveConsumption(
   db: Db,
   employeeId: string,
@@ -570,7 +517,6 @@ export async function restoreLeaveConsumption(
   );
 }
 
-/** Text of a thrown value, for the summary message of a failed batch. */
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -588,7 +534,6 @@ function errorText(error: unknown): string {
 const OUTAGE_EMPLOYEES = 5;
 const OUTAGE_MS = 60_000;
 
-/** Who failed, for the summary message; the list is cut short to keep it readable. */
 function failedEmployees(ids: string[]): string {
   const unique = [...new Set(ids)];
   const more = unique.length > 10 ? ` and ${unique.length - 10} more` : "";
@@ -600,7 +545,6 @@ async function runWithOneRetry<T>(
   employeeOf: (item: T) => string,
   run: (item: T) => Promise<void>,
 ): Promise<{ item: T; error: unknown }[]> {
-  // Since the last success.
   let failingSince: number | null = null;
   const failing = new Set<string>();
   let gaveUp = false;
@@ -638,23 +582,9 @@ async function runWithOneRetry<T>(
 }
 
 /**
- * Perform bulk annual rollover for all active employees from fromYear to
- * toYear, one balance row per leave code they held in fromYear.
- *
- * F15 (decision D7): a `.maybeSingle()` read of "the" fromYear row errors
- * (PostgREST returns an error for >1 row) the moment an employee has more
- * than one leave-code balance, which every employee now legitimately does
- * — this silently skipped that employee (the error was never checked).
- * Fetch every fromYear row per employee and roll each one over by its own
- * code, capped by that code's own `max_carry_forward` (F15's
- * `resolveCarryForwardCapForCode`), not an arbitrary salary_rules row.
- *
- * F16: rollover is now insert-only. The previous `upsert` on
- * `(employee_id, year)` reset `accrued_days`/`used_days` to 0 on every
- * re-run, including a run that happens *after* that target year's monthly
- * accrual has already posted a credit — silently wiping it. Re-running
- * rollover, or running it late, now leaves an already-rolled-over
- * (employee, code, year) row untouched.
+ * Bulk annual rollover per `(employee_id, code_id, toYear)` row.
+ * Reads all `fromYear` rows per employee (PostgREST `.maybeSingle()` errors on >1 row).
+ * Insert-only so re-runs never overwrite already-accrued target-year balances.
  */
 export async function rolloverAnnualBalances(
   db: Db,
@@ -662,12 +592,13 @@ export async function rolloverAnnualBalances(
   toYear: number,
 ): Promise<{ processed: number }> {
   // One statement (migration 0153). Until it is applied, the per-employee path below runs.
-  const { data: created, error: rpcError } = await (
-    db as unknown as UntypedRpc
-  ).rpc("rollover_leave_balances", {
-    p_from_year: fromYear,
-    p_to_year: toYear,
-  });
+  const { data: created, error: rpcError } = await db.rpc(
+    "rollover_leave_balances",
+    {
+      p_from_year: fromYear,
+      p_to_year: toYear,
+    },
+  );
   if (!rpcError) return { processed: Number(created) };
   if (!isRpcMissing(rpcError, "rollover_leave_balances")) {
     throw dbError(rpcError, "Could not save leave balances.");
@@ -700,8 +631,6 @@ export async function rolloverAnnualBalances(
     for (const prev of prevRows ?? []) {
       if (!prev.code_id) continue; // pre-migration stray row; nothing to roll forward by code
 
-      // F16: skip if this (employee, code, toYear) row already exists —
-      // never overwrite a year that may already have accrual posted to it.
       const { data: already, error: alreadyError } = await db
         .from("leave_balances")
         .select("id")
@@ -723,7 +652,6 @@ export async function rolloverAnnualBalances(
         prev.code_id,
         emp.team_id ?? null,
       );
-      // Rehire: nothing is carried from before the current period of service.
       const carriedForward = carryAllowed
         ? Math.min(Math.max(0, prevClosing), maxCarryForward)
         : 0;
@@ -745,7 +673,6 @@ export async function rolloverAnnualBalances(
     }
   };
 
-  // One employee's failure must not cost the others their rollover.
   const failed = await runWithOneRetry(
     activeEmployees,
     (emp) => emp.id,
@@ -769,11 +696,6 @@ type ResolvedLeaveRule = {
   sandwich_rule_enabled: boolean;
 };
 
-/**
- * Resolve effective leave rule for an attendance code and team,
- * falling back to org-wide rule (team_id === null).
- */
-/** The leave_rules columns that resolveLeaveRule reads. */
 export type LeaveRuleInput = {
   code_id: string;
   team_id: string | null;
@@ -809,24 +731,10 @@ export function resolveLeaveRule(
 }
 
 /**
- * Monthly accrual job crediting active employees' leave balances based on
- * configured leave_rules (code+team, org fallback), or the salary_rules CL
- * fallback when no leave_rules exist at all.
- *
- * F16: each (employee, code, year, month) credit is recorded in
- * `leave_accrual_log` (unique, migration 0039), and a month already
- * recorded there is skipped rather than credited again. `month` must be
- * supplied by the caller (the cron route derives it from
- * `getCurrentMonthInIst`/`getCurrentYearInIst`, not server UTC — ADR-0009
- * requires IST for date-boundary decisions).
- *
- * L9 / WP 4.7: the claim and the balance update run in one SQL function
- * (`accrue_leave_slot`, migration 0080). A failed balance update rolls the
- * claim back with it, so the month is retried on the next run instead of
- * being lost.
- *
- * WP 4.7 proration: an employee who joined or left during the month is
- * credited only for the days they were employed (see leave-proration.ts).
+ * Monthly accrual job (`leave_rules` code+team, org fallback, else `salary_rules` CL fallback).
+ * `leave_accrual_log` (migration 0039) prevents duplicate monthly credits; caller supplies IST
+ * `month`/`year` (ADR-0009). Claim and balance update are atomic via `accrue_leave_slot` (0080).
+ * Mid-month joiners/leavers are prorated via `leave-proration.ts`.
  */
 export async function accrueMonthlyLeaveBalances(
   db: Db,
@@ -858,7 +766,6 @@ export async function accrueMonthlyLeaveBalances(
   let count = 0;
   let skipped = 0;
 
-  /** Last working day, or the exit date when that is not set. */
   const endDateOf = (emp: {
     last_working_day?: string | null;
     exit_date?: string | null;
@@ -1023,7 +930,6 @@ export async function resetLeaveBalancesForRehire(
     .maybeSingle();
   if (empError) throw dbError(empError, "Could not load employee details.");
 
-  // Same code and allowance selection as accrueMonthlyLeaveBalances.
   const slots: { codeId: string; allowance: number; quota: number | null }[] =
     [];
   if (leaveRules.length > 0) {
@@ -1063,7 +969,6 @@ export async function resetLeaveBalancesForRehire(
     }
   }
 
-  // Replace, never add to: drop the previous stint's rows for this year.
   const { error: delBal } = await db
     .from("leave_balances")
     .delete()
@@ -1126,7 +1031,6 @@ export async function resetLeaveBalancesForRehire(
   return { year, codes: slots.length };
 }
 
-/** Add whole days to an ISO calendar date (YYYY-MM-DD). */
 function addDaysToIsoDate(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -1134,29 +1038,10 @@ function addDaysToIsoDate(isoDate: string, days: number): string {
 }
 
 /**
- * Raises a comp-off credit for an employee who worked on a scheduled
- * week-off or a mandatory company holiday. The credit is created as
- * `pending` and adds nothing to the balance until HR approves it
- * (`approveCompOffCredit`).
- *
- * WP 4.7 rules:
- * - Needs approval: the balance moves only on approval.
- * - Minimum hours: the employee needs at least COMP_OFF_MIN_MINUTES worked
- *   on that date, from `work_sessions`. Below that, nothing is raised.
- * - Expiry: the credit lapses COMP_OFF_EXPIRY_DAYS after the worked day.
- *   Approval is refused after that date.
- *
- * F29:
- * - Eligibility is derived from the marked code's configured Payroll
- *   Treatment ("paid_working"), not a hard-coded `["P", "WFH", "OD"]`
- *   list — a custom paid-working code HR adds later is picked up
- *   automatically, exactly like payroll's own treatment-driven logic (F1).
- * - Double-crediting is prevented by UNIQUE(employee_id, date) on
- *   `comp_off_credits` (migration 0040), inserted before anything else is
- *   written: two concurrent calls race the same INSERT and the loser gets
- *   23505 back.
- * - The destination code is the one HR has explicitly flagged
- *   `is_comp_off_credit_target` (migration 0040 backfills CCL).
+ * Raises a pending comp-off credit when an employee works a week-off or mandatory holiday
+ * for at least COMP_OFF_MIN_MINUTES. Eligibility follows payroll treatment "paid_working";
+ * UNIQUE(employee_id, date) on `comp_off_credits` (0040) prevents concurrent duplicates;
+ * target code is flagged `is_comp_off_credit_target`. Credit lapses after COMP_OFF_EXPIRY_DAYS.
  */
 export async function creditCompOffIfEligible(
   db: Db,
@@ -1192,7 +1077,7 @@ export async function creditCompOffIfEligible(
     .maybeSingle();
   if (empError) throw dbError(empError, "Could not load employee details.");
 
-  // Determine attribution date based on majority hours rule (Ticket 06 / ADR 0031)
+  // Majority-hours attribution date (ADR 0031).
   let evaluationDate = params.majorityDate ?? null;
   if (!evaluationDate && params.checkInAt && params.checkOutAt) {
     evaluationDate = getMajorityDateForSession(
@@ -1228,8 +1113,7 @@ export async function creditCompOffIfEligible(
   }
   evaluationDate = evaluationDate ?? params.date;
 
-  // 1. Check if evaluationDate is a mandatory company holiday
-  // WP 6.8: the employee's own calendar (all-location rows plus their location).
+  // Employee's own calendar (all-location rows plus their location).
   const { data: holidayRows, error: holidayError } = await db
     .from("company_holidays")
     .select("id, name, is_optional, date, location_id")
@@ -1244,7 +1128,6 @@ export async function creditCompOffIfEligible(
 
   let isEligibleDay = Boolean(holiday);
 
-  // 2. If not a holiday, check if it is a week-off
   if (!isEligibleDay) {
     const { data: rules, error: rulesError } = await db
       .from("salary_rules")
@@ -1288,7 +1171,6 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "regular_workday" };
   }
 
-  // The single HR-configured comp-off credit destination code.
   const { data: targetCode, error: targetError } = await db
     .from("attendance_codes")
     .select("id")
@@ -1301,7 +1183,6 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "no_comp_off_code_configured" };
   }
 
-  // 3. Minimum worked hours on that date.
   let workedMinutes = 0;
   if (params.checkInAt && params.checkOutAt) {
     const maj = getMajorityDateForSession(
@@ -1332,8 +1213,7 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "below_min_hours" };
   }
 
-  // 4. Raise the pending credit. A unique-constraint violation here means a
-  // concurrent call already raised this day.
+  // UNIQUE(employee_id, date) race means a concurrent call already raised this day.
   const creditId = crypto.randomUUID();
   const { error: claimError } = await db.from("comp_off_credits").insert({
     id: creditId,
@@ -1371,7 +1251,6 @@ export async function approveCompOffCredit(
   if (readError) throw dbError(readError, "Could not load comp off credits.");
   if (!credit) throw new Error("Comp-off credit not found.");
 
-  // The balance row must exist before the SQL function credits it.
   const year = parseInt(String(credit.date).slice(0, 4), 10);
   await getOrInitializeLeaveBalance(
     db,
@@ -1407,13 +1286,10 @@ export type AdjustLeaveBalanceParams = {
   codeId: string;
   year: number;
   actorUserId: string;
-  /** Required: every manual adjustment says why. Kept in the audit row. */
   reason: string;
-  /** Leave a value out to keep what the row holds now. */
   accruedDays?: number;
   carriedForwardDays?: number;
   usedDays?: number;
-  /** Extra audit metadata, for example the import batch id. */
   metadata?: Record<string, unknown>;
 };
 
@@ -1461,26 +1337,14 @@ export async function adjustLeaveBalance(
   if (existingError)
     throw dbError(existingError, "Could not load leave balances.");
 
-  const { data: locked, error: lockError } = await (
-    db as unknown as {
-      rpc: (
-        fn: string,
-        args: Record<string, unknown>,
-      ) => Promise<{
-        data: {
-          id: string;
-          carried_forward_days: number | string;
-          accrued_days: number | string;
-          used_days: number | string;
-        } | null;
-        error: { message: string } | null;
-      }>;
-    }
-  ).rpc("lock_leave_balance", {
-    _employee_id: params.employeeId,
-    _code_id: params.codeId,
-    _year: params.year,
-  });
+  const { data: locked, error: lockError } = await db.rpc(
+    "lock_leave_balance",
+    {
+      _employee_id: params.employeeId,
+      _code_id: params.codeId,
+      _year: params.year,
+    },
+  );
   if (lockError) throw dbError(lockError, "Could not process leave balances.");
   if (!locked) throw new Error("Leave balance not found.");
 
@@ -1552,15 +1416,9 @@ export async function adjustLeaveBalance(
 }
 
 /**
- * Nightly scheduled sweep for rolling comp-off token validity (Ticket 09 / ADR-0031):
- * Inspects comp_off_credits and expires unavailed tokens older than 90 days.
- *
- * Rules:
- * - Credits maintain an individual 90-day validity window (expires_on).
- * - FIFO: The oldest approved credits are deemed availed first up to `used_days` on the balance.
- * - Remaining unavailed approved credits that have passed their expiry date (expires_on < today)
- *   are marked status = 'expired' and deducted from leave_balances.accrued_days.
- * - Pending credits that have passed their expiry date are marked status = 'expired'.
+ * Nightly sweep expiring comp-off credits past their 90-day `expires_on` window (ADR-0031).
+ * Approved credits are consumed FIFO up to `used_days`; remaining expired approved credits
+ * are deducted from `leave_balances.accrued_days`. Pending expired credits are marked expired.
  */
 export async function expireStaleCompOffCredits(
   db: Db,
@@ -1569,9 +1427,10 @@ export async function expireStaleCompOffCredits(
   const today = asOfDate ?? getTodayInIst();
 
   // One transaction (migration 0152). Until it is applied, the per-credit path below runs.
-  const { data: swept, error: rpcError } = await (
-    db as unknown as UntypedRpc
-  ).rpc("expire_stale_comp_off_credits", { p_today: today });
+  const { data: swept, error: rpcError } = await db.rpc(
+    "expire_stale_comp_off_credits",
+    { p_today: today },
+  );
   if (!rpcError) {
     const result = swept as { expiredCount: number; decrementedDays: number };
     return {
@@ -1583,7 +1442,6 @@ export async function expireStaleCompOffCredits(
     throw dbError(rpcError, "Could not process comp off credits.");
   }
 
-  // 1. Fetch all pending credits that expired without ever being approved
   const pendingCredits = await fetchAll((from, to) =>
     db
       .from("comp_off_credits")
@@ -1607,8 +1465,7 @@ export async function expireStaleCompOffCredits(
     }
   }
 
-  // 2. Fetch all approved credits to evaluate unavailed tokens
-  // Paged, and ordered by id for stable pages; each group is sorted by date below.
+  // Ordered by id for stable pagination; each group is sorted by date below.
   const approvedCredits = await fetchAll((from, to) =>
     db
       .from("comp_off_credits")
@@ -1622,7 +1479,6 @@ export async function expireStaleCompOffCredits(
     return { expiredCount, decrementedDays: 0 };
   }
 
-  // Group approved credits by (employee_id, code_id, year)
   type GroupKey = string;
   const groups = new Map<GroupKey, typeof approvedCredits>();
   for (const credit of approvedCredits) {
@@ -1643,7 +1499,6 @@ export async function expireStaleCompOffCredits(
     if (!employeeId || !codeId || !yearStr) continue;
     const year = Number(yearStr);
 
-    // Get current balance
     const { data: balance, error: balErr } = await db
       .from("leave_balances")
       .select("id, accrued_days, used_days, carried_forward_days")
@@ -1654,7 +1509,6 @@ export async function expireStaleCompOffCredits(
 
     if (balErr) throw dbError(balErr, "Could not load leave balances.");
 
-    // Sort credits chronologically (FIFO)
     credits.sort((a, b) => {
       if (a.date !== b.date) return a.date.localeCompare(b.date);
       return (a.created_at ?? "").localeCompare(b.created_at ?? "");
@@ -1669,7 +1523,6 @@ export async function expireStaleCompOffCredits(
       const consumed = Math.min(1, Math.max(0, usageLeft));
       usageLeft -= consumed;
       if (consumed >= 1) {
-        // Fully used: already consumed, does not expire unavailed
         continue;
       }
       const credit = credits[i];
@@ -1678,7 +1531,6 @@ export async function expireStaleCompOffCredits(
         credit.expires_on ??
         addDaysToIsoDate(credit.date, COMP_OFF_EXPIRY_DAYS);
       if (exp < today) {
-        // Token expired unavailed!
         const { error: updErr } = await db
           .from("comp_off_credits")
           .update({ status: "expired" })

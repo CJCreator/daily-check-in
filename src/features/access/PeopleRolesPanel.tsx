@@ -32,7 +32,6 @@ function roleList(p: AccessPerson): string {
   return ["Employee", ...extra.map((r) => ROLE_LABEL[r])].join(", ");
 }
 
-/** Employees with their roles, a search box, a role filter and the grant and revoke dialog. */
 export function PeopleRolesPanel({ context }: { context: AccessContext }) {
   const query = useQuery(accessPeopleQuery);
   const [search, setSearch] = useState("");

@@ -25,7 +25,6 @@ const expectedCurrent = z.object({
   carriedForward: z.number().finite(),
 });
 
-/** Template data: the active employees and the leave codes that keep a balance. */
 export const getBalancesImportTemplate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -36,7 +35,6 @@ export const getBalancesImportTemplate = createServerFn({ method: "POST" })
     return loadTemplateData(supabaseAdmin, getCurrentYearInIst());
   });
 
-/** Validates every row and returns the preview. Writes nothing. */
 export const previewBalancesImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -51,7 +49,6 @@ export const previewBalancesImport = createServerFn({ method: "POST" })
     return preview(supabaseAdmin, data.rows, getCurrentYearInIst());
   });
 
-/** Commits one chunk of at most 50 rows through the audited balance adjustment. */
 export const commitBalancesChunk = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -82,7 +79,6 @@ export const commitBalancesChunk = createServerFn({ method: "POST" })
     );
   });
 
-/** Writes the one batch-level audit row once every chunk has been sent. */
 export const finishBalancesImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(

@@ -76,11 +76,8 @@ export default tseslint.config(
     // REM-051 (SRV-45): a *.functions.ts wrapper must not statically import a
     // *.server.ts module, except authz.server. A static import is hoisted into
     // the client bundle unless the Start compiler strips it. Dynamic
-    // import("...server") inside the handler is allowed.
-    // Warning level on purpose: src/lib/approvals.functions.ts (approval-authority.server)
-    // and src/lib/fnf.functions.ts (pdf.server) violate it today. Move those imports to
-    // dynamic import in the handler, then raise this to "error". The paths list
-    // below repeats the server-only check because this block replaces the base rule.
+    // import("...server") inside the handler is allowed. The paths list below
+    // repeats the server-only check because this block replaces the base rule.
     files: ["src/**/*.functions.ts"],
     rules: {
       "no-restricted-imports": [
@@ -105,28 +102,39 @@ export default tseslint.config(
     },
   },
   {
-    // REM-035 (SRV-33): server code must not expose raw database text.
-    // Error level: all call sites in src/lib throw dbError(error, "<fixed message>").
-    files: ["src/lib/**/*.{ts,tsx}"],
+    // REM-035 (SRV-33): server and feature code must not expose raw database text.
+    files: ["src/lib/**/*.{ts,tsx}", "src/features/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector:
-            "ThrowStatement > NewExpression[callee.name='Error'] > MemberExpression[property.name='message']",
+            "NewExpression[callee.name='Error'] MemberExpression[property.name='message'][object.name=/^(e|[a-zA-Z]*[eE]rr(or)?)$/]",
           message:
-            "Do not throw new Error(error.message): it can expose raw database text. Use dbError(error, '<fixed message>') from @/lib/server-utils.server.",
+            "Do not pass a raw database error message into new Error(...). Use dbError(error, '<fixed message>') from @/lib/user-message.",
         },
         {
           selector:
-            "ThrowStatement > NewExpression[callee.name='Error'] > ChainExpression > MemberExpression[property.name='message']",
+            "NewExpression[callee.name='Error'] MemberExpression[property.name='message'][object.property.name=/^[a-zA-Z]*[eE]rr(or)?$/]",
           message:
-            "Do not throw new Error(error?.message): it can expose raw database text. Use dbError(error, '<fixed message>') from @/lib/server-utils.server.",
+            "Do not pass a nested raw database error message into new Error(...). Use dbError(error, '<fixed message>') from @/lib/user-message.",
+        },
+        {
+          selector:
+            "NewExpression[callee.name='Error'] MemberExpression[property.name='message'][object.type='TSAsExpression']",
+          message:
+            "Do not pass a cast error's message into new Error(...). Use dbError(error, '<fixed message>') from @/lib/user-message.",
         },
         {
           selector: "ThrowStatement > Identifier[name=/^(error|\\w+Err)$/]",
           message:
             "Do not rethrow a PostgREST error object: it is not an Error and may carry raw database text. Throw dbError(error, '<fixed message>') instead.",
+        },
+        {
+          selector:
+            "ThrowStatement > MemberExpression[property.name=/[eE]rr(or)?$/]",
+          message:
+            "Do not rethrow a PostgREST error property: it is not an Error and may carry raw database text. Throw dbError(error, '<fixed message>') instead.",
         },
       ],
     },

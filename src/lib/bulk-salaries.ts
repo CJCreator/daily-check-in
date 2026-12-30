@@ -1,5 +1,3 @@
-/** Column definition for the bulk base-salary update template. */
-
 import type { BulkSpec } from "@/lib/bulk-upload";
 
 export const SALARY_BULK_SPEC: BulkSpec = {

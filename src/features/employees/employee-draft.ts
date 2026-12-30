@@ -45,7 +45,6 @@ function statutoryFields(statutory: StatutoryRow | undefined) {
   };
 }
 
-/** The same draft with the statutory details filled in, once they have loaded. */
 export function withStatutoryDetails(
   draft: Draft,
   statutory: StatutoryRow,

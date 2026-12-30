@@ -4,7 +4,7 @@ import type { BulkMarkPerson } from "@/lib/home-team";
  * Pure selection and confirmation-summary logic for bulk marking in the home "Team today" block.
  * Nothing here touches React or the server; TeamBlock renders what these functions return.
  *
- * Safety rules (REQ-029, REQ-010 AC-5, REQ-024 AC-6):
+ * Safety rules:
  * - nobody is selected on load; the approver opts people in (one by one or "select all");
  * - the summary names every selected person with the code that will be written, before any write;
  * - the whole job is three actions: select, review (opens the confirmation, where the code

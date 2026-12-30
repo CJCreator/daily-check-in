@@ -29,7 +29,6 @@ import { useChangeRole } from "./useAccess";
 
 type Pending = { role: Role; action: GrantAction };
 
-/** Grant or revoke roles for one person, with the same rules the server applies. */
 export function RoleChangeDialog({
   person,
   people,

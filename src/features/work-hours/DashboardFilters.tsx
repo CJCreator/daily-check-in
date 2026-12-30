@@ -26,7 +26,6 @@ interface DashboardFiltersProps {
   allFilteredCount: number;
 }
 
-/** Filter and Search Bar */
 export function DashboardFilters({
   dashboard,
   teams,

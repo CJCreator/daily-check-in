@@ -11,9 +11,8 @@ import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { isArchivedStatus } from "@/lib/fnf";
 import { roleGrantsAtLeast } from "@/lib/permissions";
-import { dbError } from "@/lib/server-utils.server";
+import { authErrorMessage, dbError } from "@/lib/user-message";
 
-/** The caller's client or the service-role client: both are SupabaseClient<Database>. */
 type Db = SupabaseClient<Database>;
 
 export const ROLES: Role[] = ["employee", "team_lead", "manager", "hr_admin"];
@@ -38,12 +37,12 @@ export type NewAccount = {
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
-  /** Employment start date (L10). Never derived from salaryEffectiveDate. */
+  /** Employment start date. Never derived from salaryEffectiveDate. */
   joinDate: string;
   reportingManagerId?: string | null;
   skipLevelManagerId?: string | null;
   hrContactId?: string | null;
-  /** Office (WP 6.8); blank uses the default office. */
+  /** Office; blank uses the default office. */
   locationId?: string | null;
   /** The HR user performing the onboarding; recorded on the compensation audit row. */
   actorUserId: string;
@@ -127,11 +126,9 @@ export function assertAllowed(
 }
 
 /**
- * F18 (decision D4): reporting chain and HR contact are HR/Admin-only
- * fields. A manager onboarding into their own team may set themselves as
- * the new hire's reporting manager; they must never be able to set an
- * arbitrary skip-level manager or HR contact — onboardUser previously
- * passed these straight through from client input for any caller.
+ * Reporting chain and HR contact are HR/Admin-only fields. A manager onboarding into their own
+ * team may set themselves as the new hire's reporting manager, never an arbitrary skip-level
+ * manager or HR contact.
  */
 export function sanitizeChainForScope(
   scope: OnboardScope,
@@ -335,7 +332,13 @@ export async function createPendingAccount(
       .eq("id", created.id);
     if (cleanupErr)
       console.error("Rollback: could not delete employee row", cleanupErr);
-    throw new Error(invite.error?.message ?? "Could not send the invitation.");
+    const msg = invite.error
+      ? authErrorMessage(
+          invite.error.message,
+          (invite.error as { code?: string | null }).code,
+        )
+      : undefined;
+    throw new Error(msg ?? "Could not send the invitation.");
   }
 
   const { error: roleInsertError } = await admin
@@ -404,7 +407,7 @@ export async function createPendingAccount(
 }
 
 /**
- * createPendingAccount plus the new hire's onboarding checklist and probation dates (WP 6.5).
+ * createPendingAccount plus the new hire's onboarding checklist and probation dates.
  * The hire is already complete when the checklist step runs, so a failure there never rolls the
  * hire back: it is audited and returned as `checklist.warning` for the caller to show.
  */
@@ -422,8 +425,6 @@ export async function createPendingAccountWithChecklist(
   });
   return { employeeId, checklist };
 }
-
-/* ------------------------------------------------------------------ Rehire */
 
 /** Migration 0130 adds employees.service_start_date. Before it, rehire is refused with this. */
 export const REHIRE_NEEDS_MIGRATION =
@@ -514,7 +515,7 @@ async function defaultSeedRehireBalances(
 }
 
 /**
- * Rehire (CONTEXT.md): brings a former employee back on their original record. All history
+ * Rehire: brings a former employee back on their original record. All history
  * (payslips, settlement, attendance, letters) stays on the same employee id, so the unique email
  * index is never in the way. join_date keeps the first joining date; the new period of service
  * starts at service_start_date (migration 0130).

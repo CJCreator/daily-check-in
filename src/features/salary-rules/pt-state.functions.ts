@@ -6,7 +6,6 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { TablesUpdate } from "@/integrations/supabase/types";
 import { requirePermission } from "@/lib/authz.server";
 import {
   canonicalState,
@@ -113,8 +112,7 @@ export const savePtStateSettings = createServerFn({ method: "POST" })
 
     const { error } = await db
       .from("salary_rules")
-      // pt_state_rules is absent from the generated types until migration 0125 is applied.
-      .update({ pt_state_rules: data.rules } as TablesUpdate<"salary_rules">)
+      .update({ pt_state_rules: data.rules })
       .eq("id", org.id);
     if (error) throw dbError(error, "Could not save PT by state.");
 

@@ -6,7 +6,6 @@ export function parseAmountText(text: string | number | boolean): number {
   return /^-?\d*\.?\d+$|^-?\d+\.$/.test(cleaned) ? Number(cleaned) : NaN;
 }
 
-/** Why an amount cannot be saved, or null when it is fine. */
 export function amountProblem(text: string | number | boolean): string | null {
   const n = parseAmountText(text);
   if (Number.isNaN(n)) return "Enter a number, for example 50,000.";

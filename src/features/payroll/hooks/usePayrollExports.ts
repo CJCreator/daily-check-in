@@ -55,7 +55,6 @@ export function usePayrollExports(
           `Downloaded the ESIC working paper for ${res.recordCount} ${res.recordCount === 1 ? "person" : "people"}.`,
         );
       } else if (type === "pt") {
-        // One PT working paper per work-location state, plus a list of people whose state needs fixing.
         const res = await exportPt({ data: { runId: selected.id } });
         for (const f of res.files) {
           downloadTextFile(f.content, f.filename, "text/csv;charset=utf-8");

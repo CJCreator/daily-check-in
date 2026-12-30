@@ -28,7 +28,6 @@ interface SkipLevelSectionProps {
   setSingleRejectReason: Setter<string>;
 }
 
-/** Team members who list the viewer as skip-level manager; only rendered when there are some. */
 export function SkipLevelSection({
   skipLevel,
   nameById,

@@ -30,14 +30,10 @@ type TaxDeclarationView = {
   employeeId: string;
   employeeName: string;
   financialYear: string;
-  /** True when the viewer is HR looking at someone else's declaration. */
   readOnly: boolean;
-  /** False when the employee has not filed one for the year. */
   filed: boolean;
   status: string | null;
-  /** True after the cutoff: regime, declarations and proofs can no longer change. */
   locked: boolean;
-  /** Company tax verification cutoff (MM-DD), default 15 Feb. */
   cutoff: string;
   updatedAt: string | null;
   declaration: DeclarationFields;
@@ -91,9 +87,6 @@ async function myEmployee(
   return data as { id: string; name: string };
 }
 
-/* ------------------------------------------------------- regime lock and proofs */
-
-/** Default cutoff (MM-DD) when Company Profile has no tax verification cutoff date. */
 const DEFAULT_TAX_CUTOFF = "02-15";
 
 const MONTHS = [
@@ -111,7 +104,6 @@ const MONTHS = [
   "Dec",
 ];
 
-/** A valid MM-DD cutoff, else the 15 Feb default. Same setting Form 16 uses. */
 function normalizeCutoff(cutoff: string | null | undefined): string {
   const value = String(cutoff ?? "").trim();
   const m = /^(\d{2})-(\d{2})$/.exec(value);
@@ -153,7 +145,6 @@ export function cutoffLabel(
   return `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
 }
 
-/** The company's tax verification cutoff (MM-DD) from Company Profile, default 15 Feb. */
 async function loadTaxCutoff(db: AdminClient): Promise<string> {
   const { data, error } = await db
     .from("company_profile")
@@ -165,14 +156,12 @@ async function loadTaxCutoff(db: AdminClient): Promise<string> {
   return normalizeCutoff(data?.tax_verification_cutoff_date);
 }
 
-/** The current and next financial year, decided on the IST date. */
 function openFinancialYears(todayIst: string): [string, string] {
   const current = financialYearOf(todayIst);
   const next = financialYearOf(`${Number(current.slice(0, 4)) + 1}-04-01`);
   return [current, next];
 }
 
-/** Refuses years other than current or next, and anything after the cutoff (default 15 Feb). */
 export function assertDeclarationEditable(
   financialYear: string,
   todayIst: string,
@@ -686,7 +675,6 @@ export const verifyTaxDeclaration = createServerFn({ method: "POST" })
     return handleVerifyTaxDeclaration(db, me.id, context.userId, data);
   });
 
-/** Stores a proof file in our own document storage and returns the reference to attach. */
 export const storeTaxProofFile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -734,7 +722,6 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
     return { path };
   });
 
-/** A short-lived link to open a stored proof. The owner, or HR (salary.view), may open it. */
 export const getTaxProofLink = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { employeeId?: string | null; path: string }) => ({

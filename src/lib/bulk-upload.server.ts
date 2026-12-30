@@ -1,19 +1,14 @@
 /**
- * Server-side reader for HR bulk uploads (REM-017, DEP-01, FE-54). Replaces the
- * browser-side SheetJS parse of untrusted files. The request's base64 length and
- * the decoded byte cap are both checked before any parser runs; the row cap is
- * applied to the rows the caller would receive, and sheet scans are refused when
- * a sheet is far larger than any template.
+ * Server-side reader for HR bulk uploads. Replaces browser-side SheetJS parsing
+ * of untrusted files. Base64 length, decoded byte cap, row cap, and sheet dimensions
+ * are enforced before/around parsing.
  *
- * Accepted formats: .xlsx (zip container) and CSV. Legacy .xls is refused with a
- * save-as message because exceljs does not read it.
+ * Accepted formats: .xlsx (zip container) and CSV. Legacy .xls is refused because
+ * exceljs does not read it.
  *
- * Zip bombs: before exceljs loads a .xlsx, the zip central directory is read and
- * every entry's declared size is checked against a per-entry cap and a total cap.
- * Each entry is then inflated through a counting stream that stops at the cap, so
- * a header that understates the real size cannot get past the gate. Only a
- * workbook inside both caps is handed to exceljs, which still materialises the
- * sheets it reads; the caps bound that materialisation.
+ * Zip bombs: before exceljs loads a .xlsx, the zip central directory is checked
+ * against per-entry and total caps, then each entry is inflated through a counting
+ * stream that stops at the cap so understated headers cannot bypass the gate.
  */
 import { Readable } from "node:stream";
 
@@ -42,16 +37,12 @@ export {
   type UploadRequest,
 };
 
-/** Largest decompressed size allowed for one zip entry (sheet XML, shared strings, styles). */
 export const BULK_UPLOAD_MAX_ENTRY_BYTES = 20 * 1024 * 1024;
-/** Largest decompressed size allowed across all zip entries of one workbook. */
 export const BULK_UPLOAD_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
-/** A workbook has a handful of parts; more than this is not a workbook we will unpack. */
 const MAX_ZIP_ENTRIES = 500;
 
-/** A sheet wider than this is refused before its cells are read. Templates use ~10 columns. */
 const MAX_SCAN_COLUMNS = 200;
-/** Sheet rows scanned = this multiple of the row cap, to allow for formatting-only blank rows. */
+/** Multiple of the row cap scanned to allow for formatting-only blank rows. */
 const SCAN_ROWS_PER_ROW_CAP = 10;
 
 const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
@@ -59,7 +50,6 @@ const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const UTF8_BOM = [0xef, 0xbb, 0xbf];
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
-/** The upload types a client may name. The server owns the column definitions. */
 const SPECS = new Map<string, BulkSpec>(
   [EMPLOYEE_BULK_SPEC, SALARY_BULK_SPEC].map((s): [string, BulkSpec] => [
     s.key,
@@ -98,7 +88,6 @@ function unpackedTooLargeError(): BulkUploadError {
   );
 }
 
-/** The archive is valid zip data but not the canonical layout this gate can verify. */
 function nonCanonicalError(): BulkUploadError {
   return new BulkUploadError(
     "That file is not laid out like a standard .xlsx workbook. Save it again as .xlsx or .csv and try again.",
@@ -117,7 +106,6 @@ function rowCapError(limits: BulkUploadLimits): BulkUploadError {
   );
 }
 
-/** Decodes a base64 upload and enforces the decoded byte cap. */
 export function decodeUploadPayload(
   contentBase64: string,
   limits: BulkUploadLimits = DEFAULT_LIMITS,
@@ -139,7 +127,6 @@ function isoDateUtc(d: Date): string {
   ).padStart(2, "0")}`;
 }
 
-/** Flattens an exceljs cell value to the text the row mapper expects. */
 function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) return isoDateUtc(value);
@@ -376,7 +363,6 @@ async function assertUnpackedWithinLimits(
   }
 }
 
-/** Reads the first non-Notes sheet of an upload into a grid of cell text. */
 async function readGrid(
   bytes: Uint8Array,
   limits: BulkUploadLimits,
@@ -437,10 +423,6 @@ async function readGrid(
   return grid;
 }
 
-/**
- * Parses an upload against a registered spec (employees, salaries). Throws
- * BulkUploadError with a user-facing message.
- */
 export async function parseBulkWorkbook(
   bytes: Uint8Array,
   spec: BulkSpec,

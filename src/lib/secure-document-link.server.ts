@@ -1,5 +1,5 @@
 /**
- * Secure Document Link (CONTEXT.md): a one-time download link HR issues on request so a former
+ * Secure Document Link: a one-time download link HR issues on request so a former
  * employee can retrieve their own records after the Alumni Vault window has closed.
  *
  * Security model
@@ -31,10 +31,8 @@ import { defaultCriticalAudit } from "@/lib/offboarding.server";
 import { dbError } from "@/lib/server-utils.server";
 import type { UserClient } from "@/lib/authz.server";
 
-// Typed as any until src/integrations/supabase/types.ts includes migration 0131+ (secure_document_links, pii_anonymised_employees).
 type Db = any;
 
-/** A payslip as read for a link: only the columns the link resolves from. */
 type PayslipLinkRow = {
   id: string;
   employee_id: string;
@@ -42,7 +40,6 @@ type PayslipLinkRow = {
   period_start: string;
 };
 
-/** The document an issued letter points at (embedded via employee_documents). */
 type LetterDocumentRef = {
   storage_path: string | null;
   employee_id: string | null;
@@ -61,7 +58,6 @@ const LINK_TABLE = "secure_document_links";
 export const DEFAULT_LINK_DAYS = 7;
 const MAX_LINK_DAYS = 30;
 const MAX_LINK_DOCUMENTS = 50;
-/** How long each signed download URL handed out by a link stays valid. */
 const SIGNED_URL_SECONDS = 600;
 const PUBLIC_LINK_PATH = "/api/public/document-link";
 
@@ -94,8 +90,6 @@ export type CriticalAuditFn = (
   db: Db,
   entry: CriticalAuditEntry,
 ) => Promise<void>;
-
-/* ------------------------------------------------------------------ token */
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -132,8 +126,6 @@ export async function hashLinkToken(token: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
-
-/* ------------------------------------------------------------------ input */
 
 function isValidFinancialYear(value: string): boolean {
   const m = FY_RE.exec(value);
@@ -226,8 +218,6 @@ async function anonymisedState(
   }
   return data ? "anonymised" : "not_anonymised";
 }
-
-/* ---------------------------------------------------- document ownership */
 
 type Resolved =
   | {
@@ -366,8 +356,6 @@ async function resolveDocuments(
   return { resolved, missing };
 }
 
-/* ------------------------------------------------------------------ issue */
-
 type IssueLinkInput = {
   employeeId: string;
   documents: unknown;
@@ -488,8 +476,6 @@ export async function issueSecureDocumentLink(
   };
 }
 
-/* ----------------------------------------------------------------- revoke */
-
 export async function revokeSecureDocumentLink(
   db: Db,
   input: { linkId: string; actorUserId: string; reason?: string | null },
@@ -549,8 +535,6 @@ export async function revokeSecureDocumentLink(
   return { ok: true };
 }
 
-/* ------------------------------------------------------------------- list */
-
 type LinkSummary = {
   id: string;
   issuedAt: string;
@@ -562,7 +546,6 @@ type LinkSummary = {
   revokedAt: string | null;
 };
 
-/** A row of the links list read (the columns listSecureDocumentLinks maps). */
 type LinkRow = {
   id: string;
   issued_at: string;
@@ -611,8 +594,6 @@ export async function listSecureDocumentLinks(
     })),
   };
 }
-
-/* ----------------------------------------------------------------- redeem */
 
 type RedeemedFile =
   | { label: string; fileName: string; url: string }
@@ -779,8 +760,6 @@ export async function redeemSecureDocumentLink(
   };
 }
 
-/* ------------------------------------------------- HR entry points (session) */
-
 /** The signed-in caller, as a server function sees it: their own client and their user id. */
 type HrSession = { supabase: unknown; userId: string };
 
@@ -849,8 +828,6 @@ export async function listSecureDocumentLinksAsHr(
     (deps.now ?? (() => new Date()))(),
   );
 }
-
-/* ------------------------------------------------------------------- page */
 
 function escapeHtml(value: string): string {
   return value

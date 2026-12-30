@@ -281,7 +281,7 @@ export async function runCronJob(
   const platformDenied = await authenticate(request);
   if (platformDenied) {
     // In production with platform secret configured, disable database secret lookup
-    // to guard against unauthenticated DB query amplification (SEC-04).
+    // to guard against unauthenticated DB query amplification.
     if (
       process.env["NODE_ENV"] === "production" &&
       process.env["CRON_SECRET"]

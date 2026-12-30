@@ -1,6 +1,6 @@
 /**
- * One-Time Earnings and Payroll Adjustments (CONTEXT.md), stored in payroll_one_time_lines
- * (migration 0122). Service-role client only.
+ * One-Time Earnings and Payroll Adjustments, stored in payroll_one_time_lines (migration 0122).
+ * Service-role client only.
  *
  * A line is a bonus, arrears, incentive or adjustment. It is a credit (paid on top of gross,
  * taxable) or a deduction (recovered from net pay), with an INR amount and a required reason.
@@ -15,8 +15,6 @@
  * Before migration 0122 the table is missing: every reader treats that as "no lines", so runs
  * calculate exactly as before, and adding a line is refused with ONE_TIME_LINES_UNAVAILABLE.
  * Any other database error is thrown, so a blip never silently pays a run without its lines.
- *
- * `db` is typed loosely because the new table isn't in the generated Supabase types yet.
  */
 import { round2 } from "@/lib/fnf";
 import {
@@ -28,10 +26,8 @@ import {
   type OneTimeLineKind,
 } from "@/lib/payroll";
 
-/** The error fields the mappers read from a PostgREST result. */
 type DbError = { code?: string | null; message?: string | null } | null;
 
-/** One row of payroll_one_time_lines as PostgREST returns it (the table is not in the generated types). */
 type LineRow = {
   id?: unknown;
   employee_id?: unknown;
@@ -46,7 +42,6 @@ type LineRow = {
   created_at?: unknown;
 };
 
-/** The chainable query builder for the calls this file makes. */
 interface OneTimeQuery extends PromiseLike<{
   data: LineRow[] | null;
   error: DbError;
@@ -65,10 +60,8 @@ interface OneTimeQuery extends PromiseLike<{
   single(): PromiseLike<{ data: LineRow; error: DbError }>;
 }
 
-/** The service-role client (or a test double) the store reads and writes through. */
 type Db = { from(table: string): unknown };
 
-/** The same client, with the query builder typed for the calls this file makes. */
 type LooseDb = { from(table: string): OneTimeQuery };
 
 const ONE_TIME_LINES_TABLE = "payroll_one_time_lines";
@@ -122,7 +115,6 @@ function failed(what: string, error: DbError): never {
   throw new Error(`Could not ${what}. Try again.`);
 }
 
-/** Where one-time lines are kept. The service-role implementation is below; tests use a double. */
 export interface OneTimeLineStore {
   /** Lines paid or recovered in a run. `available: false` before migration 0122. */
   listForRun(
@@ -130,7 +122,6 @@ export interface OneTimeLineStore {
   ): Promise<{ available: boolean; lines: OneTimeLine[] }>;
   /** Lines of several runs (for year-to-date tax). Empty before migration 0122. */
   listForRuns(runIds: string[]): Promise<OneTimeLine[]>;
-  /** Pending Payroll Adjustments, optionally only for some employees. */
   listPending(
     employeeIds?: string[],
   ): Promise<{ available: boolean; lines: OneTimeLine[] }>;
@@ -149,13 +140,11 @@ export interface OneTimeLineStore {
   remove(id: string): Promise<boolean>;
   /** Claims pending adjustments (still unclaimed) into a run. Returns how many were claimed. */
   claim(ids: string[], runId: string): Promise<number>;
-  /** Puts adjustments claimed by a run back to pending. */
   release(ids: string[], runId: string): Promise<void>;
   /** Period end of runs, to pick only adjustments raised against earlier runs. */
   runPeriodEnds(runIds: string[]): Promise<Map<string, string>>;
 }
 
-/** The service-role implementation of OneTimeLineStore. */
 export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
   const db: LooseDb = {
     from: (table) => client.from(table) as OneTimeQuery,
@@ -323,8 +312,6 @@ export function supabaseOneTimeLineStore(client: Db): OneTimeLineStore {
   };
 }
 
-/* -------------------------------------------------- run calculation */
-
 type RunOneTimeLines = {
   /** False before migration 0122. */
   available: boolean;
@@ -362,7 +349,6 @@ export function oneTimeLinesFingerprint(lines: readonly OneTimeLine[]): string {
     .join("\n");
 }
 
-/** Adds the lines' digest to the tax fingerprint string passed to computeInputFingerprint. */
 export function withOneTimeFingerprint(
   taxFingerprint: string,
   linesFingerprint: string,
@@ -384,7 +370,6 @@ function packRunLines(
   };
 }
 
-/** A run's lines, read only (finalize, publish, payslip edits). */
 export async function loadRunOneTimeLines(
   store: OneTimeLineStore,
   runId: string,
@@ -503,8 +488,6 @@ export function describeShortfalls(
   return `Recalculate the run before finalizing. The one-time lines for ${names} do not match their net pay; if a recovery is larger than the pay left, reduce or remove it first.`;
 }
 
-/* ----------------------------------------------------------- cores */
-
 type AuditEntry = {
   actorUserId: string;
   action: string;
@@ -515,14 +498,12 @@ type AuditEntry = {
 
 export type OneTimeDeps = {
   store: () => Promise<OneTimeLineStore>;
-  /** The run's id, status and period. Throws when it does not exist. */
   loadRun: (runId: string) => Promise<{
     id: string;
     status: string;
     period_start: string;
     period_end: string;
   }>;
-  /** The employee's payslip in the run, or null. */
   payslip: (
     runId: string,
     employeeId: string,
@@ -537,7 +518,6 @@ export type OneTimeDeps = {
 
 type UserClient = import("@/lib/authz.server").UserClient;
 
-/** The caller context. The supabase client is typed where the cores check the permission. */
 type Ctx = { supabase: unknown; userId: string };
 type AuthedCtx = { supabase: UserClient; userId: string };
 
@@ -552,10 +532,6 @@ function view(line: OneTimeLine): OneTimeLineView {
   return { ...line, kindLabel: ONE_TIME_KIND_LABELS[line.kind] ?? line.kind };
 }
 
-/**
- * Lines of a run, and the Payroll Adjustments raised against it that are still pending.
- * Payroll permission only.
- */
 export async function listRunOneTimeLinesCore(
   data: { runId: string },
   context: Ctx,
@@ -610,7 +586,6 @@ export async function addOneTimeLineCore(
     payrollRunId = run.id;
     sourceRunId = null;
   } else if (run.status === "published") {
-    // A Payroll Adjustment: corrects a published run in the next draft run.
     payrollRunId = null;
     sourceRunId = run.id;
     kind = "adjustment";
@@ -663,10 +638,6 @@ export async function addOneTimeLineCore(
   return view(line);
 }
 
-/**
- * Removes a line from a draft run, or cancels a pending Payroll Adjustment. Refused once the run
- * it is paid in is finalized or published. Payroll permission only; audit-logged.
- */
 export async function removeOneTimeLineCore(
   data: { lineId: string },
   context: Ctx,
@@ -701,7 +672,6 @@ export async function removeOneTimeLineCore(
   return { ok: true };
 }
 
-/** "₹1,23,456.00" without depending on a browser helper. */
 function formatInrPlain(amount: number): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -711,14 +681,11 @@ function formatInrPlain(amount: number): string {
   }).format(amount);
 }
 
-/* ---------------------------------------------- service-role wiring */
-
 async function adminDb() {
   const mod = await import("@/integrations/supabase/client.server");
   return mod.supabaseAdmin;
 }
 
-/** Production dependencies for the cores above (service role, critical audit). */
 export function defaultOneTimeDeps(): OneTimeDeps {
   return {
     store: async () => supabaseOneTimeLineStore(await adminDb()),

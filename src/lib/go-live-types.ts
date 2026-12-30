@@ -1,6 +1,3 @@
-/**
- * Go-live readiness types, constants, labels and the text export. The checks are in go-live.ts.
- */
 import {
   SCHEDULED_JOBS,
   type JobRun,
@@ -35,12 +32,9 @@ export type ReadinessCheck = {
   area: ReadinessArea;
   title: string;
   status: ReadinessStatus;
-  /** One line: what was found, or what the check could not do. */
   explanation: string;
   count: number;
-  /** At most MAX_EXAMPLES names. */
   examples: string[];
-  /** The screen where this is fixed. */
   link: { to: string; label: string } | null;
 };
 
@@ -48,7 +42,6 @@ export type Banner = "ready" | "ready_with_warnings" | "not_ready";
 
 const MAX_EXAMPLES = 10;
 
-/** Cron secrets the code expects, in the same order as check C04 in scripts/verify-production.sql. */
 export const EXPECTED_CRON_SECRETS = [
   "alumni_expiry",
   "approval_timeouts",
@@ -77,14 +70,12 @@ const EXTRA_JOBS: ScheduledJob[] = [
 
 export const GO_LIVE_JOBS: ScheduledJob[] = [...SCHEDULED_JOBS, ...EXTRA_JOBS];
 
-/** Where leave balances are loaded. Point at the import screen once it exists. */
 export const BALANCES_FIX_LINK = {
   to: "/balances-import",
   label: "Open balances import",
 };
 
 export type ReadinessSnapshot = {
-  /** ISO date in IST. */
   today: string;
   year: number;
   now: string;
@@ -120,7 +111,6 @@ export type ReadinessSnapshot = {
     weekOffRuleCount: number;
     leaveRuleCount: number;
     approvalCodesWithoutChain: string[];
-    /** Missing (employee, leave code) rows for the current year, as "Name - CODE". */
     missingBalances: string[];
   };
   operations: {
@@ -131,7 +121,6 @@ export type ReadinessSnapshot = {
   };
   safety: {
     retentionPolicyCount: number;
-    /** Finalized or published runs with no preparer recorded, as period labels. */
     runsWithoutPreparer: string[];
   };
 };
@@ -151,7 +140,6 @@ export function check(
   };
 }
 
-/** pass when the list is empty, otherwise the given failing status. */
 export function listCheck(
   base: Pick<ReadinessCheck, "id" | "area" | "title" | "link">,
   items: string[],
@@ -219,7 +207,6 @@ export function countByStatus(
   return out;
 }
 
-/** Plain text for the cutover record. */
 export function readinessToText(
   checks: ReadinessCheck[],
   generatedAt: string,

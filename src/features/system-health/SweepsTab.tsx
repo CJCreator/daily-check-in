@@ -22,7 +22,6 @@ export function SweepsTab({
 }) {
   return (
     <div className="space-y-4">
-      {/* Status Summary Banner */}
       <QueryState query={latestCronResult}>
         {(latestCron) => (
           <div className="grid gap-3 sm:grid-cols-3">

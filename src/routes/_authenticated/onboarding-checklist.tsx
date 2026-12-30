@@ -159,7 +159,6 @@ function SettingsTab() {
 function ChecklistView({ isHr }: { isHr: boolean }) {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  // The settings tab is HR only; anyone else asking for it lands on tasks.
   const active: ChecklistTab =
     search.tab === "settings" && !isHr ? "tasks" : (search.tab ?? "tasks");
   return (

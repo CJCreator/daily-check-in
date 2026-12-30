@@ -29,7 +29,6 @@ export type RetentionRun = {
 /** Record types that can never be configured. The database refuses them as well. */
 export const NEVER_RETENTION_TYPES = ["audit_logs"] as const;
 
-/** Word an admin types to run a purge. */
 export const PURGE_CONFIRMATION_WORD = "PURGE";
 
 /** A dry run older than this cannot authorise a purge (mirrors retention_run in 0092). */
@@ -54,7 +53,6 @@ export function retentionCutoffDate(now: Date, retentionDays: number): string {
   return new Date(day).toISOString().slice(0, 10);
 }
 
-/** Whole years for display, for example 2920 days is "8 years". */
 export function formatRetentionPeriod(days: number): string {
   if (days >= 365 && days % 365 === 0) {
     const years = days / 365;
@@ -63,7 +61,6 @@ export function formatRetentionPeriod(days: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
 
-/** Returns an error message, or null when the period is allowed. */
 export function validateRetentionDays(
   days: number,
   statutoryMinimumDays: number,

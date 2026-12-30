@@ -1,5 +1,5 @@
 /**
- * Pure rules for reimbursement claims (WP 6.7, claim rules 0136): statuses, input checks, per-category
+ * Pure rules for reimbursement claims (claim rules 0136): statuses, input checks, per-category
  * caps, the taxable flag, the extra approval for large claims, Possible Duplicate Claims and how
  * approved claims become an earning on a payslip. No database access here; the server functions in
  * reimbursements.functions.ts and payroll.server.ts call these.
@@ -32,13 +32,10 @@ type ClaimInput = {
   amount: number;
   expenseDate: string;
   description: string;
-  /** Optional bill or invoice number printed on the receipt. */
   billNumber?: string;
-  /** Optional GSTIN of the vendor that issued the bill. */
   vendorGstin?: string;
 };
 
-/** The claim form's fields, in the order their errors are reported. */
 const CLAIM_FIELDS = [
   "categoryId",
   "amount",
@@ -51,10 +48,8 @@ const CLAIM_FIELDS = [
 export type ClaimField = (typeof CLAIM_FIELDS)[number];
 export type ClaimFieldErrors = Partial<Record<ClaimField, string>>;
 
-/** The rules of the chosen Claim Category that a new claim is checked against. */
 export type CategoryRules = {
   label: string;
-  /** Per-claim cap in INR. null means no cap. */
   capAmount: number | null;
   taxable?: boolean;
 };
@@ -126,7 +121,6 @@ export function claimFieldErrors(
   return errors;
 }
 
-/** The first problem from claimFieldErrors, in form order. */
 export function firstClaimError(errors: ClaimFieldErrors): string | null {
   for (const field of CLAIM_FIELDS) {
     const message = errors[field];
@@ -135,7 +129,6 @@ export function firstClaimError(errors: ClaimFieldErrors): string | null {
   return null;
 }
 
-/** Returns the first problem with a new claim, or null when it can be filed. */
 export function claimInputError(
   input: ClaimInput,
   today: string,
@@ -144,7 +137,6 @@ export function claimInputError(
   return firstClaimError(claimFieldErrors(input, today, rules));
 }
 
-// ------------------------------------------------------------------ receipt size
 /** Vercel refuses a function request body above 4.5 MB. */
 export const VERCEL_REQUEST_LIMIT_BYTES = 4.5 * 1024 * 1024;
 /**
@@ -154,7 +146,6 @@ export const VERCEL_REQUEST_LIMIT_BYTES = 4.5 * 1024 * 1024;
 export const MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
 export const MAX_RECEIPT_LABEL = "3 MB";
 
-/** Base64 length of a file of the given size. */
 export function base64Length(bytes: number): number {
   return Math.ceil(bytes / 3) * 4;
 }
@@ -165,8 +156,6 @@ export function receiptSizeError(bytes: number): string | null {
   return null;
 }
 
-// ------------------------------------------------------------------ extra approval
-/** A claim above the configured amount needs one extra approval. null or 0 turns this off. */
 export function needsSecondApproval(
   amount: number,
   threshold: number | null | undefined,
@@ -176,7 +165,6 @@ export function needsSecondApproval(
   return Number(amount) > threshold;
 }
 
-/** What the decide call did: a final decision, or the first of two approvals. */
 export type DecisionOutcome = "approved" | "rejected" | "first_approved";
 
 export function decisionOutcome(result: {
@@ -196,7 +184,6 @@ export const DECISION_MESSAGE: Record<DecisionOutcome, string> = {
     "First approval recorded. Another approver must approve this claim too.",
 };
 
-/** Plain-English approval progress for a pending claim that needs two approvals, or null. */
 export function approvalProgress(claim: {
   status: string;
   needs_second_approval?: boolean | null;
@@ -208,7 +195,6 @@ export function approvalProgress(claim: {
     : "Needs 2 approvals";
 }
 
-// ------------------------------------------------------------------ possible duplicates
 export type DuplicateCandidate = {
   id: string;
   employee_id: string;
@@ -264,7 +250,6 @@ export function possibleDuplicates(
   return result;
 }
 
-/** Whether a new claim repeats one of the employee's earlier claims. */
 export function isPossibleDuplicate(
   candidate: Omit<DuplicateCandidate, "id" | "status" | "created_at">,
   earlierClaims: DuplicateCandidate[],
@@ -278,7 +263,6 @@ export function isPossibleDuplicate(
   return possibleDuplicates([...earlierClaims, probe]).has(probe.id);
 }
 
-// ------------------------------------------------------------------ "not migrated yet"
 type PgLike = { code?: string | null; message?: string | null } | null;
 
 /**
@@ -308,8 +292,6 @@ export const CLAIM_RULES_NOT_READY =
 export const CLAIM_EXTRAS_NOT_READY =
   "Bill number and vendor GSTIN can be saved once a pending system update is applied. Leave them empty and submit again.";
 
-// ------------------------------------------------------------------ payroll
-/** A claim as payroll sees it. */
 export type PayableClaim = {
   id: string;
   employee_id: string;
@@ -323,14 +305,12 @@ export type PayableClaim = {
   taxable?: boolean | null;
 };
 
-/** One itemised line stored on the payslip. */
 export type ReimbursementItem = {
   claim_id: string;
   amount: number;
   expense_date: string;
   category: string;
   description: string;
-  /** True when the claim's category is taxable: the amount is taxable pay and TDS applies. */
   taxable: boolean;
 };
 
@@ -404,7 +384,6 @@ export type ReceiptAttentionItem = {
   message: string;
 };
 
-/** Payroll attention items for approved claims whose receipt document has been archived. */
 export function receiptAttentionItems(
   claims: (PayableClaim & { employee_name?: string | null })[],
 ): ReceiptAttentionItem[] {
@@ -418,7 +397,7 @@ export function receiptAttentionItems(
     }));
 }
 
-/** Claim money, paise only when there are any (owner's choice): ₹2,000 or ₹2,000.50. */
+/** Claim money, paise only when there are any: ₹2,000 or ₹2,000.50. */
 export function formatClaimAmount(amount: number): string {
   return formatInr(amount, { decimals: "auto" });
 }

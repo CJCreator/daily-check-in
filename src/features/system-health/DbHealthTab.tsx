@@ -40,7 +40,6 @@ export function DbHealthTab({
     <QueryState query={dbHealthResult}>
       {(dbHealth) => (
         <div className="space-y-4">
-          {/* Status Summary Banner */}
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="surface p-3">
               <div className="text-xs font-medium text-muted-foreground">

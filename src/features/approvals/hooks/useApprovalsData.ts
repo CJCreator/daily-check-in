@@ -25,7 +25,6 @@ import { holdsAtLeast } from "@/lib/permissions";
 import type { Role } from "@/lib/roles";
 import { describeStages, type StagePeople } from "@/lib/stage-view";
 
-/** Loading and error state of the queries the approval lists are computed from. */
 export interface QueueState {
   isPending: boolean;
   isError: boolean;
@@ -145,7 +144,6 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     };
   }, [employees, roleRows, teams, managerLinks]);
 
-  // Memoized stage descriptions for each request to avoid recomputing on render
   const viewsMap = useMemo(() => {
     const map = new Map<string, ReturnType<typeof describeStages>>();
     for (const r of requests) {
@@ -176,7 +174,6 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     [viewsMap],
   );
 
-  // Pre-indexed coverage conflicts: teamId|date -> Set of employeeIds with leaves/requests
   const employeeTeamMap = useMemo(
     () => new Map(employees.map((e) => [e.id, e.team_id])),
     [employees],
@@ -214,7 +211,6 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     [employeeTeamMap, teamDateLeavesMap],
   );
 
-  // Pre-indexed monthly code counts for policy advisory warnings
   const monthlyCodeCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of monthRequests) {
@@ -279,7 +275,6 @@ export function useApprovalsData(hiddenIds: Set<string>) {
     leadTeamIds,
   ]);
 
-  // Filter out any items currently in deferred-commit undo window
   const visibleWaiting = useMemo(() => {
     return waiting.filter(({ request }) => !hiddenIds.has(request.id));
   }, [waiting, hiddenIds]);

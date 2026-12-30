@@ -6,7 +6,6 @@ import { Label } from "@/components/ui/label";
 import { useOnboardingMutations } from "@/features/onboarding/hooks/useOnboarding";
 import type { OnboardingSettingsRow } from "@/lib/onboarding-checklist.functions";
 
-/** Default probation length and reminder lead time. Editable only with policies.manage. */
 export function SettingsPanel({
   settings,
   canEdit,

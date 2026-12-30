@@ -74,7 +74,6 @@ function HomePage() {
     );
   }
 
-  // F55: a settled alumnus gets the vault instead of the work cockpit.
   if (isSettledAlumni) {
     return (
       <AppShell wide={true} title="Former employee">

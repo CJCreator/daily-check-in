@@ -18,12 +18,9 @@ export function isTransientAuthError(error: unknown): boolean {
 }
 
 type RetryOptions = {
-  /** Total tries including the first. */
   attempts?: number;
-  /** Delay before the second try; doubles each time. */
   baseDelayMs?: number;
   isTransient: (error: unknown) => boolean;
-  /** Injectable so tests do not wait. */
   sleep?: (ms: number) => Promise<void>;
 };
 

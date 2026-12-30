@@ -42,7 +42,6 @@ export function downloadTextFile(
   URL.revokeObjectURL(url);
 }
 
-/** Seed the itemized-deductions editor from a payslip. */
 export function initialCustomItems(payslip: Payslip): CustomDeductionItem[] {
   const existing: unknown = payslip.manual_deductions?.["itemized_deductions"];
   if (Array.isArray(existing) && existing.length > 0) {
@@ -178,7 +177,6 @@ export function buildPayrollRegisterGrid(
   return { header, dataRows };
 }
 
-/** Download the payroll register for a run as an .xlsx workbook. */
 export async function exportPayrollRegister(
   payslips: Payslip[],
   period: string,
@@ -220,12 +218,10 @@ export async function exportBankPayoutBatch(runId: string) {
   return res;
 }
 
-/** Cache key for a run's One-Time Earning lines. */
 export function oneTimeLinesQueryKey(runId: string) {
   return ["payroll", "one-time-lines", runId] as const;
 }
 
-/** Cache key for a run's payment batches. */
 export function paymentBatchesQueryKey(runId: string) {
   return ["payroll", "payment-batches", runId] as const;
 }
@@ -235,7 +231,6 @@ export function formatInr(amount: number): string {
   return sharedFormatInr(Number(amount ?? 0), { decimals: "auto" });
 }
 
-/** A pay period for display, for example "1 Nov 2026 – 30 Nov 2026". */
 export function formatPeriodRange(
   start: string | null | undefined,
   end: string | null | undefined,
@@ -243,7 +238,6 @@ export function formatPeriodRange(
   return `${formatDateIst(start)} – ${formatDateIst(end)}`;
 }
 
-/** A timestamp as an IST date and time, for example "1 Dec 2026, 3:45 pm IST". */
 export function formatIstDateTime(value: string | null | undefined): string {
   if (!value) return "";
   const d = new Date(value);
@@ -259,7 +253,6 @@ export function formatIstDateTime(value: string | null | undefined): string {
   }).format(d)} IST`;
 }
 
-/** Optimistic update of a payslip's deductions in the cached run payslips. */
 export function applyDeductionToPayslips(
   previous: Payslip[],
   payslipId: string,
@@ -309,7 +302,6 @@ export function applyDeductionToPayslips(
 const OVERLAP_REASON =
   "Another run covers the same dates. Remove the duplicate run first.";
 
-/** Why Finalize is off, in plain words. Null when it can be used. */
 export function finalizeBlockedReason(
   run: Pick<PayrollRun, "needs_recalc">,
   payslipCount: number,
@@ -323,7 +315,6 @@ export function finalizeBlockedReason(
   return null;
 }
 
-/** Why Publish is off, in plain words. Null when it can be used. */
 export function publishBlockedReason(hasConflicts: boolean): string | null {
   return hasConflicts ? OVERLAP_REASON : null;
 }

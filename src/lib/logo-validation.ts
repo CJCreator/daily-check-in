@@ -1,8 +1,4 @@
-/**
- * F104: Pure magic-byte and dimension validation for company logos.
- * Refuses SVG, GIF, WebP, executables, or renamed text files.
- * Enforces size <= 1 MB and dimensions 64px - 1024px.
- */
+/** Magic-byte and dimension validation for PNG/JPEG company logos (<= 1 MB, 64–1024px). */
 
 interface LogoValidationResult {
   format: "png" | "jpeg";
@@ -12,7 +8,7 @@ interface LogoValidationResult {
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_SIZE_BYTES = 1024 * 1024; // 1 MB
+const MAX_SIZE_BYTES = 1024 * 1024;
 const MIN_DIMENSION = 64;
 const MAX_DIMENSION = 1024;
 
@@ -31,10 +27,8 @@ export function validateLogoBytes(bytes: Uint8Array): LogoValidationResult {
     );
   }
 
-  // Check PNG
   const isPng = PNG_SIGNATURE.every((b, i) => bytes[i] === b);
 
-  // Check JPEG
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 
   if (!isPng && !isJpeg) {
@@ -62,10 +56,7 @@ export function validateLogoBytes(bytes: Uint8Array): LogoValidationResult {
         continue;
       }
       const marker = bytes[offset + 1];
-      // SOF0 (0xC0), SOF1 (0xC1), SOF2 (0xC2), SOF3 (0xC3),
-      // SOF5 (0xC5), SOF6 (0xC6), SOF7 (0xC7),
-      // SOF9 (0xC9), SOF10 (0xCA), SOF11 (0xCB),
-      // SOF13 (0xCD), SOF14 (0xCE), SOF15 (0xCF)
+      // SOF0-SOF15 markers (excluding DHT 0xC4, JPG 0xC8, DAC 0xCC)
       if (
         marker &&
         marker >= 0xc0 &&

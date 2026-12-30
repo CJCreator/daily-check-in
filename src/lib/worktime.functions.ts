@@ -16,24 +16,7 @@ import {
 } from "@/lib/worktime";
 import { dbError } from "@/lib/user-message";
 
-/** The service-role client, or the caller's own client when no service credentials are set. */
 type Db = SupabaseClient<Database>;
-
-async function admin(fallback?: Db): Promise<Db> {
-  if (
-    !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
-    !process.env["SUPABASE_URL"]
-  ) {
-    if (fallback) return fallback;
-  }
-  try {
-    const mod = await import("@/integrations/supabase/client.server");
-    return mod.supabaseAdmin;
-  } catch (err) {
-    if (fallback) return fallback;
-    throw err;
-  }
-}
 
 async function myContext(supabase: Db, userId: string) {
   const [
@@ -137,7 +120,6 @@ export async function checkInWorkSessionCore(
     throw new Error(boundsMessage);
   }
 
-  // One check-in per day: today's row is the only session this can use.
   const todaySession = await findSessionOnDay(db, employee.id, today);
   if (todaySession) {
     if (!todaySession.check_out_at) {
@@ -400,7 +382,6 @@ export async function checkOutWorkSessionCore(
 
   if (sessionErr) throw dbError(sessionErr, "Could not update work sessions.");
 
-  // Worked minutes are now set, so evaluate the comp-off credit for the session's day.
   const { creditCompOffForSession } = await import("@/lib/worktime.server");
   // The day is already closed, so a failed credit is logged, not shown as a failed check-out.
   try {
@@ -415,7 +396,6 @@ export async function checkOutWorkSessionCore(
   return { ok: true as const, workedMinutes: Math.max(0, worked), breakTotal };
 }
 
-/** Check-in / Start Shift from work clock or mark screen */
 export const checkInWorkSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -431,7 +411,8 @@ export const checkInWorkSession = createServerFn({ method: "POST" })
       throw new Error("Your account isn't linked to an employee record.");
     }
 
-    const db = await admin(supabase);
+    const { admin } = await import("@/lib/server-utils.server");
+    const db = await admin();
     return await checkInWorkSessionCore(
       db,
       employee,
@@ -442,7 +423,6 @@ export const checkInWorkSession = createServerFn({ method: "POST" })
     );
   });
 
-/** Start a break or lunch */
 export const startWorkBreak = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { kind: BreakKind; note?: string | null }) => {
@@ -461,11 +441,11 @@ export const startWorkBreak = createServerFn({ method: "POST" })
       throw new Error("Your account isn't linked to an employee record.");
     }
 
-    const db = await admin(supabase);
+    const { admin } = await import("@/lib/server-utils.server");
+    const db = await admin();
     return await startWorkBreakCore(db, employee, data.kind, data.note);
   });
 
-/** End an active break or lunch */
 export const endWorkBreak = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((_input?: unknown) => ({}))
@@ -476,11 +456,11 @@ export const endWorkBreak = createServerFn({ method: "POST" })
       throw new Error("Your account isn't linked to an employee record.");
     }
 
-    const db = await admin(supabase);
+    const { admin } = await import("@/lib/server-utils.server");
+    const db = await admin();
     return await endWorkBreakCore(db, employee);
   });
 
-/** Check out and close day's work session */
 export const checkOutWorkSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((_input?: unknown) => ({}))
@@ -491,6 +471,7 @@ export const checkOutWorkSession = createServerFn({ method: "POST" })
       throw new Error("Your account isn't linked to an employee record.");
     }
 
-    const db = await admin(supabase);
+    const { admin } = await import("@/lib/server-utils.server");
+    const db = await admin();
     return await checkOutWorkSessionCore(db, employee);
   });

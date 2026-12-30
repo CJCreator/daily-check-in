@@ -1,5 +1,5 @@
 /**
- * Two-Step Sign-In (CONTEXT.md): sign-in with a password plus a code from an
+ * Two-Step Sign-In: sign-in with a password plus a code from an
  * authenticator app. Mandatory for HR and Admin roles, optional for everyone else.
  *
  * Built on Supabase's own TOTP factors (supabase.auth.mfa.*). A session that has
@@ -11,7 +11,6 @@
  */
 import { hasRole, type Role } from "@/lib/roles";
 
-/** Roles that may not open any signed-in page without Two-Step Sign-In. */
 const TWO_STEP_REQUIRED_ROLES: readonly Role[] = ["hr_admin", "admin"];
 
 /**
@@ -46,7 +45,6 @@ export function decideTwoStep(input: {
   return "allow";
 }
 
-/** Plain-English message used when a server-side check refuses a password-only session. */
 export const TWO_STEP_REQUIRED_MESSAGE =
   "Two-Step Sign-In is required for HR and Admin. Sign in again and enter the code from your authenticator app.";
 

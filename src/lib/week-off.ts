@@ -1,5 +1,5 @@
 /**
- * One week-off resolver (spec 4.5, bug L8). Pure: callers pass the
+ * One week-off resolver. Pure: callers pass the
  * week-off columns of `salary_rules` (team rows plus the company row).
  * Pattern math lives in `isWeekOff` in ./payroll.
  */
@@ -57,7 +57,6 @@ export function resolveWeekOffRule(
   };
 }
 
-/** True when `date` (YYYY-MM-DD) is a scheduled week-off for the employee. */
 export function resolveWeekOff(
   employee: { team_id: string | null },
   date: string,
@@ -67,7 +66,6 @@ export function resolveWeekOff(
   return isWeekOff(date, rule.pattern, rule.customDays);
 }
 
-/** A day test for one employee, for helpers that take a predicate. */
 export function weekOffTest(
   employee: { team_id: string | null },
   rules: WeekOffRuleRow[],
@@ -75,7 +73,6 @@ export function weekOffTest(
   return (iso) => resolveWeekOff(employee, iso, rules);
 }
 
-/** A day test for the company default (no employee team). */
 export function companyWeekOffTest(
   rules: WeekOffRuleRow[],
 ): (iso: string) => boolean {

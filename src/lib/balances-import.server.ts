@@ -1,8 +1,7 @@
 /**
- * Phase 7 step 2: server side of the opening-balance import. Loads what the pure validator needs,
- * produces the preview (no writes), commits one chunk at a time through the audited
- * `adjustLeaveBalance` path, and writes the batch summary audit row. Permission checks live in
- * the server functions; every function here takes the database as an argument.
+ * Server side of the opening-balance import. Loads validation context, previews
+ * without writes, commits chunks through `adjustLeaveBalance`, and writes the
+ * batch summary audit row. Permission checks live in the server functions.
  */
 
 import type {
@@ -88,7 +87,6 @@ async function loadEmployees(db: Db): Promise<EmployeeRef[]> {
   }));
 }
 
-/** Leave codes with a leave rule or any balance row: the codes that keep a balance. */
 async function loadCodes(db: Db): Promise<CodeRef[]> {
   const { data: codes, error } = await db
     .from("attendance_codes")
@@ -187,7 +185,6 @@ export async function loadValidationContext(
   return { employees, codes, balances, currentYear };
 }
 
-/** The preview: every row validated, current and resulting balance shown, nothing written. */
 export async function previewBalancesImport(
   db: Db,
   rows: RawImportRow[],
@@ -295,7 +292,6 @@ export async function commitBalancesChunk(
   return results;
 }
 
-/** One batch-level audit row for the whole import. `written` is counted from the audit log. */
 export async function finishBalancesImport(
   db: Db,
   input: {
@@ -351,7 +347,6 @@ type TemplateData = {
   codes: { short_code: string; label: string }[];
 };
 
-/** Active employees and the leave codes that keep a balance, for the template download. */
 export async function loadTemplateData(
   db: Db,
   year: number,

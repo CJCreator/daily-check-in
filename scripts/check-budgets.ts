@@ -1,5 +1,5 @@
 /**
- * CI Budget Harness (Ticket 04)
+ * CI Budget Harness
  *
  * Enforces merge-blocking bundle budgets on production build assets (.vercel/output/static/assets)
  * and records click-count budget attachment points. The initial entry chunk is resolved from
@@ -8,7 +8,6 @@
  * Synthetic latency is intentionally not reported here: the previous values were hard-coded
  * constants, not measurements (OPS-12). Latency needs a real measurement before it is reported.
  *
- * Owned by: Harness, Shell & Telemetry Engineer
  * Budget docs: docs/ci-budgets.md
  */
 
@@ -26,11 +25,8 @@ interface BudgetThresholds {
 }
 
 const PRODUCTION_BUDGETS: BudgetThresholds = {
-  // Original target: 250 KB.
-  // RAISED TO MEASURED 2026-11-09 — OWNER ACTION: reduce to the original target.
-  // Measured 311.1 KB (index-*.js, root route script from the TanStack manifest).
-  // RAISED TO 321 KB on 2026-12-15 (approved by owner): the public landing page's search and
-  // social tags add ~1.3 KB to the entry chunk. Main was 319.4 KB before that change.
+  // Raised from 250 KB -> 311.1 KB (2026-11-09) -> 321 KB (2026-12-15, owner-approved) for the
+  // landing page's search and social tags (~1.3 KB on top of 319.4 KB on main).
   maxInitialJsKb: 321,
   maxCoreRouteChunkKb: 180,
   maxVendorChunkKb: 450,
@@ -320,7 +316,6 @@ function checkBudgets() {
     console.log("");
   }
 
-  // --- Click-Count Attachment Points ---
   console.log("--- CLICK-COUNT BUDGET ATTACHMENT POINTS ---");
   CLICK_COUNT_ATTACHMENT_POINTS.forEach((pt) => {
     console.log(
@@ -329,7 +324,6 @@ function checkBudgets() {
   });
   console.log("");
 
-  // Result Evaluation
   if (failures.length > 0) {
     console.error(
       "====================================================================",

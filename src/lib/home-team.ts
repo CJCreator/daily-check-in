@@ -1,7 +1,6 @@
 import { holdsAtLeast, type RoleKey } from "@/lib/permissions";
 import type { TodayPersonStatus } from "@/lib/today-roster";
 
-/** Sort key for the Team roster: people who still need a mark come first. */
 const KIND_RANK: Record<TodayPersonStatus["kind"], number> = {
   unmarked: 0,
   marked: 1,
@@ -9,7 +8,6 @@ const KIND_RANK: Record<TodayPersonStatus["kind"], number> = {
   week_off: 2,
 };
 
-/** One roster: unmarked people first, then marked, then week-off/holiday; each group by name. */
 export function orderRoster(
   statuses: readonly TodayPersonStatus[],
 ): TodayPersonStatus[] {
@@ -30,10 +28,7 @@ interface BulkMarkPlan {
   people: BulkMarkPerson[];
 }
 
-/**
- * The people a bulk mark will touch: only those still unmarked AND selected, in roster order. Anyone
- * who got marked in the meantime is dropped so the confirmation never lists a stale person.
- */
+/** Only unmarked AND selected people in roster order (drops anyone marked since selection). */
 export function buildBulkMarkPlan(
   unmarked: readonly BulkMarkPerson[],
   selectedIds: ReadonlySet<string>,
@@ -48,7 +43,7 @@ export function buildBulkMarkPlan(
   };
 }
 
-/** Splits items into consecutive chunks of at most `size`, so each batch call stays under the server's cell limit. */
+/** Chunks stay under the server's batch cell limit. */
 export function chunkForBatch<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size)
@@ -56,10 +51,8 @@ export function chunkForBatch<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-/** Deep link to one request on the approvals page. */
 export const approvalRequestSearch = (id: string) => ({ request: id });
 
-/** Permission-based: anyone who can approve requests or correct attendance for at least a team. */
 export function canSeeTeamBlock(roles: readonly RoleKey[]): boolean {
   return (
     holdsAtLeast(roles, "request.approve", "team") ||

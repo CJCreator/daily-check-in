@@ -43,7 +43,6 @@ function cleanRows(input: ValidateInput): ValidateInput {
   };
 }
 
-/** Reason stored on every revision a bulk upload writes. */
 const BULK_REASON = "Bulk salary upload";
 
 export type Person = {
@@ -54,9 +53,7 @@ export type Person = {
   active: boolean;
   teamId: string | null;
   joinDate: string | null;
-  /** employees.base_salary. */
   baseSalary: number | null;
-  /** The latest dated salary revision, if there is one. */
   latestRevision: { effectiveFrom: string; baseSalary: number } | null;
 };
 export type People = {
@@ -118,9 +115,6 @@ export async function loadPeople(
   return { byEmail, byCode };
 }
 
-/**
- * Who this person may change base salary for: restricted strictly to HR / Admin.
- */
 type Scope = { all: boolean; teamIds: string[] };
 
 async function salaryScope(
@@ -140,11 +134,8 @@ export type Resolved = {
   employeeId: string;
   name: string;
   baseSalary: number;
-  /** Salary on file when the row was checked: latest revision, else employees.base_salary. */
   currentSalary: number | null;
-  /** employees.base_salary when the row was checked. */
   storedBaseSalary: number | null;
-  /** The date the new amount takes effect (YYYY-MM-DD). */
   effectiveFrom: string;
 };
 type BulkRow = Pick<
@@ -268,14 +259,12 @@ export function checkRow(
 }
 
 export type SalaryRowDeps = {
-  /** Saves a dated revision (checked, one transaction). Throws with a user message on refusal. */
   recordRevision: (args: {
     employeeId: string;
     newBaseSalary: number;
     effectiveFrom: string;
     reason: string;
   }) => Promise<unknown>;
-  /** Sets employees.base_salary alone, for a row whose amount did not change. */
   setBaseSalary: (employeeId: string, baseSalary: number) => Promise<void>;
 };
 
@@ -326,8 +315,6 @@ export const validateSalaryBatch = createServerFn({ method: "POST" })
           data: row,
           status: Object.keys(errors).length ? "invalid" : "valid",
           errors,
-          // Only HR / Admin reach this point (salaryScope), so showing the
-          // current salary here exposes nothing the Employees screen does not.
           currentSalary,
         };
       });
@@ -434,7 +421,6 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "Could not load bulk upload rows.");
     if (!rows?.length) throw new Error("There is nothing left to update.");
 
-    // Re-check against the live records right before writing anything.
     const people = await loadPeople(supabaseAdmin);
     const seen = new Set<string>();
     const today = getTodayInIst();
@@ -466,7 +452,6 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
       }
     }
 
-    // The same checked path as the Employees screen, so the revision lands in payroll history.
     const { recordSalaryRevisionCore, defaultSalaryRevisionDeps } =
       await import("@/lib/employee.functions");
     const revisionDeps = await defaultSalaryRevisionDeps();
@@ -561,8 +546,6 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
         createdCount: created.length,
         failedCount: failed.length,
         employeeIds: created.map((c) => c.employeeId),
-        // Old and new monthly base salary (rupees) per person, so the audit
-        // trail shows what actually changed.
         changes: created.map((c) => ({
           employeeId: c.employeeId,
           oldSalary: c.oldSalary,

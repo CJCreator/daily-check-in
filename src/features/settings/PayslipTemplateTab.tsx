@@ -189,7 +189,6 @@ export function PayslipTemplateTab({
         </div>
       </div>
 
-      {/* Live Letterhead Preview */}
       <div className="surface p-5 text-card-foreground space-y-3">
         <div className="border-b pb-3">
           <h2 className="text-sm font-semibold text-foreground">

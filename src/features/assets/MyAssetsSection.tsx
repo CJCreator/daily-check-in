@@ -4,7 +4,6 @@ import { formatDateIst } from "@/lib/format";
 
 import { useMyAssets } from "./useAssets";
 
-/** Read-only list of the signed-in employee's company assets. */
 export function MyAssetsSection() {
   const query = useMyAssets();
   return (

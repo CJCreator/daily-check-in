@@ -41,14 +41,12 @@ export type Actor = { userId: string; permissions: ActorPermissions };
 export type Target = { userId: string; employeeId: string };
 
 type RoleChangeResult = {
-  /** False when the person already held (or already lacked) the role. */
   changed: boolean;
   warnings: RoleChangeWarning[];
   previousRoles: Role[];
   roles: Role[];
 };
 
-/** A refused change. `code` lets the screen react; `message` is safe to show. */
 export class RoleChangeError extends Error {
   constructor(
     message: string,
@@ -59,7 +57,6 @@ export class RoleChangeError extends Error {
   }
 }
 
-/** The org-scope permissions this module reads from the caller. */
 export const ACCESS_PERMISSIONS: readonly PermissionKey[] = [
   "roles.assign",
   "teams.manage",
@@ -86,7 +83,6 @@ export async function loadRoleActor(
   return { userId, permissions };
 }
 
-/** The employee record behind a user id, for server functions that are handed a user id. */
 export async function resolveRoleTarget(
   db: AdminClient,
   userId: string,
@@ -101,8 +97,6 @@ export async function resolveRoleTarget(
     throw new RoleChangeError("That employee was not found.", "not_found");
   return { userId, employeeId: data.id as string };
 }
-
-/* ---------------------------------------------------------------- role rows */
 
 /**
  * "blocked" is the last active Admin, "blocked_hr" the last active HR Admin. The names keep the
@@ -193,8 +187,6 @@ async function putBack(store: RoleRowStore, userId: string, role: Role) {
   );
 }
 
-/* ------------------------------------------------------------------ loading */
-
 type EmployeeRow = EmployeeStanding & {
   id: string;
   user_id: string | null;
@@ -228,8 +220,6 @@ async function loadRoles(db: AdminClient, userId: string): Promise<Role[]> {
   return (data ?? []).map((r: { role: Role }) => r.role);
 }
 
-/* -------------------------------------------------------------------- audit */
-
 async function auditCritical(
   db: AdminClient,
   entry: {
@@ -242,8 +232,6 @@ async function auditCritical(
 ): Promise<void> {
   await recordAuditLog(db, entry, { critical: true });
 }
-
-/* -------------------------------------------------------------------- grant */
 
 export async function grantRole(
   db: AdminClient,
@@ -305,8 +293,6 @@ export async function grantRole(
   }
   return { changed: true, warnings: [], previousRoles, roles };
 }
-
-/* ------------------------------------------------------------------- revoke */
 
 export async function revokeRole(
   db: AdminClient,
@@ -415,8 +401,6 @@ export async function revokeRole(
   }
   return { changed: true, warnings: verdict.warnings, previousRoles, roles };
 }
-
-/* ------------------------------------------------------------ manager teams */
 
 type ManagerTeamChange = { managerEmployeeId: string; teamId: string };
 

@@ -2,11 +2,6 @@ import { daysInMonth, isoDate } from "./month";
 import { companyWeekOffTest } from "./week-off";
 
 /**
- * Single source of truth for attendance categories, day weights and the
- * payable-days formula. Change the rules here and every screen follows.
- */
-
-/**
  * The only payroll treatments the payroll engine understands. A code whose treatment is not in
  * this list is paid as loss of pay, so migrations and settings must never introduce another
  * value (tests/unit/migration-payroll-treatments.test.ts enforces it for migrations).
@@ -29,7 +24,7 @@ export type AttendanceCode = {
   archived: boolean;
   sort_order: number;
   payroll_treatment?: PayrollTreatment;
-  /** F17: whether an employee may 1-tap/brush this code onto their own day. */
+  /** Whether an employee may 1-tap/brush this code onto their own day. */
   self_punchable?: boolean;
 };
 
@@ -73,7 +68,6 @@ export const CODE_CATEGORY: Record<string, Category> = {
   LWP: "other",
 };
 
-/** Day value of a code. Half-day codes count as 0.5 of a day. */
 export const CODE_WEIGHT: Record<string, number> = {
   HCL: 0.5,
   INC: 0.5,
@@ -84,7 +78,6 @@ export type CodeTreatmentMap = Record<
   { treatment?: PayrollTreatment; weight?: number; category?: Category }
 >;
 
-/** Categories that count towards Total Payable Days. */
 export const PAYABLE_CATEGORIES: Category[] = [
   "present",
   "paid_holiday",
@@ -102,7 +95,6 @@ export function weightOf(shortCode: string): number {
   return CODE_WEIGHT[shortCode] ?? 1;
 }
 
-/** Day weight for a code, honouring a configured treatment map's override first. */
 export function weightFor(
   shortCode: string,
   treatmentMap?: CodeTreatmentMap,
@@ -138,9 +130,7 @@ const EMPTY: Summary = {
 
 /**
  * Total Payable Days = Present + Paid Holiday + Week Off + On Duty/WFH + Comp-off + Casual Leave.
- * Late arrivals and excess unaccrued leave are docked via Loss of Pay.
- *
- * F1: Reads configured payroll_treatment from attendance_codes when provided.
+ * Reads configured payroll_treatment from attendance_codes when provided.
  */
 export function summarize(
   shortCodes: string[],
@@ -255,7 +245,7 @@ export function contrastText(hex: string): string {
 }
 
 /**
- * F84: Derived count of unmarked past working days in the given month before today.
+ * Derived count of unmarked past working days in the given month before today.
  * `isWeekOffDay` comes from resolveWeekOff (week-off.ts); with no rules it is the five-day week.
  */
 export function countUnmarkedPastWorkingDays(
@@ -280,7 +270,7 @@ export function countUnmarkedPastWorkingDays(
 }
 
 /**
- * F84: Format short display code for rolling timeline item.
+ * Format short display code for rolling timeline item.
  * Renders "WO" for scheduled week-offs and "·" for unmarked past working days.
  */
 export function formatRollingDayCode(
@@ -296,9 +286,6 @@ export function formatRollingDayCode(
   return "—";
 }
 
-/* ------------------------------------------------------- leave request groups */
-
-/** The fields of a leave request that decide whether two day-rows belong to one application. */
 export type GroupableRequest = {
   id: string;
   employee_id: string;
@@ -312,13 +299,10 @@ export type GroupableRequest = {
 };
 
 export type LeaveRequestGroup<T extends GroupableRequest> = {
-  /** Stable key: the id of the earliest day in the group. */
   key: string;
   startDate: string;
   endDate: string;
-  /** Number of request rows (working days) in the group. */
   days: number;
-  /** Rows in ascending date order. */
   requests: T[];
   ids: string[];
 };
@@ -389,7 +373,6 @@ export function groupLeaveRequests<T extends GroupableRequest>(
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 }
 
-/** "2026-10-26" or "2026-10-26 to 2026-10-28". */
 export function formatDateRange(startDate: string, endDate: string): string {
   return startDate === endDate ? startDate : `${startDate} to ${endDate}`;
 }

@@ -20,10 +20,6 @@ export type StatusTone =
   "neutral" | "success" | "warning" | "info" | "destructive";
 export type StatusIntent = StatusTone | "danger";
 
-/**
- * Every tone uses the v2 semantic tokens from styles.css (tint /10, border /30,
- * text via the *-text token), so light and dark themes need no dark: overrides.
- */
 export const INTENT_STYLES: Record<StatusTone, string> = {
   neutral: "bg-muted border-border text-muted-foreground",
   success: "bg-success/10 border-success/30 text-success-text",
@@ -37,8 +33,8 @@ function normalizeTone(intent: StatusIntent): StatusTone {
 }
 
 /**
- * Default leading icon per intent — satisfies CONTEXT.md:276 dual-channel requirement.
- * Terminal-status icons (approved ✓, rejected ✗, etc.) from getTerminalIcon take precedence.
+ * Default leading icon per intent. Terminal-status icons (approved ✓, rejected ✗, etc.)
+ * from getTerminalIcon take precedence.
  */
 export const INTENT_ICONS: Record<StatusTone, React.ReactNode> = {
   neutral: <Clock className="size-3 shrink-0" aria-hidden="true" />,
@@ -52,37 +48,31 @@ export const CANONICAL_STATUS_MAP: Record<
   string,
   { intent: StatusIntent; label: string }
 > = {
-  // Leave request workflow statuses
   applied: { intent: "warning", label: "Applied" },
   approved: { intent: "success", label: "Approved" },
   rejected: { intent: "destructive", label: "Rejected" },
   withdrawn: { intent: "neutral", label: "Withdrawn" },
 
-  // Stage & escalation milestones
   escalated_to_admin: { intent: "warning", label: "Escalated to HR / Admin" },
   skipped: { intent: "neutral", label: "Skipped" },
   auto_approved: { intent: "success", label: "Auto-approved" },
   overdue: { intent: "destructive", label: "Overdue" },
   in_review: { intent: "info", label: "In review" },
 
-  // Payroll run lifecycle & prerequisites
   draft: { intent: "warning", label: "Draft" },
   finalized: { intent: "info", label: "Finalized" },
   published: { intent: "success", label: "Published" },
   missing_salary: { intent: "warning", label: "Missing salary" },
   pending_leave: { intent: "warning", label: "Pending leave" },
 
-  // Account / Employee lifecycle
   active: { intent: "neutral", label: "Active" },
   pending_first_login: { intent: "warning", label: "Pending first login" },
   offboarded: { intent: "destructive", label: "Former employee" },
 
-  // Holiday designations
   mandatory: { intent: "success", label: "Company holiday" },
   company: { intent: "success", label: "Company holiday" },
   optional: { intent: "neutral", label: "Optional holiday" },
 
-  // Override markers
   skip_level_override: { intent: "info", label: "Skip-level override" },
   skip_level_rejected: { intent: "destructive", label: "Skip-level rejected" },
   skip_level_override_rejected: {
@@ -90,11 +80,9 @@ export const CANONICAL_STATUS_MAP: Record<
     label: "Skip-level rejected",
   },
 
-  // Attendance method markers
   approval_required: { intent: "warning", label: "Approval required" },
   direct_checkin: { intent: "neutral", label: "Direct check-in" },
 
-  // Core attendance codes
   P: { intent: "success", label: "Present" },
   WFH: { intent: "info", label: "Work from home" },
   CL: { intent: "warning", label: "Casual leave" },
@@ -158,7 +146,6 @@ export function StatusChip({
     tone ?? variant ?? mapped?.intent ?? "neutral",
   );
   const displayLabel = label ?? (code ? code : (mapped?.label ?? status ?? ""));
-  // Priority: explicit icon prop > terminal status icon > intent default icon
   const terminalIcon = getTerminalIcon(status);
   const resolvedIcon = hideIcon
     ? null

@@ -1,23 +1,14 @@
 /**
- * Canonical Query Keys and Invalidation Strategy (Ticket 10 & Ticket 32)
+ * Canonical Query Keys and Invalidation Strategy
  *
  * Single source of truth for all TanStack Query cache keys across the application.
- * Replaces unstructured string arrays with type-safe hierarchical key factories,
- * documents cache lifecycles (TTLs), and specifies explicit mutation invalidation rules.
  */
 
-/**
- * Standard Cache TTL Policies
- */
-export const REFERENCE_DATA_TTL_MS = 5 * 60 * 1000; // 5 minutes: Codes, holidays, rules, company profile
-export const USER_SESSION_TTL_MS = 60 * 1000; // 1 minute: User roles & identity
-export const DYNAMIC_DATA_TTL_MS = 0; // Immediate revalidation: Requests, punches, approvals
+export const REFERENCE_DATA_TTL_MS = 5 * 60 * 1000; // Codes, holidays, rules, company profile
+export const USER_SESSION_TTL_MS = 60 * 1000; // User roles & identity
+export const DYNAMIC_DATA_TTL_MS = 0; // Requests, punches, approvals
 
-/**
- * Type-safe query key factories
- */
 export const queryKeys = {
-  // Authentication & Identity (Scoped to authenticated session)
   me: () => ["me"] as const,
   roles: () => ["all-roles"] as const,
   isSkipLevelOverrider: (employeeId?: string | null) =>
@@ -27,7 +18,6 @@ export const queryKeys = {
   managerLinks: () => ["manager-links"] as const,
   signupOpen: () => ["signup-open"] as const,
 
-  // Reference Data (Cached with 5-minute TTL)
   companyProfile: () => ["company_profile"] as const,
   codes: () => ["codes"] as const,
   codeUsage: (codeIds: string[]) =>
@@ -40,7 +30,6 @@ export const queryKeys = {
   policyWarningThresholds: () => ["policy-warning-thresholds"] as const,
   locations: () => ["locations"] as const,
 
-  // Attendance Entries (Scoped by month and/or employee)
   entries: {
     all: () => ["entries"] as const,
     month: (month: string, employeeId?: string | null) =>
@@ -48,7 +37,6 @@ export const queryKeys = {
     day: (date: string) => ["entries", "day", date] as const,
   },
 
-  // Leave Requests & Approvals
   requests: {
     all: () => ["requests"] as const,
     mine: (employeeId?: string | null) =>
@@ -60,7 +48,6 @@ export const queryKeys = {
     details: (requestId: string) => ["requests", "detail", requestId] as const,
   },
 
-  // Payroll & Payslips
   payrollRuns: () => ["payroll-runs"] as const,
   payrollBlockers: (runId?: string | null) =>
     ["payroll-blockers", runId ?? "none"] as const,
@@ -80,7 +67,6 @@ export const queryKeys = {
       ] as const,
   },
 
-  // Leave Balances, Comp-off Credits & Scheduled Jobs
   leaveBalances: Object.assign(
     (employeeId?: string | null) =>
       employeeId
@@ -102,10 +88,8 @@ export const queryKeys = {
   scheduledJobRuns: () => ["cron-scheduled-job-runs"] as const,
   latestCronRun: (jobName: string) => ["cron-latest", jobName] as const,
 
-  // Notifications
   notifications: () => ["notifications"] as const,
 
-  // Documents
   documents: Object.assign(() => ["employee-documents"] as const, {
     all: () => ["employee-documents"] as const,
     types: () => ["document-types"] as const,
@@ -115,7 +99,6 @@ export const queryKeys = {
     expiring: () => ["expiring-documents"] as const,
   }),
 
-  // Onboarding
   onboarding: Object.assign(() => ["onboarding-tasks"] as const, {
     tasks: (owner: string = "all") => ["onboarding-tasks", owner] as const,
     allTasks: () => ["onboarding-tasks"] as const,
@@ -124,7 +107,6 @@ export const queryKeys = {
     settings: () => ["onboarding-settings"] as const,
   }),
 
-  // Reimbursements
   reimbursements: Object.assign(() => ["reimbursements"] as const, {
     all: (status?: string | null, employeeId?: string | null) =>
       status !== undefined || employeeId !== undefined
@@ -140,13 +122,11 @@ export const queryKeys = {
     categories: () => ["reimbursement-categories"] as const,
   }),
 
-  // Statutory
   statutory: {
     baseSalaries: () => ["base-salaries"] as const,
     details: () => ["statutory-details"] as const,
   },
 
-  // Worktime / Timekeeping
   worktime: {
     shiftSettings: () => ["work-shift-settings"] as const,
     sessionsAll: () => ["work-sessions"] as const,
@@ -165,36 +145,8 @@ export const queryKeys = {
       ["work-breaks", date, [...sessionIds].sort().join(",")] as const,
   },
 
-  // Tax Declarations
   taxDeclaration: (financialYear?: string, employeeId?: string | null) =>
     financialYear
       ? (["tax-declaration", financialYear, employeeId || "me"] as const)
       : (["tax-declaration"] as const),
 } as const;
-
-/**
- * Cache Invalidation Guidelines:
- *
- * 1. Punching / Marking Attendance:
- *    - Invalidate `queryKeys.entries.month(month, employeeId)`
- *    - Invalidate `queryKeys.entries.day(date)`
- *    - Do NOT invalidate reference queries (codes, holidays)
- *
- * 2. Submitting / Withdrawing Leave Request:
- *    - Invalidate `queryKeys.requests.mine(employeeId)`
- *    - Invalidate `queryKeys.requests.queue()`
- *    - Invalidate `queryKeys.entries.month(month, employeeId)`
- *
- * 3. Approving / Rejecting Request:
- *    - Invalidate `queryKeys.requests.queue()`
- *    - Invalidate `queryKeys.requests.mine(employeeId)`
- *    - Invalidate `queryKeys.entries.month(...)` for target employee
- *    - Invalidate `queryKeys.leaveBalances()`
- *
- * 4. Payroll Run Generation / Finalization:
- *    - Invalidate `queryKeys.payrollRuns()`
- *    - Invalidate `queryKeys.payslips.run(runId)`
- *
- * 5. Sign Out / Session Switch:
- *    - `queryClient.clear()` to prevent any stale permission leaks across logins
- */

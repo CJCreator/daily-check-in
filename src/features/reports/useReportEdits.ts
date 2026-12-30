@@ -45,7 +45,6 @@ function optimisticRow(
   };
 }
 
-/** Edit state and write paths for the report: single-cell undo queue and bulk edit. */
 export function useReportEdits({
   month,
   me,
@@ -158,7 +157,6 @@ export function useReportEdits({
       const previousCodeId = previousRow?.code_id ?? null;
       const userId = me?.userId;
 
-      // Optimistic patch: the day shows the new code at once.
       patchEntriesCache(
         employeeId,
         date,
@@ -283,7 +281,6 @@ export function useReportEdits({
     setBulkProgress(null);
   }
 
-  /** Apply one code (or clear) to every selected cell in a single batch server function call. */
   async function applyBulk(codeId: string | null) {
     const keys = Array.from(selected);
     const reason = bulkReason.trim();
@@ -300,8 +297,6 @@ export function useReportEdits({
     await queryClient.cancelQueries({ queryKey: entriesKey });
     const previous = queryClient.getQueryData<AttendanceEntry[]>(entriesKey);
 
-    // Optimistic update: drop the selected days (both halves) and add one full-day row each.
-    // Everyone else's rows stay.
     if (previous) {
       const selectedKeys = new Set(keys);
       const kept = previous.filter(

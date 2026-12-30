@@ -1,7 +1,6 @@
 /**
- * HR letters (WP 6.4): pure logic shared by the server functions and the screen. Template
- * placeholders look like {{employee_name}}. An unknown placeholder, a missing value or a salary
- * placeholder without salary access is an error: a letter never prints "{{x}}" or a blank.
+ * Pure HR letter template helpers. Unknown placeholders, missing values, or salary
+ * placeholders without salary access are errors (never prints "{{x}}" or a blank).
  */
 
 export const LETTER_TYPES = [
@@ -51,7 +50,6 @@ export function isLetterType(value: unknown): value is LetterType {
 
 export type PlaceholderInfo = { label: string; salary?: boolean };
 
-/** Every placeholder a template may use, with a label for error messages and the editor. */
 export const LETTER_PLACEHOLDERS = {
   employee_name: { label: "Employee name" },
   employee_code: { label: "Employee code" },
@@ -77,7 +75,6 @@ export const SALARY_PLACEHOLDERS: PlaceholderKey[] = (
 
 const PLACEHOLDER_PATTERN = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
-/** The distinct placeholder names used in a template body, in order of first use. */
 export function extractPlaceholders(body: string): string[] {
   const found: string[] = [];
   for (const m of body.matchAll(PLACEHOLDER_PATTERN)) {
@@ -95,7 +92,6 @@ type TemplateCheck =
   | { ok: true; placeholders: PlaceholderKey[]; usesSalary: boolean }
   | { ok: false; error: string; unknown: string[] };
 
-/** Pure template validator: fails loudly on unknown placeholders and stray braces. */
 export function validateTemplate(body: string): TemplateCheck {
   if (!body.trim())
     return { ok: false, error: "The letter text is empty.", unknown: [] };
@@ -133,10 +129,6 @@ export type LetterVariables = Partial<
 
 type RenderOptions = { canViewSalary: boolean };
 
-/**
- * Fills a template. Throws an Error with a message safe to show when the template is invalid, a
- * used placeholder has no value, or the template uses salary and the issuer may not see salary.
- */
 export function renderLetter(
   body: string,
   variables: LetterVariables,
@@ -162,7 +154,6 @@ export function renderLetter(
   );
 }
 
-/** The values a letter used, minus salary (those are printed in the PDF but never kept in the row). */
 export function snapshotVariables(
   body: string,
   variables: LetterVariables,
@@ -192,7 +183,6 @@ const MONTHS = [
   "December",
 ];
 
-/** "2026-04-09" -> "9 April 2026". A Date or timestamp is read as the IST calendar day. */
 export function formatLetterDate(
   value: string | Date | null | undefined,
 ): string {
@@ -225,7 +215,6 @@ export function formatLetterMoney(amount: number | null | undefined): string {
   }).format(amount)}`;
 }
 
-/** OFF/2026/0007 */
 export function formatLetterNumber(
   type: LetterType,
   year: number,
@@ -234,14 +223,12 @@ export function formatLetterNumber(
   return `${LETTER_TYPE_INFO[type].prefix}/${year}/${String(sequence).padStart(4, "0")}`;
 }
 
-/** The offboarding statuses at which the employee has started leaving (serving notice or later). */
 export function hasStartedLeaving(
   offboardingStatus: string | null | undefined,
 ) {
   return !!offboardingStatus && offboardingStatus !== "active";
 }
 
-/** Null when the letter may be issued, otherwise the reason it may not. */
 export function letterEligibilityError(
   type: LetterType,
   offboardingStatus: string | null | undefined,
@@ -255,7 +242,6 @@ export function letterEligibilityError(
   return null;
 }
 
-/** Breaks text into lines of at most `max` characters, keeping blank lines as paragraph gaps. */
 export function wrapLetterText(text: string, max = 92): string[] {
   const out: string[] = [];
   for (const paragraph of text.replace(/\r\n/g, "\n").split("\n")) {

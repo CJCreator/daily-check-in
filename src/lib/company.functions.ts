@@ -34,7 +34,6 @@ export type CompanyProfile = {
   show_late_arrivals: boolean;
   show_comp_off: boolean;
   display_aliases: Record<string, string>;
-  // F40 (decision D5): configurable optional-holiday claim quota, default 2.
   optional_holiday_quota: number;
   tax_verification_cutoff_date?: string | null;
   updated_at: string;
@@ -43,10 +42,7 @@ export type CompanyProfile = {
 export const getCompanyProfile = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    // F3: this returns CIN/GSTIN/PAN and the full legal profile — HR-only.
-    // (Previously any signed-in employee could read the company's tax IDs
-    // through this endpoint; migration 0033's column revoke only protected
-    // direct table reads, not this service-role-backed server function.)
+    // Returns CIN/GSTIN/PAN; migration 0033 only revokes direct table reads, not service-role functions.
     await requirePermission(
       context.supabase,
       "settings.manage",
@@ -60,7 +56,6 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error) throw dbError(error, "Could not load company profile.");
     if (!data) {
-      // Seed fallback default
       return {
         id: 1,
         legal_name: "Acme Corporation",
@@ -151,9 +146,7 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
       "Only HR / Admin can configure company profile.",
     );
     const db = await admin();
-    // F104: saveCompanyProfile explicitly ignores any client-supplied logo_url
-    // or logo_pdf_url to prevent pointing the app at arbitrary external URLs.
-    // Client-supplied logo fields are dropped; the validator never copies them, so this is a guard.
+    // Drop any client-supplied logo URLs so arbitrary external URLs cannot be saved.
     const {
       logo_url: _clientLogoUrl,
       logo_pdf_url: _clientLogoPdfUrl,
@@ -179,10 +172,8 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
   });
 
 /**
- * F104 (decision D13): HR-only server function for uploading company branding logo.
- * Validates magic bytes (PNG/JPEG only), size <= 1MB, dimensions 64-1024px.
- * Stores versioned object in 'branding' bucket, updates logo_url and logo_pdf_url,
- * and writes audit log.
+ * HR-only: validates PNG/JPEG magic bytes (<=1MB, 64-1024px), uploads to the
+ * 'branding' bucket, updates logo URLs, and writes an audit log.
  */
 export const uploadCompanyLogo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -228,7 +219,7 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
       });
 
     if (uploadError) {
-      throw new Error(`Failed to upload logo image: ${uploadError.message}`);
+      throw dbError(uploadError, "Failed to upload logo image.");
     }
 
     const { data: urlData } = db.storage
@@ -255,11 +246,10 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
           }
         }
       } catch {
-        // Fall back to main logoUrl
+        // Fall back to main logoUrl.
       }
     }
 
-    // Retrieve previous profile to delete old objects if any
     const { data: existing, error: existingErr } = await db
       .from("company_profile")
       .select("logo_url, logo_pdf_url")
@@ -278,10 +268,9 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
       .eq("id", 1);
 
     if (updateError) {
-      throw new Error(`Failed to save logo URL: ${updateError.message}`);
+      throw dbError(updateError, "Failed to save logo URL.");
     }
 
-    // Clean up old logo storage objects
     if (existing?.logo_url) {
       const match = /\/branding\/([^/?#]+)/.exec(existing.logo_url);
       if (match?.[1] && match[1] !== objectName) {
@@ -311,10 +300,6 @@ export const uploadCompanyLogo = createServerFn({ method: "POST" })
     return { ok: true as const, logoUrl, logoPdfUrl };
   });
 
-/**
- * F104 (decision D13): HR-only server function for removing company branding logo.
- * Deletes objects from 'branding' bucket, clears logo_url/logo_pdf_url, writes audit log.
- */
 export const removeCompanyLogo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -363,7 +348,7 @@ export const removeCompanyLogo = createServerFn({ method: "POST" })
       .eq("id", 1);
 
     if (updateError) {
-      throw new Error(`Failed to clear company logo: ${updateError.message}`);
+      throw dbError(updateError, "Failed to clear company logo.");
     }
 
     const { recordAuditLog } = await import("@/lib/security");

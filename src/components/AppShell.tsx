@@ -250,7 +250,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     mySession?.check_in_at && !mySession?.check_out_at,
   );
 
-  // Intent prefetching for core routes (Ticket 06)
   const handlePrefetch = (path: string) => {
     switch (path) {
       case "/home":
@@ -314,7 +313,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     setSelectedPersonId(null);
   }, [pathname]);
 
-  // Global Cmd+K / Ctrl+K keyboard shortcut
   useEffect(() => {
     const handlePaletteShortcut = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -598,7 +596,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      {/* Main Content Area */}
       <main
         id="main-content"
         tabIndex={-1}
@@ -607,7 +604,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         <InsideFrame.Provider value={true}>{children}</InsideFrame.Provider>
       </main>
 
-      {/* Mobile bottom bar: the role-aware tabs from getMobileBarNav, then Manage or More */}
       <nav
         aria-label="Mobile primary navigation"
         className="fixed inset-x-0 bottom-0 layer-tabbar flex items-stretch justify-around border-t border-border bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
@@ -640,7 +636,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </button>
       </nav>
 
-      {/* The same menu as a drawer, for widths without the sidebar */}
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           id="mobile-nav-drawer"
@@ -672,7 +667,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         employeeId={selectedPersonId ?? me?.employee?.id ?? null}
       />
 
-      {/* Global Command Palette (Cmd+K / Ctrl+K) */}
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -682,7 +676,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         }}
       />
 
-      {/* The one leave sheet; open it with useLeaveSheet() */}
       <LeaveSheetHost />
 
       <AlertDialog

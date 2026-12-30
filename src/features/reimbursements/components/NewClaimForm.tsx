@@ -44,7 +44,6 @@ function categoryHint(c: ReimbursementCategoryRow | undefined): string | null {
   return parts.join(" ");
 }
 
-/** The error line under a field, tied to it with aria-describedby. */
 function FieldError({
   id,
   message,

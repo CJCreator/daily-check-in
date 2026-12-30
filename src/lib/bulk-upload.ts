@@ -1,9 +1,3 @@
-/**
- * Reusable bulk-upload primitives: template generation, workbook parsing and the
- * shared row/result shapes. Any future bulk flow (teams, salary updates) declares
- * a BulkSpec and reuses BulkUploadFlow + these helpers.
- */
-
 type BulkColumn = {
   key: string;
   label: string;
@@ -29,7 +23,7 @@ export type BulkRowResult = {
   committed_employee_id?: string | null;
 };
 
-/** Caps shared by the browser pre-check and the server reader (REM-017, FE-54). */
+/** Caps shared by the browser pre-check and the server reader. */
 export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 export const BULK_UPLOAD_MAX_ROWS = 1000;
 
@@ -87,7 +81,6 @@ export function readUploadRequest(
   return { contentBase64, specKey };
 }
 
-/** Rejects oversized files before any spreadsheet parser touches them. */
 export function assertUploadSize(file: { size: number; name?: string }) {
   if (file.size > BULK_UPLOAD_MAX_BYTES) {
     const mb = Math.round(BULK_UPLOAD_MAX_BYTES / (1024 * 1024));
@@ -127,7 +120,6 @@ function downloadBase64Workbook(base64: string, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
-/** Saves an exceljs workbook (or base64 / binary buffer) through a temporary object URL (browser only). */
 export async function downloadWorkbook(
   input:
     | string
@@ -162,7 +154,6 @@ export async function downloadWorkbook(
   URL.revokeObjectURL(url);
 }
 
-/** Builds and downloads the .xlsx template for a spec, with one example row via server function. */
 export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
   const { downloadBulkTemplateXlsxFn } =
     await import("./exportReportXlsx.functions");
@@ -172,7 +163,6 @@ export async function downloadTemplate(spec: BulkSpec, notes: string[] = []) {
   downloadBase64Workbook(res.base64, res.filename);
 }
 
-/** Same columns as the .xlsx template, as a plain CSV file. */
 export function downloadCsvTemplate(spec: BulkSpec) {
   const header = spec.columns.map((c) =>
     c.required ? `${c.label} *` : c.label,
@@ -255,7 +245,6 @@ export function gridToRows(
   return rows;
 }
 
-/** Strips the example row a user forgot to delete. */
 export function dropExampleRow(spec: BulkSpec, rows: Record<string, string>[]) {
   return rows.filter(
     (row) => !spec.columns.every((c) => row[c.key] === c.example),

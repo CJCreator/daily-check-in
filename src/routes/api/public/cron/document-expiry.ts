@@ -4,7 +4,7 @@ import { cronRoute } from "@/lib/cron-job.server";
 import { getTodayInIst } from "@/lib/timezone";
 
 /**
- * Daily document-expiry reminders (WP 6.3): notifies the employee and HR 30 days, 7 days and on
+ * Daily document-expiry reminders: notifies the employee and HR 30 days, 7 days and on
  * the day a stored document expires, once per window.
  */
 export const Route = createFileRoute("/api/public/cron/document-expiry")({

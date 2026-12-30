@@ -86,7 +86,6 @@ function MyPayslipsPage() {
   return (
     <AppShell title="My Payslips">
       <div className="space-y-4">
-        {/* Cockpit Operational Banner */}
         <div className="surface flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <Landmark className="size-3.5 text-primary" />
@@ -116,10 +115,8 @@ function MyPayslipsPage() {
         >
           {() => (
             <>
-              {/* Cockpit Financial Highlights */}
               {payslips.length > 0 && (
                 <div className="grid gap-4 sm:grid-cols-3">
-                  {/* Latest Paycard */}
                   <div className="rounded-md border border-primary/20 bg-card p-4 shadow-xs flex flex-col justify-between space-y-2 sm:col-span-2">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -158,7 +155,6 @@ function MyPayslipsPage() {
                     </div>
                   </div>
 
-                  {/* Financial Totals */}
                   <div className="surface p-4 flex flex-col justify-between space-y-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Total net pay
@@ -181,7 +177,6 @@ function MyPayslipsPage() {
                 </div>
               )}
 
-              {/* Itemized Payslips Table */}
               {payslips.length > 0 && (
                 <ResponsiveList
                   cards={payslips.map((payslip) => (

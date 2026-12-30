@@ -15,7 +15,6 @@ interface OtherRequestsSectionProps {
   viewsFor: (request: RequestWithEvents) => StageViews;
 }
 
-/** Pending requests that are not waiting on the viewer; only rendered when there are some. */
 export function OtherRequestsSection({
   others,
   nameById,

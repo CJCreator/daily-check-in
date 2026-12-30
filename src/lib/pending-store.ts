@@ -28,7 +28,6 @@ const clearers = new Set<(userId: string) => void>();
 // Same idea for counting, so sign-out can warn before records are deleted.
 const counters = new Set<(userId: string) => number>();
 
-/** How many records this user still has waiting to upload, across every store. */
 export function countPendingRecords(userId: string | null | undefined): number {
   if (!userId) return 0;
   let total = 0;
@@ -36,7 +35,6 @@ export function countPendingRecords(userId: string | null | undefined): number {
   return total;
 }
 
-/** Removes the signed-out user's pending records from every store. */
 export function clearPendingRecords(userId: string | null | undefined): void {
   if (!userId) return;
   for (const clear of clearers) clear(userId);

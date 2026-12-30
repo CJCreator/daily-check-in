@@ -22,7 +22,6 @@ export function reportClientError(error: unknown, where: string): void {
     });
 }
 
-/** Reports errors nothing else caught. Returns the function that stops listening. */
 export function listenForUncaughtErrors(): () => void {
   if (!DSN) return () => {};
   const onError = (event: ErrorEvent) =>

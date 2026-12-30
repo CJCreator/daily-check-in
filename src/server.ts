@@ -56,10 +56,9 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-// F7: this app handles payroll and PII with no CSP, frame-ancestors, HSTS,
-// Referrer-Policy or X-Content-Type-Options at all. Added here (every
-// response passes through this fetch handler) rather than per-route so
-// nothing can forget it. CSP starts in report-only mode — the inline theme
+// This app handles payroll and PII, so security headers are applied here
+// (every response passes through this fetch handler) rather than per-route so
+// nothing can forget them. CSP starts in report-only mode — the inline theme
 // script (__root.tsx) still needs 'unsafe-inline' or a nonce plumbed
 // through SSR before it can be enforced; the other headers carry no such
 // risk and are enforced immediately.
@@ -86,13 +85,11 @@ function securityHeaders(): Headers {
     // Ignore an invalid SUPABASE_URL; the CSP just omits it.
   }
 
-  // Where the browser sends error reports, when that is switched on.
   const reportUrl = envelopeUrl(process.env["VITE_SENTRY_DSN"]);
   const reportOrigin = reportUrl ? new URL(reportUrl).origin : "";
 
   const csp = [
     "default-src 'self'",
-    // TODO(F52/F7-enforce): drop 'unsafe-inline' once the inline theme
     "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",

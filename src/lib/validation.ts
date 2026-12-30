@@ -8,7 +8,6 @@ import { isIsoDate } from "@/lib/onboarding-checklist";
  * action — new fields then can't silently skip validation.
  */
 
-/** Reusable field rules. */
 export const fields = {
   id: (label = "ID") =>
     z

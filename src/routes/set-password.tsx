@@ -87,7 +87,7 @@ export const PASSWORD_RULES = [
 
 export type PasswordRuleKey = (typeof PASSWORD_RULES)[number]["key"];
 
-/** Pass or fail for each checklist rule, for the live checklist (AUTH-02). */
+/** Pass or fail for each checklist rule, for the live checklist. */
 export function checkPasswordRules(
   password: string,
 ): Record<PasswordRuleKey, boolean> {
@@ -216,9 +216,8 @@ function SetPasswordPage() {
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      // F27: this result was previously ignored; a failed mark_first_login
-      // call vanished silently. It's non-fatal to the password change
-      // itself (which already succeeded), so surface it rather than block.
+      // Non-fatal to the password change itself (which already succeeded), so
+      // surface it rather than block.
       const { error: markError } = await supabase.rpc("mark_first_login");
       if (markError) {
         console.error("mark_first_login failed:", markError.message);
@@ -316,7 +315,7 @@ function SetPasswordPage() {
         <p className="mt-1.5 text-xs text-muted-foreground">{intro}</p>
 
         {!checked ? (
-          // AUTH-04: say what is happening instead of an unexplained disabled button.
+          // Say what is happening instead of an unexplained disabled button.
           <LoadingState message="Checking your link…" className="py-8" />
         ) : expired ? (
           resent ? (
@@ -370,7 +369,6 @@ function SetPasswordPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="new-password">New password</Label>
-                {/* AUTH-03: shows or hides both password fields. */}
                 <Button
                   type="button"
                   variant="ghost"
@@ -406,7 +404,7 @@ function SetPasswordPage() {
               />
               <FieldError id={PASSWORD_ERROR_ID}>{passwordError}</FieldError>
             </div>
-            {/* AUTH-02: each rule ticks off live, in words as well as an icon. */}
+            {/* Each rule ticks off live, in words as well as an icon. */}
             <div
               id={RULES_ID}
               className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground"
@@ -455,7 +453,7 @@ function SetPasswordPage() {
                   setSubmitError(null);
                 }}
               />
-              {/* AUTH-02: the match check runs as they type; only a failed save is an alert. */}
+              {/* The match check runs as they type; only a failed save is an alert. */}
               {confirmError ? (
                 <FieldError id={CONFIRM_STATUS_ID}>{confirmError}</FieldError>
               ) : confirmTouched ? (

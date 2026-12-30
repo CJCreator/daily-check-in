@@ -171,7 +171,6 @@ function RulesForm({ rules }: { rules: ClaimRules }) {
   );
 }
 
-/** HR with payroll access: per-category caps, taxable flags and the extra-approval amount. */
 export function ClaimRulesPanel() {
   const query = useQuery(claimRulesQuery);
   return (

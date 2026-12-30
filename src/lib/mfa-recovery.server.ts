@@ -28,12 +28,10 @@ export const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
 export const MFA_RECOVERY_NOT_READY = `${FEATURE_NOT_READY_PREFIX} Backup codes and two-step sign-in reset aren't switched on yet. Ask your admin to finish the latest update, then try again.`;
 
 export const BACKUP_CODE_COUNT = 10;
-/** Characters per code, before the dashes. 12 characters of 32 = 60 bits. */
 const CODE_LENGTH = 12;
 /** Crockford base32: no I, L, O or U, so a code read aloud or retyped is not misread. */
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/** Wrong backup codes allowed per person in RATE_WINDOW_MINUTES before further tries wait. */
 export const MAX_FAILED_ATTEMPTS = 5;
 export const RATE_WINDOW_MINUTES = 15;
 
@@ -55,10 +53,8 @@ const FACTOR_REMOVE_FAILED =
 const CODES_TABLE = "mfa_backup_codes";
 const EVENTS_TABLE = "mfa_recovery_events";
 
-/** Untyped: the generated Database types do not have the 0146 tables yet. */
 export type RecoveryDb = SupabaseClient;
 
-/** The part of the Supabase admin MFA API used here (tests pass a double). */
 export type AdminMfaApi = {
   listFactors(params: { userId: string }): Promise<{
     data: { factors: { id: string; factor_type: string }[] } | null;
@@ -69,9 +65,6 @@ export type AdminMfaApi = {
   }>;
 };
 
-/* ------------------------------------------------------------------ pure helpers */
-
-/** True when the error says a 0146 table does not exist yet. */
 export function isRecoveryTableMissing(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
@@ -83,7 +76,6 @@ export function isRecoveryTableMissing(error: unknown): boolean {
   );
 }
 
-/** The verified token's level. Only "aal2" means the authenticator code was entered. */
 export function sessionLevel(claims: unknown): string | null {
   const aal =
     claims && typeof claims === "object"
@@ -92,7 +84,6 @@ export function sessionLevel(claims: unknown): string | null {
   return typeof aal === "string" ? aal : null;
 }
 
-/** One code as shown to the person: XXXX-XXXX-XXXX. */
 export function formatBackupCode(raw: string): string {
   return raw.match(/.{1,4}/g)?.join("-") ?? raw;
 }
@@ -159,12 +150,9 @@ export function findMatchingCode(
   return match;
 }
 
-/** True when the recent wrong tries have used up the allowance. */
 export function isRateLimited(recentFailures: number): boolean {
   return recentFailures >= MAX_FAILED_ATTEMPTS;
 }
-
-/* ------------------------------------------------------------------ database steps */
 
 /** Throws MFA_RECOVERY_NOT_READY before 0146, so nothing changes on an old database. */
 export async function assertRecoveryReady(db: RecoveryDb): Promise<void> {
@@ -201,7 +189,6 @@ async function recordEvent(
   }
 }
 
-/** Removes every authenticator app (TOTP factor) the person has. Returns how many. */
 async function removeTotpFactors(
   mfa: AdminMfaApi,
   userId: string,
@@ -225,11 +212,8 @@ async function removeTotpFactors(
   return totp.length;
 }
 
-/* ------------------------------------------------------------------ actions */
-
 type Deps = { db: RecoveryDb; audit?: AuditWriter };
 
-/** Makes a new set of ten codes, replacing any old set. The plain codes are returned once. */
 export async function generateBackupCodesCore(
   input: { userId: string; claims: unknown },
   deps: Deps,
@@ -318,7 +302,6 @@ export async function generateBackupCodesCore(
   return { codes };
 }
 
-/** How many unused codes the signed-in person has left. */
 export async function backupCodesRemainingCore(
   input: { userId: string },
   deps: Deps,
@@ -485,7 +468,6 @@ export async function resetEmployeeMfaCore(
   if (!targetUserId) throw new Error(RESET_NO_LOGIN);
   if (targetUserId === input.actorUserId) throw new Error(RESET_OWN_REFUSED);
 
-  // Before anything changes, so an old database refuses with nothing half done.
   await assertRecoveryReady(db);
 
   const factorsRemoved = await removeTotpFactors(deps.mfa, targetUserId);

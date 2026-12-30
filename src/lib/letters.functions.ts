@@ -157,7 +157,6 @@ export const listIssuedLetters = createServerFn({ method: "GET" })
     }));
   });
 
-/** The filled text for the screen, with no number taken. Refuses what issuing would refuse. */
 export const previewLetter = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(parseRequest)
@@ -188,7 +187,6 @@ export const issueHrLetter = createServerFn({ method: "POST" })
     });
   });
 
-/** A 60-second signed link to an issued letter's PDF. */
 export const issuedLetterDownloadUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { letterId: string }) => ({

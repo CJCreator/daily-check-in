@@ -3,9 +3,7 @@ import { toast } from "sonner";
 import { authErrorMessage, SESSION_EXPIRED } from "@/lib/user-message";
 
 interface FriendlyError {
-  /** One plain-English line that is safe to show to anyone. */
   message: string;
-  /** The raw technical text, for the "details" toggle. Empty when there is nothing extra. */
   details: string;
 }
 
@@ -45,7 +43,6 @@ const RULES: Array<[RegExp, string]> = [
   ],
 ];
 
-/** Looks like a database, stack or code message rather than something written for people. */
 function looksTechnical(text: string): boolean {
   return (
     /\n\s+at\s|\bat\s.+\(.+:\d+:\d+\)|PGRST|SQLSTATE|relation ".*"|column ".*"|violates|constraint|undefined|null value|TypeError|ReferenceError|SyntaxError|\{.*\}|\bsupabase\b|\bpostgres\b|ECONN|ENOTFOUND|<[a-z]+/i.test(
@@ -54,10 +51,7 @@ function looksTechnical(text: string): boolean {
   );
 }
 
-/**
- * Turns any thrown value into a friendly line plus the technical text.
- * Short, human-written messages (for example "Leave balance is too low") are kept as they are.
- */
+/** Short, human-written messages pass through as `message`; technical errors are replaced with fallback. */
 export function friendlyError(
   error: unknown,
   fallback: string = GENERIC,
@@ -82,7 +76,6 @@ export function friendlyError(
   return { message: raw, details: "" };
 }
 
-/** Error toast with a friendly line and the technical text behind a "Details" toggle. */
 export function toastError(error: unknown, fallback?: string): void {
   const { message, details } = friendlyError(error, fallback);
   if (!details) {

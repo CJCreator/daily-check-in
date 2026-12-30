@@ -15,7 +15,6 @@ interface Props {
   onConfirm: () => Promise<unknown>;
 }
 
-/** The one publish confirmation, used by the HR screen and the confirm-only screen. */
 export function PublishDialog({
   open,
   onOpenChange,

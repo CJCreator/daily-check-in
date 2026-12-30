@@ -75,7 +75,6 @@ export const Route = createFileRoute("/_authenticated/payroll-runs")({
   component: PayrollRunsPage,
 });
 
-/* ------------------------------------------------------------------ server functions */
 // Owner Override and Admin confirm-only. The bodies live in src/lib/payroll.server.ts, which checks
 // permissions; the database (migration 0123) re-checks the owner flag and the maker-checker rule.
 
@@ -143,8 +142,8 @@ function HrPayrollRunsPage() {
   const runs = runsQuery.data ?? [];
   const { data: teams = [] } = useQuery(teamsQuery);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  // F65: default to the last completed month, not the running one — a run
-  // can no longer be created for the current month anyway (F36).
+  // Default to the last completed month, not the running one — a run
+  // can no longer be created for the current month anyway.
   const [month, setMonth] = useState(previousMonthKey());
   const [teamId, setTeamId] = useState("");
   const [publishModalOpen, setPublishModalOpen] = useState(false);
@@ -459,8 +458,6 @@ function HrPayrollRunsPage() {
   );
 }
 
-/* ------------------------------------------------------------------ Owner Override */
-
 /**
  * Shown to the person who finalized the run. Only the designated payroll owner gets the button,
  * and it always needs a reason and a typed confirmation. The database refuses anyone else.
@@ -601,8 +598,6 @@ function OwnerPublishDialog({
     </Dialog>
   );
 }
-
-/* ------------------------------------------------------------------ Admin confirm-only */
 
 /**
  * Admin (payroll.publish without payroll.run) sees finalized and published runs with totals and can

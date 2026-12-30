@@ -56,7 +56,6 @@ function ApprovalsPage() {
   const [batchApproveComment, setBatchApproveComment] = useState("");
   const [approveAllDialogOpen, setApproveAllDialogOpen] = useState(false);
 
-  // Rejection dialog state
   const [rejectDialogTarget, setRejectDialogTarget] =
     useState<RejectDialogTarget | null>(null);
   const [selectedPresetReason, setSelectedPresetReason] = useState<string>(
@@ -64,7 +63,6 @@ function ApprovalsPage() {
   );
   const [singleRejectReason, setSingleRejectReason] = useState("");
 
-  // Keyboard navigation & focus state
   const [focusedIndex, setFocusedIndex] = useState(0);
 
   // Deferred 5-second undo state
@@ -103,7 +101,6 @@ function ApprovalsPage() {
     setBatchApproveComment,
   });
 
-  // Deep link: expand and scroll to the requested item once it is in the list.
   const deepLinkVisible = visibleWaiting.some(
     ({ request }) => request.id === deepLinkRequestId,
   );
@@ -161,7 +158,6 @@ function ApprovalsPage() {
     selectedIds.has(request.id),
   );
 
-  // Approve all summary calculations
   const totalConflictsCount = useMemo(() => {
     return visibleWaiting.filter(({ request }) =>
       checkCoverageConflict(request),

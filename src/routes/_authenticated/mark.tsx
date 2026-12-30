@@ -54,7 +54,7 @@ import { SessionTimelinePanel } from "@/features/attendance/SessionTimelinePanel
 
 export const Route = createFileRoute("/_authenticated/mark")({
   validateSearch: (search: Record<string, unknown>) => ({
-    // FE-08: only a real month (01-12) survives; 2026-13 or abc fall back to the current month.
+    // Only a real month (01-12) survives; 2026-13 or abc fall back to the current month.
     month: sanitizeMonthParam(search["month"]),
     employeeId:
       typeof search["employeeId"] === "string" && search["employeeId"]
@@ -80,7 +80,6 @@ function MarkPage() {
   const month = search.month ?? currentMonthKey();
 
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
-  // Attendance correction dialog (WP 4.3): the day being corrected, and its form.
   const [correctionDay, setCorrectionDay] = useState<string | null>(null);
   const [correctionCode, setCorrectionCode] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
@@ -109,7 +108,7 @@ function MarkPage() {
     enabled: !!employeeId && !isSettled,
   });
   const entries = useMemo(() => entriesResult.data ?? [], [entriesResult.data]);
-  // FE-12: "Not marked" must not show while the month loads or after it fails. The employee
+  // "Not marked" must not show while the month loads or after it fails. The employee
   // lookup and the disabled-until-known entries query both count as loading.
   const entriesPending =
     meResult.isPending ||
@@ -167,7 +166,6 @@ function MarkPage() {
     [myRequestsResult.data, today],
   );
 
-  /** Only approved days count towards the month-to-date totals. */
   const summary = useMemo(
     () =>
       summarizeEntries(
@@ -206,7 +204,7 @@ function MarkPage() {
         !!existing?.leave_request_id &&
         existing.approval_state === "approved" &&
         approvedTodayLeaveIds.includes(existing.leave_request_id);
-      // F17 / FE-46: the eligibility rules live in lib/punch-bounds; a database trigger
+      // The eligibility rules live in lib/punch-bounds; a database trigger
       // (migration 0036) still enforces the code rule even if this client check is bypassed.
       const eligibility = checkSelfPunchEligibility({
         date,
@@ -356,7 +354,7 @@ function MarkPage() {
   };
 
   function handleCellClick(date: string) {
-    // A future day goes straight to the one leave flow (WP 5.2).
+    // A future day goes straight to the one leave flow.
     if (isOwnCalendar && date > today) {
       openLeaveSheet({ startDate: date });
       return;

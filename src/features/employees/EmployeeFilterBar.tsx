@@ -27,7 +27,6 @@ export function EmployeeFilterBar({
 }) {
   return (
     <>
-      {/* Directory Search & Filter Controls */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 surface p-3">
         <div className="flex flex-1 flex-wrap items-center gap-2.5 min-w-[280px]">
           <div className="relative flex-1 min-w-[200px] max-w-sm">

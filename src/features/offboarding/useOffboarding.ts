@@ -52,7 +52,7 @@ function storedCalculation(s: FnfSettlement) {
 }
 
 function blankInitDraft() {
-  // F67: derive "today" and "+60 days" in IST, not server/browser-local UTC
+  // Derive "today" and "+60 days" in IST, not server/browser-local UTC
   // (was off by one before 05:30 IST).
   return {
     employee_id: "",
@@ -78,7 +78,7 @@ export function useOffboarding(options?: {
   const isHr = isHrAdmin(me?.roles ?? []);
   const { data: teams = [] } = useQuery(teamsQuery);
 
-  // F54: only HR/Admin may reach the offboarding & F&F pipeline. A manager
+  // Only HR/Admin may reach the offboarding & F&F pipeline. A manager
   // can land here via a stale link (the People section is reachable to
   // them for team management) — redirect instead of showing a dead page.
   useEffect(() => {
@@ -87,7 +87,6 @@ export function useOffboarding(options?: {
     }
   }, [me, isHr, navigate]);
 
-  // Server functions
   const fetchOffboarding = useServerFn(listOffboardingEmployees);
   const fetchSettings = useServerFn(getFnfSettings);
   const startOffboarding = useServerFn(initiateOffboarding);
@@ -100,7 +99,6 @@ export function useOffboarding(options?: {
   const getRelievingPdf = useServerFn(renderRelievingLetterPdf);
   const getNoDuesPdf = useServerFn(renderNoDuesCertificatePdf);
 
-  // Queries
   const listQuery = useQuery({
     queryKey: ["offboarding-employees"],
     queryFn: () => fetchOffboarding(),
@@ -111,7 +109,7 @@ export function useOffboarding(options?: {
     queryKey: ["fnf-settings"],
     queryFn: () => fetchSettings(),
   });
-  // EMP-04: the alumni window set in F&F settings. Null while unknown, so the copy stays generic.
+  // The alumni window set in F&F settings. Null while unknown, so the copy stays generic.
   const alumniPortalDays: number | null =
     fnfSettings?.alumni_portal_days != null
       ? Number(fnfSettings.alumni_portal_days)
@@ -151,10 +149,9 @@ export function useOffboarding(options?: {
     });
   }, [candidateEmployees, pickerSearch, teamNameById]);
 
-  // Modal States
   const [initiateModalOpen, setInitiateModalOpenRaw] = useState(false);
   const [initDraft, setInitDraft] = useState(blankInitDraft);
-  // EMP-06: closing or finishing the dialog always clears the draft and the search box.
+  // Closing or finishing the dialog always clears the draft and the search box.
   const setInitiateModalOpen = (open: boolean) => {
     if (!open) {
       setInitDraft(blankInitDraft());
@@ -163,7 +160,7 @@ export function useOffboarding(options?: {
     setInitiateModalOpenRaw(open);
   };
 
-  // EMP-05: open the dialog for the person named in the link, once the people list is ready.
+  // Open the dialog for the person named in the link, once the people list is ready.
   const preselectDone = useRef(false);
   const preselectId = options?.preselectEmployeeId;
   const onPreselectHandled = options?.onPreselectHandled;
@@ -191,7 +188,7 @@ export function useOffboarding(options?: {
     onPreselectHandled,
   ]);
 
-  // EMP-06: who is already in the pipeline (not settled), so the picker can say so.
+  // Who is already in the pipeline (not settled), so the picker can say so.
   const inProgressStatusById = useMemo(() => {
     const m = new Map<string, string>();
     for (const e of employees) {
@@ -236,7 +233,6 @@ export function useOffboarding(options?: {
     queryClient.invalidateQueries({ queryKey: ["fnf-settlements"] });
   };
 
-  // Mutations
   const initiateMutation = useMutation({
     mutationFn: async () => {
       if (!initDraft.employee_id) throw new Error("Select an employee.");
@@ -267,7 +263,7 @@ export function useOffboarding(options?: {
     },
     onSuccess: (result, c) => {
       refresh();
-      // EMP-07: show the saved value at once, then reload the figures it changes.
+      // Show the saved value at once, then reload the figures it changes.
       setActiveCalculation((prev: typeof activeCalculation) =>
         prev?.settlement_id === c.settlement_id
           ? {
@@ -375,7 +371,7 @@ export function useOffboarding(options?: {
   const settlementRequestRef = useRef(0);
 
   /**
-   * EMP-07: reload the figures after a clearance save. Applied only while the same settlement is
+   * Reload the figures after a clearance save. Applied only while the same settlement is
    * still the one shown; if it fails, the saved values already patched in stay on screen.
    */
   async function reloadCalculation(settlementId: string) {
@@ -403,7 +399,7 @@ export function useOffboarding(options?: {
       setActiveCalculation(null);
     }
     setClearanceModalOpen(true);
-    // EMP-07: always recalculate, so the checklist never shows values from an earlier open.
+    // Always recalculate, so the checklist never shows values from an earlier open.
     setClearanceLoading(true);
     try {
       const calc = await computeDraft({
@@ -419,7 +415,6 @@ export function useOffboarding(options?: {
     }
   };
 
-  // Download PDF helpers
   const downloadPdf = async (
     type: "statement" | "relieving" | "no_dues",
     settlementId: string,
@@ -508,7 +503,6 @@ export function useOffboarding(options?: {
   const teamName = (id: string | null) =>
     teams.find((t) => t.id === id)?.name ?? "General";
 
-  // Pipeline Counts
   const noticeCount = employees.filter(
     (e) => e.offboarding_status === "notice_period",
   ).length;

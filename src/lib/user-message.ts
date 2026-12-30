@@ -1,5 +1,5 @@
 /**
- * REM-035 (SRV-33, FE-47): error-message boundary helpers.
+ * Error-message boundary helpers.
  *
  * This module is plain (no environment reads, no server-only imports) so that
  * Core modules, server functions and client components can all import it.
@@ -67,7 +67,6 @@ const TOO_MANY = "Too many tries. Please wait a few minutes and try again.";
 const BAD_LOGIN = "Email or password is not correct.";
 const BAD_CODE = "That code is not correct. Try again or use a backup code.";
 
-/** Supabase auth error codes (the `code` field on auth errors). */
 const AUTH_CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["invalid_credentials", BAD_LOGIN],
   ["email_not_confirmed", "Please confirm your email first. Check your inbox."],
@@ -81,7 +80,6 @@ const AUTH_CODE_MESSAGES: ReadonlyMap<string, string> = new Map([
   ["mfa_challenge_expired", "That code has expired. Please try again."],
 ]);
 
-/** Shown when the server refuses the caller's session, whatever the reason. */
 export const SESSION_EXPIRED =
   "Your session has expired. Please sign in again.";
 
@@ -91,7 +89,6 @@ export const SESSION_EXPIRED =
  */
 const SESSION_REFUSED = /^\s*unauthorized:/i;
 
-/** Message wording the auth service uses when it sends no code. */
 const AUTH_TEXT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/invalid login credentials/i, BAD_LOGIN],
   [
@@ -159,13 +156,13 @@ export function dbError(error: PgLikeError, fallback: string): Error {
   return new Error(mapped ?? fallback);
 }
 
+const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
+
 /**
  * Client-side mapper for errors thrown by server functions or queries.
  * Returns the message when it is an application message, the mapped text for
  * a known database code, or the fallback for raw database text and empty input.
  */
-const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
-
 export function toUserMessage(error: unknown, fallback: string): string {
   const shown = toUserMessageRaw(error, fallback);
   return shown.startsWith(FEATURE_NOT_READY_PREFIX)

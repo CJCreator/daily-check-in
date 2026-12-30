@@ -73,7 +73,7 @@ export function LeaveRequestSheet({
   });
   const { data: weekOffRules } = useQuery(weekOffRulesQuery);
   const { data: companyHolidays } = useQuery(holidaysQuery);
-  // WP 6.8: the employee's own mandatory holidays (all locations plus their office).
+  // The employee's own mandatory holidays (all locations plus their office).
   const employeeLocationId = me?.employee?.location_id ?? null;
   const holidayList = useMemo(
     () => [
@@ -95,7 +95,6 @@ export function LeaveRequestSheet({
     [employeeTeamId, weekOffRules],
   );
 
-  // Leave codes requiring approval (no generic half-day option added; HCL remains available)
   const leaveCodes = useMemo(
     () => codes.filter((c) => c.requires_approval && !c.archived),
     [codes],
@@ -131,13 +130,11 @@ export function LeaveRequestSheet({
 
   const applyRange = useServerFn(submitLeaveRequestRange);
 
-  // Selected code metadata
   const selectedCode = useMemo(
     () => leaveCodes.find((c) => c.id === selectedCodeId) ?? null,
     [leaveCodes, selectedCodeId],
   );
 
-  // Balance calculation
   const codeBalance = useMemo(() => {
     if (!selectedCode || !employeeId) return 0;
     return ownLeaveBalanceDays(
@@ -148,7 +145,6 @@ export function LeaveRequestSheet({
     );
   }, [balances, selectedCode, employeeId]);
 
-  // Validation
   const validation = useMemo(
     () =>
       validateLeaveApplication({
@@ -177,7 +173,6 @@ export function LeaveRequestSheet({
     validation.errors.rangeCap ||
     validation.errors.workingDays;
 
-  // Balance projection
   const effectiveRequestedDays =
     startDate === endDate && selectedSlot !== "full_day"
       ? 0.5
@@ -281,7 +276,6 @@ export function LeaveRequestSheet({
             </SheetDescription>
           </SheetHeader>
 
-          {/* Preset chips (1-tap selection) */}
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
               Quick dates
@@ -300,7 +294,6 @@ export function LeaveRequestSheet({
             />
           </div>
 
-          {/* Date Range Inputs */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="leave-start" className="text-xs">
@@ -336,7 +329,6 @@ export function LeaveRequestSheet({
             </div>
           </div>
 
-          {/* Inline range errors */}
           <FieldError id="leave-dates-error">{datesError}</FieldError>
 
           {skippedDates.length > 0 && !validation.errors.workingDays && (
@@ -357,7 +349,6 @@ export function LeaveRequestSheet({
             </p>
           )}
 
-          {/* Slot selector for single-day requests */}
           {startDate === endDate && (
             <div className="space-y-1.5" data-testid="leave-slot-selector">
               <Label className="text-xs font-semibold text-foreground">
@@ -377,7 +368,6 @@ export function LeaveRequestSheet({
             </div>
           )}
 
-          {/* Leave type selector */}
           <div className="space-y-2">
             <Label className="text-xs font-semibold text-foreground">
               Leave type
@@ -407,7 +397,6 @@ export function LeaveRequestSheet({
             />
           </div>
 
-          {/* Balance preview Card */}
           <div className="rounded-md border border-border/80 bg-muted/30 p-3.5 space-y-2 text-xs">
             <div className="flex items-center justify-between font-semibold text-foreground">
               <span>Balance preview</span>
@@ -463,7 +452,6 @@ export function LeaveRequestSheet({
             )}
           </div>
 
-          {/* Note Input (Required for past dates) */}
           <div className="space-y-1.5">
             <Label htmlFor="leave-note" className="text-xs">
               Reason{" "}

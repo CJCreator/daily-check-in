@@ -1,15 +1,7 @@
 /**
- * Form 16 (Part B style summary) for one employee and financial year, built from published payslips.
- * Pure: takes rows, returns the figures and the PDF lines. The loader is in form16.server.ts.
- *
- * The tax for the year comes from the same engine that worked out each month's TDS
- * (calculateProjectedMonthlyTds), run as a year-end computation. So after the proof cutoff only
- * HR-verified amounts count, exactly as they did for the TDS, and "balance tax" is the true gap
- * in both directions: tax still due, or tax deducted in excess.
- *
- * Payslip gross_pay must already include One-Time Earnings credits (the loader adds them).
- * Previous Employer Income (Form 12B) is added to income and to tax deducted, as the TDS engine
- * does, and is kept apart in its own lines; Part A and the month table are this employer only.
+ * Pure Form 16 (Part B summary) builder using the same TDS engine as payroll
+ * (`calculateProjectedMonthlyTds`). `gross_pay` must already include one-time credits.
+ * Form 12B previous-employer figures are kept separate from Part A and the month table.
  */
 import { formatMoney } from "@/lib/payroll";
 import {
@@ -46,14 +38,11 @@ export type Form16Input = {
     employeeCode: string;
   };
   regime: TaxRegime;
-  /** False when the employee never filed one: new regime, no investments. */
   declared: boolean;
-  /** Declared and verified amounts. After the cutoff only the verified ones count. */
   declarations: Partial<TaxDeclarations> | undefined;
   payslips: Form16Payslip[];
   /** Company proof cutoff, "MM-DD" (company_profile.tax_verification_cutoff_date). Default 15 Feb. */
   cutoffDate?: string;
-  /** Form 12B figures from a previous employer in the same financial year, if any. */
   previousEmployer?: Form16PreviousEmployer | null;
   /**
    * Employer NPS contribution (section 80CCD(2)) actually paid in the year, INR. Default 0: no
@@ -63,7 +52,7 @@ export type Form16Input = {
 };
 
 type Form16MonthRow = {
-  month: string; // yyyy-mm
+  month: string;
   gross: number;
   tds: number;
 };
@@ -73,24 +62,20 @@ type Form16Result = {
   months: Form16MonthRow[];
   monthsPaid: number;
   provisional: boolean;
-  /** Salary paid by this employer, One-Time Earnings credits included. */
   ownSalary: number;
-  /** TDS deducted by this employer. */
   ownTds: number;
-  /** Form 12B figures counted in the totals, or null when there are none. */
   previousEmployer: {
     gross: number;
     tds: number;
     employerName: string | null;
   } | null;
-  /** True when the proof cutoff has passed and verified amounts changed the tax. */
   verifiedAmountsOnly: boolean;
   /**
    * True when the per-section Chapter VI-A rows would show declared amounts that were not allowed
    * (verified amounts differ), so only the allowed total is shown.
    */
   chapterViaTotalOnly: boolean;
-  /** Tax payable for the year minus all tax deducted. Positive: more is due. Negative: over-deducted. */
+  /** Positive: more tax due; negative: over-deducted. */
   balanceTax: number;
 };
 
@@ -171,14 +156,12 @@ export function buildForm16(input: Form16Input): Form16Result {
     declarations: input.declarations,
     employerNps: Math.max(0, Number(input.employerNpsForYear ?? 0)),
   });
-  // Part A is what this employer paid and deducted.
   document.partA.summaryOfTaxDeducted = {
     totalSalaryPaid: own.gross,
     totalTaxDeducted: own.tds,
     totalTaxDeposited: own.tds,
   };
 
-  // The tax itself comes from the TDS engine, so the cutoff rule is the one that set the TDS.
   const common = {
     gross: totals.gross,
     basic: totals.basic,
@@ -299,7 +282,6 @@ function row(label: string, value: number): PdfLine {
   };
 }
 
-/** The Form 16 document as PDF lines. */
 export function form16Lines(
   input: Form16Input,
   result: Form16Result,

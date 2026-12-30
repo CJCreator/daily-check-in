@@ -44,12 +44,9 @@ function isMissingPayslipFilesFunction(error: unknown): boolean {
   );
 }
 
-/** How many stored payslip PDFs each listed person has (shown before HR confirms). */
-/**
- * Untyped client: the generated Database types lack the retention tables and columns (0137, 0142).
- */
 type AdminClient = SupabaseClient;
 
+/** How many stored payslip PDFs each listed person has (shown before HR confirms). */
 async function countPayslipPdfs(
   db: AdminClient,
   employeeIds: string[],

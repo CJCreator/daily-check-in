@@ -24,7 +24,6 @@ function slotRank(slot: Cell["slot"]): number {
   return slot === "second_half" ? 1 : 0;
 }
 
-/** All queries and derived maps behind the attendance report grid. */
 export function useReportData(month: string, team: string, search: string) {
   const employeesQ = useQuery(employeesQuery);
   const entriesQ = useQuery(monthEntriesQuery(month));

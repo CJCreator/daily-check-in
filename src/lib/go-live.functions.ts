@@ -28,7 +28,6 @@ const selectRows = (db: SupabaseClient, table: string, columns: string) =>
 
 type Query = ReturnType<typeof selectRows>;
 
-/** The company_profile columns the readiness checks read. */
 type CompanyProfile = {
   legal_name: string | null;
   address_line1: string | null;
@@ -60,7 +59,6 @@ async function admin(): Promise<SupabaseClient> {
   return mod.supabaseAdmin;
 }
 
-/** Reads every row, a page at a time, so a large table is never silently cut at 1000 rows. */
 async function all<T>(
   db: SupabaseClient,
   table: string,
@@ -74,7 +72,7 @@ async function all<T>(
     if (filter) q = filter(q);
     for (const column of orderBy) q = q.order(column, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE - 1);
-    if (error) throw new Error(`${table}: ${error.message}`);
+    if (error) throw dbError(error, `Could not load ${table}.`);
     rows.push(...((data ?? []) as T[]));
     if (!data || data.length < PAGE) break;
   }
@@ -83,11 +81,10 @@ async function all<T>(
 
 async function one<T>(db: SupabaseClient, table: string, columns: string) {
   const { data, error } = await db.from(table).select(columns).limit(1);
-  if (error) throw new Error(`${table}: ${error.message}`);
+  if (error) throw dbError(error, `Could not load ${table}.`);
   return ((data ?? [])[0] ?? null) as T | null;
 }
 
-/** One cron_job_runs read: the rows, or the database error. */
 type JobRunQueryResult = {
   data: unknown[] | null;
   error: { message: string } | null;
@@ -114,7 +111,8 @@ async function jobRuns(db: SupabaseClient): Promise<JobRun[]> {
     ]),
   );
   const failed = results.find((r) => r.error);
-  if (failed?.error) throw new Error(`cron_job_runs: ${failed.error.message}`);
+  if (failed?.error)
+    throw dbError(failed.error, "Could not load cron job runs.");
   return results.flatMap((r) => (r.data ?? []) as JobRun[]);
 }
 
@@ -437,7 +435,7 @@ export async function gatherSnapshot(
   };
 }
 
-/** Read-only snapshot of cutover readiness. No audit row: it changes nothing. */
+/** Read-only snapshot; no audit row. */
 export const getGoLiveReadiness = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<GoLiveReadiness> => {

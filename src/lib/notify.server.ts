@@ -18,7 +18,7 @@ type NotifyRow = {
   message: string;
 };
 
-// F51: Cache to debounce runBlockers scans (at most once per run per 60 seconds)
+// Cache to debounce runBlockers scans (at most once per run per 60 seconds)
 export const lastBlockerScanByRun = new Map<string, number>();
 
 export function _resetBlockerScanCache(): void {
@@ -28,7 +28,7 @@ export function _resetBlockerScanCache(): void {
 /**
  * Events that may be forwarded to the shared Zoho Cliq channel. Cliq text is
  * always one of the fixed strings below: it never includes employee names,
- * dates, reasons, notes or any other free text (S10).
+ * dates, reasons, notes or any other free text.
  */
 type CliqEvent =
   "approval_waiting" | "payroll_ready" | "announcement" | "generic";
@@ -185,7 +185,7 @@ export async function notify(db: Db, rows: NotifyRow[]): Promise<boolean> {
         "[Notifications] Failed to insert notification rows:",
         error,
       );
-      // F51: record to audit_logs so the failure is surfaced in System Health
+      // Record to audit_logs so the failure is surfaced in System Health
       try {
         await db.from("audit_logs").insert({
           action: "notification_insert_failed",
@@ -204,12 +204,11 @@ export async function notify(db: Db, rows: NotifyRow[]): Promise<boolean> {
     }
   }
 
-  // Forward critical approval & payroll alerts to Zoho Cliq
   const cliqAlerts = rows.filter(
     (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
   );
   // Dispatch concurrently so N hanging webhooks cost about one timeout, not N.
-  // F51: still awaited (not fire-and-forget) so Workers runtime does not abort
+  // Still awaited (not fire-and-forget) so Workers runtime does not abort
   // the fetches. allSettled keeps a failed alert from rejecting notify().
   // sendZohoCliqEvent logs its own failures.
   await Promise.allSettled(
@@ -353,13 +352,13 @@ export async function stageApproverUserIds(
     }
   }
 
-  // Always exclude the requester's own user ID so they cannot approve their own request (F92, F43)
+  // Always exclude the requester's own user ID so they cannot approve their own request.
   return approverIds.filter((id) => id !== targetUserId);
 }
 
 /**
  * Who hears about a stuck HR step (a timed-out HR stage, an HR stage nobody can act on, or a request
- * with no route): every HR and Admin user except the requester (spec §5.1, ISS-15). When the
+ * with no route): every HR and Admin user except the requester. When the
  * requester is the only HR user, the Admin users still receive it, so the notice never goes only to
  * the person who raised the request.
  */
@@ -378,7 +377,7 @@ export async function hrEscalationUserIds(
 /**
  * After a leave request resolves, tell HR about any draft payroll run whose
  * blocking "applied" leaves are now all cleared.
- * F51: Debounced to at most one runBlockers scan per run per 60 seconds.
+ * Debounced to at most one runBlockers scan per run per 60 seconds.
  */
 export async function notifyRunsReady(
   db: Db,
@@ -412,7 +411,6 @@ export async function notifyRunsReady(
     for (const run of (runs ?? []) as any[]) {
       if (run.team_id && run.team_id !== employee?.team_id) continue;
 
-      // F51: debounce scan per run
       const lastScan = lastBlockerScanByRun.get(run.id) ?? 0;
       if (now - lastScan < 60_000) {
         continue;

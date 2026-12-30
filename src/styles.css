@@ -144,23 +144,23 @@
   --secondary: oklch(0.953 0.007 262);
   --secondary-foreground: oklch(0.22 0.03 260);
   --muted: oklch(0.953 0.007 262);
-  /* F80: 0.52 measured ~3.5:1 against the near-white background/card, below
+  /* 0.52 measured ~3.5:1 against the near-white background/card, below
      AA's 4.5:1 for normal text; darkened to restore contrast. */
   --muted-foreground: oklch(0.46 0.025 262);
   --accent: oklch(0.945 0.01 262);
   --accent-foreground: oklch(0.22 0.03 260);
   --destructive: oklch(0.57 0.22 27);
   --destructive-foreground: oklch(1 0 0);
-  /* F80: a darker ink for red *text* on light tint backgrounds (StatusChip's
+  /* Darker ink for red *text* on light tint backgrounds (StatusChip's
      danger intent, inline warnings) — kept separate from --destructive so the
      solid destructive button's white-on-red contrast is untouched. */
   --destructive-text: oklch(0.46 0.21 27);
   --border: oklch(0.91 0.01 250);
-  /* v2 (C-02): 3:1 non-text contrast for input/select/checkbox borders. */
+  /* 3:1 non-text contrast for input/select/checkbox borders. */
   --input: oklch(0.63 0.015 262);
   --ring: oklch(0.5 0.17 262);
 
-  /* v2 status tokens: base for tints (/10), borders (/30), dots; -text for text and icons. */
+  /* Status tokens: base for tints (/10), borders (/30), dots; -text for text and icons. */
   --success: oklch(0.696 0.17 162.48);
   --success-text: oklch(0.432 0.095 166.913);
   --warning: oklch(0.769 0.188 70.08);
@@ -205,7 +205,7 @@
   --accent-foreground: oklch(0.96 0.005 250);
   --destructive: oklch(0.52 0.22 25);
   --destructive-foreground: oklch(1 0 0);
-  /* F80: lighter red ink for text on dark surfaces — #c90019-equivalent text
+  /* Lighter red ink for text on dark surfaces — #c90019-equivalent text
      measured ~3.0:1 on dark cards; this raises it above 4.5:1 without
      touching the solid destructive button's background. */
   --destructive-text: oklch(0.74 0.17 25);
@@ -276,7 +276,6 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Strict tabular numbers for financial figures, codes, and dates */
   .tabular-nums,
   table,
   input[type="number"],
@@ -284,7 +283,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Clear, high-contrast keyboard focus indicators */
   :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
@@ -297,7 +295,6 @@
     outline-offset: -1px;
   }
 
-  /* Respect reduced motion preference */
   @media (prefers-reduced-motion: reduce) {
     *,
     ::before,

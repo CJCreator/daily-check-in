@@ -19,12 +19,10 @@ interface ApprovalsShortcutEvent {
   shiftKey: boolean;
   repeat: boolean;
   isComposing: boolean;
-  /** True when the keydown target is a text field, select or contenteditable. */
   targetIsTextEntry: boolean;
 }
 
 interface ApprovalsShortcutContext {
-  /** True while any dialog, sheet or other modal surface is open. */
   dialogOpen: boolean;
   rowCount: number;
   focusedIndex: number;
@@ -108,7 +106,6 @@ export function useApprovalsKeyboard({
   // until then, so the default focus index never approves by accident.
   const armedRef = useRef(false);
 
-  // Keyboard navigation & controls: J/K focus, A approve, R reject
   useEffect(() => {
     const armFromRow = (event: Event) => {
       const target = event.target;

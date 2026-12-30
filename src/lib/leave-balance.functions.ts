@@ -26,7 +26,7 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
           .finite()
           .default(0)
           .transform((n) => Math.max(0, n)),
-        // WP 4.7: every manual adjustment needs a reason, kept in the audit row.
+        // Every manual adjustment requires a reason, kept in the audit row.
         reason: z
           .string()
           .trim()
@@ -54,7 +54,6 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
     if (readError) throw dbError(readError, "Could not load leave balances.");
     if (!row) throw new Error("Leave balance not found.");
 
-    // The shared audited path: reason required, row locked, critical audit row, rollback on failure.
     await adjustLeaveBalance(supabaseAdmin, {
       employeeId: row.employee_id,
       codeId: row.code_id,
@@ -69,7 +68,7 @@ export const updateLeaveBalance = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/** WP 4.7: HR approves a pending comp-off credit, which then adds to the balance. */
+/** HR approves a pending comp-off credit, adding it to the balance. */
 export const approveCompOffCredit = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(

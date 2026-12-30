@@ -38,7 +38,7 @@ function validate(input: OnboardInput): OnboardInput {
     throw new Error("A valid email is required.");
   if (!ROLES.includes(role)) throw new Error("Pick a valid role.");
 
-  // L10: the join date is its own required field, never the salary date.
+  // The join date is its own required field, never the salary date.
   const joinDate = String(input?.joinDate ?? "").trim();
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(joinDate) ||

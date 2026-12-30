@@ -55,7 +55,7 @@ export const salaryRulesQuery = queryOptions({
 export const payrollRunsQuery = queryOptions({
   queryKey: queryKeys.payrollRuns(),
   queryFn: async (): Promise<PayrollRun[]> => {
-    // FE-16: page past PostgREST's 1,000-row cap.
+    // Page past PostgREST's 1,000-row cap.
     return fetchAll<PayrollRun>((rangeFrom, rangeTo) => {
       const q = supabase
         .from("payroll_runs")

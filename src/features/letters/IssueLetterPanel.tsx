@@ -22,7 +22,6 @@ import {
 
 import { useLetterActions } from "./useLetters";
 
-/** Choose employee and letter type, preview the filled text, then issue it. */
 export function IssueLetterPanel() {
   const employees = useQuery(employeesQuery);
   const actions = useLetterActions();

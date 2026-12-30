@@ -47,7 +47,6 @@ export function EmailTemplatesTab() {
     queryFn: () => fetchTemplates(),
   });
 
-  // Template Draft modal state
   const [templateDraft, setTemplateDraft] = useState<{
     id?: string;
     title: string;
@@ -56,7 +55,6 @@ export function EmailTemplatesTab() {
     body: string;
   } | null>(null);
 
-  // Template save mutation
   const saveTemplateMutation = useMutation({
     mutationFn: async (d: NonNullable<typeof templateDraft>) => {
       await mutateTemplate({ data: d });
@@ -69,7 +67,6 @@ export function EmailTemplatesTab() {
     onError: (e: unknown) => toastError(e),
   });
 
-  // Template delete mutation
   const deleteTemplateMutation = useMutation({
     mutationFn: async (id: string) => {
       await removeTemplate({ data: { id } });

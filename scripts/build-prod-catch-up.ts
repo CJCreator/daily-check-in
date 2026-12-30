@@ -1,8 +1,8 @@
 /**
  * Builds the production catch-up kit for migrations 0060-0098 from the repository, so it cannot drift:
  *
- *   scripts/prod-catch-up-0060-0098.sql   one atomic script that applies 0060-0098 (skipping what is applied)
- *   scripts/prod-preflight.sql            the read-only preflight (schema level and data checks)
+ *   scripts/archive/prod-catch-up-0060-0098.sql   one atomic script that applies 0060-0098 (skipping what is applied)
+ *   scripts/archive/prod-preflight.sql            the read-only preflight (schema level and data checks)
  *
  * The migration files are copied in byte for byte. The marker list, the data checks and the wording
  * live in scripts/prod-catch-up/, and both outputs share them.
@@ -37,7 +37,9 @@ export interface BuiltKit {
 const BANNER =
   "-- =====================================================================================";
 
-// Exclude historical Lovable sync consolidated snapshots that duplicate granular migrations (0065-0076)
+// Historical Lovable sync snapshots (0065-0076) skipped by the archived 0060-0098 catch-up kit.
+// Intentionally differs from scripts/e2e/migrations.ts (10) and scripts/migrate-supabase.ts (17).
+// Retired kit: tests/unit/prod-catch-up-script.test.ts pins build() by filtering 0077-0082 snapshots.
 const SQUASHED_SYNC_MIGRATIONS = new Set([
   "0065_scope_company_profile_shift_reads.sql",
   "0066_leave_requests_no_direct_insert_revoke_browser_writes_team_lead_role_check.sql",

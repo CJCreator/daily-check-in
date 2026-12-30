@@ -1,5 +1,5 @@
 /**
- * REM-035 (SRV-36, SRV-33): shared server helpers.
+ * Shared server helpers.
  *
  * - `admin()` returns the service-role client. It takes no arguments and has
  *   no fallback: if the service credentials are missing it throws, so a

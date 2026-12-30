@@ -32,7 +32,6 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
   } = o;
   return (
     <>
-      {/* Filter and Search Bar */}
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
@@ -117,7 +116,6 @@ export function OffboardingPipeline({ o }: { o: OffboardingState }) {
                         </tr>
                       ) : (
                         filteredEmployees.map((e) => {
-                          // final_dues_deadline arrives with migration 0128 (not in the generated types yet).
                           const s = e.settlement as
                             | (NonNullable<typeof e.settlement> & {
                                 final_dues_deadline?: string | null;

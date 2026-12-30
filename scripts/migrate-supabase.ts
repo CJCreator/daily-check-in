@@ -1,7 +1,7 @@
 /**
  * Applies all sequential SQL migrations in drizzle/migrations (0000..latest)
  * to DATABASE_URL, excluding historical Lovable squashed-sync duplicates
- * (0065..0076), and records each applied migration in drizzle.__drizzle_migrations.
+ * (0065..0076, 0078..0082), and records each applied migration in drizzle.__drizzle_migrations.
  *
  * Optionally, when SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set,
  * ensures the required Storage buckets exist ("branding", "employee-documents", "payslips").
@@ -16,6 +16,9 @@ import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { createClient } from "@supabase/supabase-js";
 
+// Intentionally differs from scripts/e2e/migrations.ts (10) and scripts/build-prod-catch-up.ts (12).
+// Never remove 0078-0082 here: replaying 0079_reimbursements.sql would overwrite transition_reimbursement
+// from 0136 and 0141 if a database lacks its hash. Do not merge these three lists.
 const SQUASHED_SYNC_MIGRATIONS = new Set([
   "0065_scope_company_profile_shift_reads.sql",
   "0066_leave_requests_no_direct_insert_revoke_browser_writes_team_lead_role_check.sql",

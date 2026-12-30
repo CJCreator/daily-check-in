@@ -3,9 +3,6 @@ import { companyWeekOffTest } from "./week-off";
 
 export type LeavePreset = "today" | "tomorrow" | "friday" | "monday";
 
-/**
- * Returns ISO date boundaries for common leave presets.
- */
 export function getLeavePresetDates(
   preset: LeavePreset,
   today: string = getTodayInIst(),
@@ -15,7 +12,7 @@ export function getLeavePresetDates(
   const m = parts[1] ?? 1;
   const d = parts[2] ?? 1;
   const todayDate = new Date(Date.UTC(y, m - 1, d));
-  const dayOfWeek = todayDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 5 = Fri
+  const dayOfWeek = todayDate.getUTCDay();
 
   let targetIso: string;
   if (preset === "today") {
@@ -26,7 +23,6 @@ export function getLeavePresetDates(
     const diff = dayOfWeek <= 5 ? 5 - dayOfWeek : 5 + 7 - dayOfWeek;
     targetIso = addDaysIso(today, diff === 0 ? 7 : diff);
   } else {
-    // monday
     const diff = (8 - dayOfWeek) % 7 || 7;
     targetIso = addDaysIso(today, diff);
   }
@@ -34,10 +30,7 @@ export function getLeavePresetDates(
   return { startDate: targetIso, endDate: targetIso };
 }
 
-/**
- * Counts working days (excluding week-offs and optional holidays) between two dates inclusive.
- * `isWeekOffDay` comes from resolveWeekOff (week-off.ts); with no rules it is the five-day week.
- */
+/** Working days inclusive; defaults to a five-day week when no `isWeekOffDay` rule is given. */
 export function calculateLeaveWorkingDays(
   startDate: string,
   endDate: string,
@@ -72,11 +65,7 @@ export function calculateLeaveWorkingDays(
 
 export type LeaveSkippedDate = { date: string; reason: "holiday" | "week_off" };
 
-/**
- * Dates in the range that are not counted as leave: company holidays and week-offs.
- * Uses the same rule and 365-day cap as calculateLeaveWorkingDays. A date that is
- * both is listed as a holiday.
- */
+/** Dates skipped as holidays or week-offs (365-day cap; both -> listed as holiday). */
 export function listLeaveSkippedDates(
   startDate: string,
   endDate: string,
@@ -106,9 +95,6 @@ type ProjectedBalanceResult = {
   exceedsBalance: boolean;
 };
 
-/**
- * Calculates live projected leave balance before submitting.
- */
 export function calculateProjectedBalance(
   currentBalance: number,
   requestedDays: number,
@@ -146,10 +132,6 @@ type LeaveValidationResult = {
   workingDays: number;
 };
 
-/**
- * Pure validation engine for leave applications.
- * Validates dates, working days existence, maximum range cap, and past-date note requirement.
- */
 export function validateLeaveApplication({
   startDate,
   endDate,
@@ -172,7 +154,6 @@ export function validateLeaveApplication({
   } else if (startDate > endDate) {
     errors.dates = "End date cannot be earlier than start date.";
   } else {
-    // Check range cap
     const [sy, sm, sd] = startDate.split("-").map(Number);
     const [ey, em, ed] = endDate.split("-").map(Number);
     const startDt = new Date(Date.UTC(sy!, sm! - 1, sd!));
@@ -213,9 +194,6 @@ export function validateLeaveApplication({
   };
 }
 
-/**
- * 5-second deferred commit helper for reversible actions like request withdrawal.
- */
 export function createDeferredAction(
   commitFn: () => Promise<void> | void,
   delayMs = 5000,

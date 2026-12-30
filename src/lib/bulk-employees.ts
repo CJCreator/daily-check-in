@@ -1,5 +1,3 @@
-/** Column definition for the employee bulk-onboarding template. */
-
 import type { BulkSpec } from "@/lib/bulk-upload";
 
 export const EMPLOYEE_BULK_SPEC: BulkSpec = {

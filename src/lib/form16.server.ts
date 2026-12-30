@@ -72,8 +72,7 @@ export async function publishedPayslipsForYear(
     if (error) throw dbError(error, "Could not load payslips.");
     runRows = (data ?? []) as typeof runRows;
   }
-  // Settlement income (bug 5): taxable leave encashment and gratuity on the separation payslip,
-  // and an off-cycle separation payslip that belongs to no run.
+  // Settlement income: taxable leave encashment/gratuity and off-cycle separation payslips.
   const rows = (
     await withSeparationIncome(
       db,
@@ -87,7 +86,7 @@ export async function publishedPayslipsForYear(
   const credits = creditsByRunAndEmployee(
     await supabaseOneTimeLineStore(db).listForRuns(runIds),
   );
-  // Taxable reimbursement claims (0136) paid in the run are taxable salary too (bug 8).
+  // Taxable reimbursement claims (0136) paid in the run count as taxable salary.
   const claims = await taxableClaimsByRunAndEmployee(db, runIds, [employeeId]);
   return rows.map(({ payroll_run_id, id: _id, employee_id: _e, ...slip }) => {
     const key = `${payroll_run_id}|${employeeId}`;

@@ -21,7 +21,6 @@ const FIELDS: {
   { key: "esi_wage_ceiling", label: "ESI gross threshold", fmt: rupees },
 ];
 
-/** PF and ESI values that differ between the saved rule and the draft. */
 export function statutoryChanges(
   saved: RuleParams,
   draft: RuleParams,

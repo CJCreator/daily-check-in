@@ -78,7 +78,6 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
     let codeId = data.id;
 
     if (codeId) {
-      // Update existing code
       const { data: existing, error: loadError } = await db
         .from("attendance_codes")
         .select("id, short_code, requires_approval")
@@ -89,7 +88,6 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
         throw dbError(loadError, "Could not load attendance codes.");
       if (!existing) throw new Error("Attendance code not found.");
 
-      // F49: Lock short_code if code is in use
       if (existing.short_code !== shortCode) {
         const { count: entryCount, error: entryCountErr } = await db
           .from("attendance_entries")
@@ -114,8 +112,7 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       const { error: updateError } = await db
         .from("attendance_codes")
-        // is_encashable (0128) is not in the generated types yet.
-        .update(payload as Omit<typeof payload, "is_encashable">)
+        .update(payload)
         .eq("id", codeId);
 
       if (updateError)
@@ -130,7 +127,6 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
         metadata: { ...payload, codeId },
       });
     } else {
-      // Create new code
       const { data: duplicate, error: duplicateErr } = await db
         .from("attendance_codes")
         .select("id")
@@ -147,14 +143,14 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
 
       const { data: created, error: insertError } = await db
         .from("attendance_codes")
-        .insert(payload as Omit<typeof payload, "is_encashable">)
+        .insert(payload)
         .select("id")
         .single();
 
       if (insertError || !created) {
-        throw new Error(
-          insertError?.message || "Failed to create attendance code.",
-        );
+        throw insertError
+          ? dbError(insertError, "Failed to create attendance code.")
+          : new Error("Failed to create attendance code.");
       }
 
       codeId = created.id;
@@ -169,7 +165,6 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
       });
     }
 
-    // F49/F91: Auto-scaffold default approval chain if approval required and none exists
     if (data.requires_approval && codeId) {
       const { data: existingChains, error: chainQueryErr } = await db
         .from("approval_chains")
@@ -208,9 +203,9 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
           .single();
 
         if (chainErr || !newChain) {
-          throw new Error(
-            `Failed to scaffold approval chain: ${chainErr?.message || "Unknown error"}`,
-          );
+          const msg =
+            "The attendance code was saved, but its default approval chain could not be created. Open Approval chains to add it.";
+          throw chainErr ? dbError(chainErr, msg) : new Error(msg);
         }
 
         const { error: stageErr } = await db
@@ -225,8 +220,9 @@ export const saveAttendanceCode = createServerFn({ method: "POST" })
           );
 
         if (stageErr) {
-          throw new Error(
-            `Failed to scaffold approval chain stages: ${stageErr.message}`,
+          throw dbError(
+            stageErr,
+            "The attendance code was saved, but the stages for its default approval chain could not be created. Open Approval chains to finish setting it up.",
           );
         }
       }
@@ -270,7 +266,6 @@ export const deleteAttendanceCode = createServerFn({ method: "POST" })
       );
     }
 
-    // Delete associated approval chains first
     const { data: chains, error: chainsErr } = await db
       .from("approval_chains")
       .select("id")

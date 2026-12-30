@@ -1,5 +1,5 @@
 /**
- * Overtime Allowance approval (CONTEXT.md): hours over the daily or weekly threshold become
+ * Overtime Allowance approval: hours over the daily or weekly threshold become
  * pending overtime; a manager approves or rejects them from the approvals inbox; payroll pays
  * approved hours only. Sessions that were checked out automatically never produce overtime.
  *
@@ -55,8 +55,6 @@ function addDays(dateStr: string, days: number): string {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-
-/* ------------------------------------------------------------------ pure rules */
 
 type OvertimeSyncPlan = {
   inserts: {
@@ -204,9 +202,6 @@ export function overtimeDecisionError(params: {
   return null;
 }
 
-/* ------------------------------------------------------------------ database */
-
-// The generated database types do not know the 0124 table yet, so these reads go through `any`.
 type Db = any;
 
 const ROW_COLUMNS =
@@ -266,8 +261,9 @@ async function readRows(
     } catch (e) {
       const cause = e instanceof OvertimeReadError ? e.cause : e;
       if (isOvertimeTableMissing(cause)) return { available: false, rows: [] };
-      throw new Error(
-        `Could not load overtime: ${(cause as any)?.message ?? String(cause)}`,
+      throw dbError(
+        cause as { code?: string; message?: string },
+        "Could not load overtime.",
       );
     }
   }
@@ -357,7 +353,7 @@ async function syncOvertimeRequests(
       onConflict: "employee_id,work_date",
       ignoreDuplicates: true,
     });
-    if (error) throw new Error(`Could not save overtime: ${error.message}`);
+    if (error) throw dbError(error, "Could not save overtime.");
   }
   for (const u of plan.updates) {
     // Only while still pending: a decision made in between is left alone.
@@ -366,7 +362,7 @@ async function syncOvertimeRequests(
       .update({ hours: u.hours, worked_minutes: u.worked_minutes })
       .eq("id", u.id)
       .eq("status", "pending");
-    if (error) throw new Error(`Could not update overtime: ${error.message}`);
+    if (error) throw dbError(error, "Could not update overtime.");
   }
   if (plan.deletes.length > 0) {
     const { error } = await db
@@ -374,7 +370,7 @@ async function syncOvertimeRequests(
       .delete()
       .in("id", plan.deletes)
       .eq("status", "pending");
-    if (error) throw new Error(`Could not update overtime: ${error.message}`);
+    if (error) throw dbError(error, "Could not update overtime.");
   }
 
   const fresh = await readRows(db, employeeIds, from, to);
@@ -464,8 +460,6 @@ export function pendingOvertimeFinalizeError(
   return `${pendingDays} day(s) of overtime in this period are waiting for a manager's decision. Ask the manager to approve or reject them in Approvals, recalculate the run, then finalize.`;
 }
 
-/* ------------------------------------------------------------------ approvals inbox */
-
 type OvertimeContext = { supabase: UserClient; userId: string };
 
 export type OvertimeToApprove = {
@@ -477,7 +471,6 @@ export type OvertimeToApprove = {
   worked_minutes: number;
 };
 
-/** How far back the inbox looks for overtime that has not been decided yet. */
 const OVERTIME_LOOKBACK_DAYS = 45;
 
 async function admin(): Promise<Db> {
@@ -543,8 +536,7 @@ export async function listOvertimeToApproveCore(
   const { data: employeeRows, error: employeeError } = await db
     .from("employees")
     .select("id, name, team_id, exit_date");
-  if (employeeError)
-    throw new Error(`Could not load employees: ${employeeError.message}`);
+  if (employeeError) throw dbError(employeeError, "Could not load employees.");
   const employees = ((employeeRows ?? []) as any[]).filter(
     (e) => !e.exit_date || e.exit_date >= from,
   );
@@ -573,7 +565,7 @@ export async function listOvertimeToApproveCore(
   if (pendingError) {
     if (isOvertimeTableMissing(pendingError))
       return { available: false, items: [] };
-    throw new Error(`Could not load overtime: ${pendingError.message}`);
+    throw dbError(pendingError, "Could not load overtime.");
   }
   const me = await callerEmployeeId(context.supabase, context.userId);
   const pending = mapRows(pendingData).filter((r) => r.employee_id !== me);
@@ -618,7 +610,7 @@ export async function decideOvertimeCore(
   if (rowError) {
     if (isOvertimeTableMissing(rowError))
       throw new Error("Overtime approval is not switched on yet.");
-    throw new Error(`Could not load overtime: ${rowError.message}`);
+    throw dbError(rowError, "Could not load overtime.");
   }
   const row = rowData ? (mapRows([rowData])[0] ?? null) : null;
   const me = await callerEmployeeId(context.supabase, context.userId);
@@ -649,8 +641,7 @@ export async function decideOvertimeCore(
     .eq("status", "pending")
     .eq("hours", row.hours)
     .select("id");
-  if (updateError)
-    throw new Error(`Could not save the decision: ${updateError.message}`);
+  if (updateError) throw dbError(updateError, "Could not save the decision.");
   if (!updated || (updated as any[]).length === 0)
     throw new Error(
       "This overtime changed or was decided by someone else. Reload and check again.",

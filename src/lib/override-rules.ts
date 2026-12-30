@@ -25,18 +25,10 @@ type OverrideRuleParams = {
   /**
    * True when a finalized or published payroll run locks this date
    * (the `hasLockedRun` value from payrollLockState).
-   *
-   * Note: the old call sites passed `lockedState.hasLockedRun` as
-   * `isPayrollRunOpen`, which had the opposite meaning. This parameter is named
-   * for what the value actually says, and the rules below negate it where
-   * "open" is needed.
    */
   isPayrollLocked: boolean;
 };
 
-/**
- * Calendar-day difference between two YYYY-MM-DD dates (rounded up).
- */
 function calendarDaysBetween(dateStr: string, todayStr: string): number {
   const diffTime = Math.abs(
     new Date(todayStr).getTime() - new Date(dateStr).getTime(),

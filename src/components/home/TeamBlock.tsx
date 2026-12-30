@@ -208,7 +208,7 @@ export function TeamBlock() {
 
   const activeCodes = useMemo(() => codes.filter((c) => !c.archived), [codes]);
 
-  // Nobody is selected on load (REQ-029): the approver opts people in, one by one or all at once.
+  // Nobody is selected on load: the approver opts people in, one by one or all at once.
   const [selected, setSelected] =
     useState<ReadonlySet<string>>(emptyBulkSelection);
   const [chosenCodeId, setChosenCodeId] = useState<string>("");

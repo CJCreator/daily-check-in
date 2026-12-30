@@ -201,7 +201,6 @@ function HolidaysPage() {
       is_optional: false,
       location_id: locationFilter || null,
     });
-  // A wider range of years, and always the year being viewed.
   const yearOptions = Array.from(
     new Set([
       ...Array.from({ length: 6 }, (_, i) => currentYear - 2 + i),
@@ -223,8 +222,8 @@ function HolidaysPage() {
       return;
     }
 
-    // REM-017: the file is parsed on the server (exceljs, size and row caps).
-    // Dates arrive as the cell's own yyyy-mm-dd, so no timezone shift (F20).
+    // The file is parsed on the server (exceljs, size and row caps).
+    // Dates arrive as the cell's own yyyy-mm-dd, so no timezone shift.
     void (async () => {
       try {
         const rawJson = await parseHolidayUploadFile({

@@ -33,7 +33,6 @@ interface RejectDialogProps {
   cancelAct: ApprovalsActions["cancelAct"];
 }
 
-/** Reasoned rejection dialog shared by regular, skip-level and cancellation rejections with accessible form binding (F-13). */
 export function RejectDialog({
   rejectDialogTarget,
   setRejectDialogTarget,
@@ -185,7 +184,6 @@ export function RejectDialog({
                 });
               }
 
-              // Auto-advance focus to next item
               setFocusedIndex((prev) =>
                 Math.min(prev, Math.max(0, visibleWaitingCount - 2)),
               );

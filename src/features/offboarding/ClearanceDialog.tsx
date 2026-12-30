@@ -33,7 +33,6 @@ function ClearanceRow({ c, o }: { c: FnfClearance; o: OffboardingState }) {
   const { updateClearanceMutation } = o;
   const stored = Number(c.recovery_amount ?? 0);
   const [draft, setDraft] = useState(String(stored));
-  // When the stored amount changes (after a save or a reload), show it.
   const [prevStored, setPrevStored] = useState(stored);
   if (stored !== prevStored) {
     setPrevStored(stored);

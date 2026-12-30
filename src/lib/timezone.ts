@@ -5,7 +5,6 @@
 
 export const OPERATIONAL_TIMEZONE = "Asia/Kolkata";
 
-/** Returns the current date formatted as YYYY-MM-DD in Asia/Kolkata. */
 export function getTodayInIst(): string {
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: OPERATIONAL_TIMEZONE,
@@ -16,7 +15,6 @@ export function getTodayInIst(): string {
   return formatter.format(new Date());
 }
 
-/** Formats any Date or ISO timestamp into YYYY-MM-DD in Asia/Kolkata. */
 export function formatDateInIst(date: Date | string | number): string {
   const d =
     typeof date === "string" || typeof date === "number"
@@ -32,7 +30,6 @@ export function formatDateInIst(date: Date | string | number): string {
   return formatter.format(d);
 }
 
-/** Returns the current year (number) in Asia/Kolkata. */
 export function getCurrentYearInIst(): number {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: OPERATIONAL_TIMEZONE,
@@ -42,7 +39,7 @@ export function getCurrentYearInIst(): number {
 }
 
 /**
- * F16: Returns the current month (1-12) in Asia/Kolkata. Used alongside
+ * Returns the current month (1-12) in Asia/Kolkata. Used alongside
  * `getCurrentYearInIst` so the monthly accrual sweep credits the month IST
  * considers current, not the server's UTC month (a run in the last ~5.5
  * hours of a UTC month is still the *next* month in IST).
@@ -71,7 +68,7 @@ export function accrualPeriodAt(at: Date = new Date()): {
 }
 
 /**
- * F67: Add `days` to a YYYY-MM-DD string without UTC parsing drift.
+ * Add `days` to a YYYY-MM-DD string without UTC parsing drift.
  * Treats the input as a date in Asia/Kolkata, increments it by the given
  * number of days and returns YYYY-MM-DD. Works correctly under any TZ env.
  */
@@ -81,7 +78,7 @@ export function addDaysIso(dateStr: string, days: number): string {
   const y = parts[0] ?? 0;
   const m = parts[1] ?? 1;
   const d = parts[2] ?? 1;
-  // Build a Date at noon IST (UTC+5:30 = UTC+19800s) to safely clear DST issues.
+  // Anchor at noon UTC (17:30 IST) so the IST calendar date never shifts at midnight.
   const utcMs = Date.UTC(y, m - 1, d, 12, 0, 0) + days * 86_400_000;
   return formatDateInIst(new Date(utcMs));
 }

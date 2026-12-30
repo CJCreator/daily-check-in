@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import {
   markDraftRunsNeedRecalc,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/attendance-correction.server";
 
 type FakeRow = Record<string, unknown>;
+type FakeError = { code?: string; message?: string };
 
 type FakeQuery = {
   select: () => FakeQuery;
@@ -17,13 +18,16 @@ type FakeQuery = {
   insert: () => Promise<FakeRow>;
   maybeSingle: () => Promise<{ data: FakeRow | undefined }>;
   update: (v: FakeRow) => FakeQuery;
-  then: (r: (result: { data: FakeRow[] }) => unknown) => unknown;
+  then: (
+    r: (result: { data: FakeRow[]; error?: FakeError | null }) => unknown,
+  ) => unknown;
 };
 
 function fakeDb(opts: {
   runs?: FakeRow[];
   request?: FakeRow;
   updateFails?: boolean;
+  updateError?: FakeError;
 }) {
   const updates: { table: string; v: FakeRow }[] = [];
   const db = {
@@ -42,7 +46,10 @@ function fakeDb(opts: {
           return q;
         },
         then: (r) =>
-          r({ data: table === "payroll_runs" ? (opts.runs ?? []) : [] }),
+          r({
+            data: table === "payroll_runs" ? (opts.runs ?? []) : [],
+            error: opts.updateError ?? null,
+          }),
       };
       return q;
     },
@@ -80,6 +87,46 @@ describe("correction window", () => {
   it("missing column does not break the override", async () => {
     const { db } = fakeDb({ updateFails: true });
     await markDraftRunsNeedRecalc(db, ["2026-11-10"]);
+  });
+
+  it("logs returned non-missing-column errors without rejecting", async () => {
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { db } = fakeDb({
+        updateError: { code: "57014", message: "statement timeout" },
+      });
+      await markDraftRunsNeedRecalc(db, ["2026-11-10"]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("does not log PGRST204 or 42703 missing needs_recalc as an error", async () => {
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await markDraftRunsNeedRecalc(
+        fakeDb({
+          updateError: {
+            code: "PGRST204",
+            message: "Could not find the 'needs_recalc' column",
+          },
+        }).db,
+        ["2026-11-10"],
+      );
+      await markDraftRunsNeedRecalc(
+        fakeDb({
+          updateError: {
+            code: "42703",
+            message: 'column "needs_recalc" does not exist',
+          },
+        }).db,
+        ["2026-11-10"],
+      );
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it("supersedeLeaveRequest refuses a locked period", async () => {

@@ -160,7 +160,7 @@ describe("Auth-user rollback", () => {
     const { admin, state } = fakeAdmin({ inviteError: "email rate limit" });
 
     await expect(createPendingAccount(admin, account)).rejects.toThrow(
-      "email rate limit",
+      "Too many tries. Please wait a few minutes and try again.",
     );
 
     expect(state.deletedRowIds).toEqual(["emp-1"]);

@@ -26,9 +26,7 @@ export function monthEntriesQuery(month: string, employeeId?: string | null) {
   return queryOptions({
     queryKey: queryKeys.entries.month(month, employeeId),
     queryFn: async (): Promise<AttendanceEntry[]> => {
-      // F35: a month of entries across every employee can exceed
-      // PostgREST's 1,000-row default cap; page through with fetchAll so
-      // the Report/Mark grids never silently truncate.
+      // PostgREST caps responses at 1,000 rows by default; paginate so grids never truncate.
       return fetchAll<AttendanceEntry>((rangeFrom, rangeTo) => {
         let q = supabase
           .from("attendance_entries")
@@ -51,13 +49,11 @@ export function monthEntriesQuery(month: string, employeeId?: string | null) {
   });
 }
 
-/** Every visible entry for one day — used by the role home screens. */
 export function dayEntriesQuery(date: string) {
   return queryOptions({
     queryKey: queryKeys.entries.day(date),
     queryFn: async (): Promise<AttendanceEntry[]> => {
-      // F35: paginate — a large org's single-day entries can also exceed
-      // the 1,000-row cap.
+      // Paginate past PostgREST's 1,000-row default cap.
       return fetchAll<AttendanceEntry>((rangeFrom, rangeTo) => {
         const q = supabase
           .from("attendance_entries")
@@ -119,7 +115,6 @@ export const policyWarningThresholdsQuery = queryOptions({
   },
 });
 
-/** An approval_chains row as selected by chainsQuery, with its embedded stages. */
 type ChainRow = {
   id: string;
   code_id: string;
@@ -156,7 +151,6 @@ export const chainsQuery = queryOptions({
 
 export type RequestWithEvents = LeaveRequest & { events: RequestEvent[] };
 
-/** A leave_requests row as selected by REQUEST_SELECT, with its embedded events. */
 export type RequestRow = LeaveRequest & {
   leave_request_events?: RequestEvent[] | null;
 };
@@ -180,7 +174,7 @@ export function myRequestsQuery(employeeId?: string | null) {
     queryKey: queryKeys.requests.mine(employeeId),
     queryFn: async (): Promise<RequestWithEvents[]> => {
       if (!employeeId) return [];
-      // FE-16: page past PostgREST's 1,000-row cap.
+      // Paginate past PostgREST's 1,000-row default cap.
       const rows = await fetchAll<RequestRow>((rangeFrom, rangeTo) => {
         const q = supabase
           .from("leave_requests")
@@ -213,7 +207,7 @@ export type LeaveBalance = {
 export const leaveBalancesQuery = queryOptions({
   queryKey: queryKeys.leaveBalances.all(),
   queryFn: async (): Promise<LeaveBalance[]> => {
-    // FE-16: page past PostgREST's 1,000-row cap. Org-wide, so HR can exceed it quickly.
+    // Paginate past PostgREST's 1,000-row default cap.
     return fetchAll<LeaveBalance>((rangeFrom, rangeTo) => {
       const q = supabase
         .from("leave_balances")
@@ -230,11 +224,8 @@ export const leaveBalancesQuery = queryOptions({
 });
 
 /**
- * Keep only `employeeId`'s rows, one per leave type and year (the most recently updated wins).
- *
- * UIS-03: HR can read every employee's balances, so an unscoped list rendered under "Your leave
- * balance" showed all employees' rows as HR's own, with duplicate React keys per leave type.
- * Pure, so the scoping can be unit-tested without a database.
+ * Keep only `employeeId`'s rows, one per leave type and year (most recently updated wins).
+ * HR RLS returns every employee's balances, so personal views must scope explicitly.
  */
 export function scopeLeaveBalancesToEmployee<
   T extends Pick<LeaveBalance, "employee_id" | "code_id" | "year"> & {
@@ -307,7 +298,6 @@ export const pendingCompOffCreditsQuery = queryOptions({
   },
 });
 
-/** Comp-off credits for an individual employee. */
 export function ownCompOffCreditsQuery(employeeId?: string | null) {
   return queryOptions({
     queryKey: queryKeys.compOffCredits.employee(employeeId),
@@ -335,7 +325,6 @@ export type CompanyHoliday = {
   location_id: string | null;
 };
 
-/** A company_holidays row as selected by holidaysQuery. */
 type HolidayRow = {
   id: string;
   name: string;

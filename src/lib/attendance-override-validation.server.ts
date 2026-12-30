@@ -1,14 +1,9 @@
 import { isArchivedStatus } from "@/lib/fnf";
 
 /**
- * Shared validation for approver/HR writes to attendance_entries outside
- * the normal punch/leave-approval paths (the Report screen's single and
- * batch override). F26/F45: neither override function validated the date
- * format, refused a future date, checked the code exists/isn't archived,
- * or blocked an approver from editing their own past attendance; the batch
- * path also never checked join date, exit date or an archived employee —
- * an admin-client write bypasses the RLS rule (migration 0030) that would
- * otherwise catch those.
+ * Shared validation for approver/HR overrides to attendance_entries outside
+ * the normal punch/leave-approval paths. Admin-client writes bypass the RLS
+ * rules (migration 0030) that would otherwise enforce join/exit/archived checks.
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -83,9 +78,7 @@ export function assertEmployeeEditableOnDate(
 }
 
 /**
- * F26: an approver may not use the override path to edit their own past
- * attendance — that must go through a second approver (or, for HR, an
- * explicit flagged flow), never a unilateral self-correction.
+ * An approver may not override their own past attendance; that requires a second approver or HR.
  */
 export function assertNotSelfEditingPastDay(
   actorEmployeeId: string,

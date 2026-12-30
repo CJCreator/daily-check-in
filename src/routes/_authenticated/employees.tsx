@@ -206,7 +206,6 @@ function EmployeesPage() {
     return map;
   }, [salaries]);
 
-  /** Employee id → their reporting manager's name, for the "Reports to" column. */
   const managerByEmployee = useMemo(() => {
     const map = new Map<string, string>();
     for (const employee of employees) {
@@ -231,7 +230,7 @@ function EmployeesPage() {
     setTeamDepartment,
   });
 
-  // UIS-11: the header counts the teams people actually sit in, with
+  // The header counts the teams people actually sit in, with
   // "no team" counted separately, so it matches the rows below.
   const directorySummary = useMemo(
     () => formatDirectorySummary(summarizeDirectory(employees, teams)),
@@ -379,7 +378,6 @@ function EmployeesPage() {
       <QueryState query={directoryQuery}>
         {() => (
           <>
-            {/* Cockpit Operational Banner */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 surface px-4 py-2.5 text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
                 <Activity className="size-3.5 text-primary" />

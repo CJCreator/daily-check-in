@@ -14,9 +14,7 @@ type ReportCellProps = {
   cells: Cell[] | undefined;
   /** The day's first row, which sets the colour. */
   code: AttendanceCode | undefined;
-  /** Short text, e.g. "P" or "P/CL". */
   text: string;
-  /** Plain-language description for titles and screen readers. */
   label: string;
   today: string;
   locked: boolean;

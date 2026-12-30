@@ -11,9 +11,6 @@ import {
 } from "@/lib/worktime";
 import type { SalaryRuleRef } from "@/lib/today-roster";
 
-/**
- * Standard enterprise department identifiers and metadata.
- */
 export const DEPARTMENT_METADATA: Record<
   string,
   { label: string; badgeColor: string; description: string }
@@ -58,7 +55,6 @@ export const DEPARTMENT_METADATA: Record<
 /**
  * Return the department for an employee and their assigned team.
  * Uses the explicit department column on team or employee, defaulting to "Unassigned".
- * No substring heuristics or demo names (F48).
  */
 export function getDepartmentForEmployee(
   employee: Employee | null | undefined,
@@ -190,10 +186,9 @@ export interface BuildDailyHoursDashboardParams {
 }
 
 /**
- * Build a structured, grouped hierarchy of employees by Department and Team for a specific day,
- * including break and lunch itemization, active live states, and rollups.
- * F48: excludes not-yet-joined and exited employees, and classifies approved leave,
- * week-offs, and company holidays so they do not falsely inflate "not checked in".
+ * Build a grouped hierarchy of employees by Department and Team for a specific day.
+ * Excludes not-yet-joined and exited employees, and classifies approved leave,
+ * week-offs, and company holidays so they do not inflate "not checked in".
  */
 export function buildDailyHoursDashboard({
   date,
@@ -219,7 +214,6 @@ export function buildDailyHoursDashboard({
     ]);
   }
 
-  // F48: filter to employees active on this specific date
   const activeEmployees = employees
     .filter((e) => {
       if (!e.active || isArchivedStatus(e.offboarding_status)) {
@@ -238,7 +232,6 @@ export function buildDailyHoursDashboard({
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  // Approved leave set on `date`
   const approvedLeaveEmployees = new Set(
     (leaveRequests ?? [])
       .filter((r) => {
@@ -252,7 +245,7 @@ export function buildDailyHoursDashboard({
       .map((r) => r.employee_id),
   );
 
-  // WP 6.8: holidays that fall on `date`, resolved per employee location below.
+  // Holidays falling on `date`, resolved per employee location below.
   const todaysHolidays = (companyHolidays ?? []).filter((h) => h.date === date);
 
   const records: EmployeeDayRecord[] = activeEmployees.map((emp) => {
@@ -283,7 +276,6 @@ export function buildDailyHoursDashboard({
     const workedMinutes = derived?.netMinutes ?? 0;
     const gross = derived?.grossMinutes ?? 0;
 
-    // Determine live status
     const ongoingBreak = sessionBreaks.find((b) => !b.ended_at) ?? null;
     let liveStatus: LiveAttendanceStatus = "not_checked_in";
 
@@ -346,7 +338,6 @@ export function buildDailyHoursDashboard({
     };
   });
 
-  // Group by Department -> Team
   const deptMap = new Map<string, Map<string, EmployeeDayRecord[]>>();
 
   for (const record of records) {
@@ -361,7 +352,6 @@ export function buildDailyHoursDashboard({
     deptTeams.get(teamKey)!.push(record);
   }
 
-  // Desired ordering for top-level departments
   const departmentOrder = [
     "Engineering",
     "Product & Design",

@@ -4,7 +4,6 @@ import { toast } from "sonner";
 
 import { downloadForm16 } from "@/lib/tax.functions";
 
-/** Downloads Form 16 for a financial year. HR passes an employeeId; an employee passes nothing. */
 export function useForm16Download() {
   const run = useServerFn(downloadForm16);
   const [busyKey, setBusyKey] = useState<string | null>(null);

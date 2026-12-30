@@ -33,12 +33,10 @@ export function resolveRoleLabel(
  */
 type RoleList = readonly Role[] | null | undefined;
 
-/** True when the list holds the role. */
 export function hasRole(roles: RoleList, role: Role): boolean {
   return (roles ?? []).includes(role);
 }
 
-/** True when the person holds any role beyond the baseline Employee role. */
 export function holdsElevatedRole(roles: RoleList): boolean {
   return (roles ?? []).some((r) => r !== "employee");
 }
@@ -46,12 +44,10 @@ export function holdsElevatedRole(roles: RoleList): boolean {
 /** Roles that name a person in the interface, highest first. Admin is a system role and not listed. */
 const PRIMARY_ORDER: readonly Role[] = ["hr_admin", "manager", "team_lead"];
 
-/** The highest of HR, Manager and Team Lead that the person holds, or null when none. */
 export function primaryRole(roles: RoleList): Role | null {
   return PRIMARY_ORDER.find((r) => hasRole(roles, r)) ?? null;
 }
 
-/** Display label for the person's primary role (honouring display aliases), or null. */
 export function roleLabelFor(
   roles: RoleList,
   aliases?: Record<string, string> | null,

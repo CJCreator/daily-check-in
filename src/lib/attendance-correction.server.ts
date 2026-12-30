@@ -3,7 +3,6 @@ import {
   type AttendanceCorrectionActor,
 } from "@/lib/attendance-correction";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
-import type { Tables } from "@/integrations/supabase/types";
 import type * as ChainFlow from "@/lib/chain-flow.server";
 import type { Role } from "@/lib/roles";
 import { dbError } from "@/lib/user-message";
@@ -165,18 +164,31 @@ export async function markDraftRunsNeedRecalc(
   if (dates.length === 0) return;
   const sorted = [...dates].sort();
   try {
-    // needs_recalc (0134) is not in the generated types yet.
-    const values = { needs_recalc: true } as unknown as Partial<
-      Tables<"payroll_runs">
-    >;
-    await db
+    const result = await db
       .from("payroll_runs")
-      .update(values)
+      .update({ needs_recalc: true })
       .eq("status", "draft")
       .lte("period_start", sorted[sorted.length - 1]!)
       .gte("period_end", sorted[0]!);
-  } catch {
-    // flag column not there yet; ignore
+    const error = (
+      result as { error?: { code?: string; message?: string } | null } | null
+    )?.error;
+    if (error) {
+      const isMissingNeedsRecalc =
+        (error.code === "PGRST204" || error.code === "42703") &&
+        /needs_recalc/i.test(error.message ?? "");
+      if (!isMissingNeedsRecalc) {
+        console.error(
+          "[markDraftRunsNeedRecalc] Failed to flag draft payroll runs:",
+          { code: error.code, dates: sorted },
+        );
+      }
+    }
+  } catch (err) {
+    console.error(
+      "[markDraftRunsNeedRecalc] Exception while flagging draft payroll runs:",
+      { err, dates: sorted },
+    );
   }
 }
 

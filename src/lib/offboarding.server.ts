@@ -10,10 +10,8 @@
 import { isArchivedStatus } from "@/lib/fnf";
 import { dbError } from "@/lib/server-utils.server";
 
-// Typed as any until src/integrations/supabase/types.ts includes migrations 0131+ (notice_buyout_* columns).
 type Db = any;
 
-/** The settlement columns the withdrawal reads (select("*") rows). */
 type SettlementListRow = {
   id: string;
   status: string | null;
@@ -131,7 +129,7 @@ export async function advanceNoticePeriodEmployees(
 }
 
 /**
- * D6: ends the alumni window. Bans the login first, so a failed ban leaves the
+ * Ends the alumni window. Bans the login first, so a failed ban leaves the
  * row as `alumni` and the next run retries it. Then archives the row.
  */
 export async function expireAlumniAccess(
@@ -202,9 +200,6 @@ async function notifyHr(
   );
 }
 
-/* ------------------------------------------------------------ Notice Buyout */
-
-/** CONTEXT.md term for the recovery of a notice-period shortfall in the settlement. */
 export const NOTICE_BUYOUT_LABEL = "Notice Buyout";
 
 export const NOTICE_BUYOUT_REASON_REQUIRED =
@@ -225,7 +220,6 @@ function money(v: unknown): number {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
 
-/** True when the settlement recovers a notice shortfall (a Notice Buyout) that has not been waived. */
 function hasNoticeBuyout(settlement: SettlementRow): boolean {
   return (
     money(settlement?.notice_recovery_amount) > 0 && !settlement?.notice_waived
@@ -255,7 +249,6 @@ export function noticeBuyoutApprovalProblem(
   return null;
 }
 
-/** Throws the plain-English reason when the Notice Buyout still needs approval. */
 export function assertNoticeBuyoutApproved(settlement: SettlementRow): void {
   const problem = noticeBuyoutApprovalProblem(settlement);
   if (problem) throw new Error(problem);
@@ -350,9 +343,6 @@ export async function recordNoticeBuyoutApproval(
   return { ok: true, approvedAmount: amount, approvedAt };
 }
 
-/* ------------------------------------------------------ Resignation Withdrawal */
-
-/** Offboarding statuses of an exit that has started but whose settlement is not yet finalised. */
 const PENDING_EXIT_STATUSES = [
   "notice_period",
   "clearance_pending",
@@ -393,7 +383,7 @@ export async function defaultCriticalAudit(
 }
 
 /**
- * Resignation Withdrawal (CONTEXT.md): cancels a pending exit before its Full & Final Settlement
+ * Resignation Withdrawal: cancels a pending exit before its Full & Final Settlement
  * is finalised and returns the person to active service. No settlement is produced.
  *
  * Order matters. The draft settlement and its clearance checkpoints are removed first, and only
@@ -431,7 +421,6 @@ export async function withdrawPendingExit(
     .eq("employee_id", input.employeeId);
   if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
   const all = (settlements ?? []) as SettlementListRow[];
-  // A settled row for this same exit means finalisation has already happened.
   if (
     all.some(
       (s) =>

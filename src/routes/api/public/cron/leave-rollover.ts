@@ -16,7 +16,7 @@ export const Route = createFileRoute("/api/public/cron/leave-rollover")({
         handler: async (supabaseAdmin) => {
           const { rolloverAnnualBalances } =
             await import("@/lib/leave-balance.server");
-          // F16: IST, not server UTC (ADR-0009).
+          // IST, not server UTC (ADR-0009).
           const { getCurrentYearInIst } = await import("@/lib/timezone");
           const currentYear = getCurrentYearInIst();
           const fromYear = currentYear - 1;

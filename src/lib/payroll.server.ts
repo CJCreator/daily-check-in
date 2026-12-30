@@ -1,5 +1,5 @@
 /**
- * REM-046: payroll server Cores. Each `*Core` function holds the body of one
+ * Payroll server Cores. Each `*Core` function holds the body of one
  * server function from payroll.functions.ts; the wrappers there are adapters.
  */
 
@@ -67,8 +67,6 @@ function dayCount(from: string, to: string): number {
   return Math.round((end - start) / 86_400_000) + 1;
 }
 
-/* ------------------------------------------------ taxable reimbursement claims */
-
 /** Before migration 0136 `reimbursement_claims.taxable` does not exist. */
 function isMissingColumnError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -121,8 +119,6 @@ async function loadTaxableClaimTotals(
   return { thisRun, taxableIds };
 }
 
-/* ------------------------------------------------ pay-period overlaps */
-
 async function payPeriodConflictsFor(db: AdminClient, runId: string) {
   const { findPayPeriodConflicts } = await import("@/lib/payroll-overlap");
   const { data: run, error: runErr } = await db
@@ -172,8 +168,6 @@ export async function listPayPeriodConflictsCore(
   return payPeriodConflictsFor(await admin(), data.runId);
 }
 
-/* --------------------------------------------------------- base salary */
-
 export async function listBaseSalariesCore(context: PayrollContext) {
   await requirePermission(
     context.supabase,
@@ -191,7 +185,7 @@ export async function listBaseSalariesCore(context: PayrollContext) {
     map[row.id] = row.base_salary === null ? null : Number(row.base_salary);
   }
 
-  // F5: base_salary is statutory-adjacent PII; every bulk read is logged.
+  // base_salary is statutory-adjacent PII; every bulk read is logged.
   const { recordAuditLog } = await import("@/lib/security");
   await recordAuditLog(db, {
     actorUserId: context.userId,
@@ -203,8 +197,6 @@ export async function listBaseSalariesCore(context: PayrollContext) {
 
   return map;
 }
-
-/* ------------------------------------------------------------- scoping */
 
 async function scopeEmployees(
   db: AdminClient,
@@ -241,7 +233,7 @@ export function needsRecalcFinalizeError(run: {
 }
 
 /**
- * Called just before a recalculation reads attendance (bug 14). Clears the flag only when it is
+ * Called just before a recalculation reads attendance. Clears the flag only when it is
  * set, and says whether it was. A correction saved while the calculation runs sets the flag again,
  * and nothing clears it after the calculation, so that correction is never lost. Its own update,
  * so a missing column (before migration 0134) or any failure here never breaks the recalculation:
@@ -252,7 +244,7 @@ export async function clearNeedsRecalc(
   runId: string,
 ): Promise<boolean> {
   try {
-    const { data, error } = await (db as any)
+    const { data, error } = await db
       .from("payroll_runs")
       .update({ needs_recalc: false })
       .eq("id", runId)
@@ -275,7 +267,7 @@ export async function restoreNeedsRecalc(
   runId: string,
 ): Promise<void> {
   try {
-    const { error } = await (db as any)
+    const { error } = await db
       .from("payroll_runs")
       .update({ needs_recalc: true })
       .eq("id", runId);
@@ -295,8 +287,6 @@ async function blockersFor(
 }
 
 export { computePeriodForMonth };
-
-/* -------------------------------------------------------- payroll runs */
 
 export async function createPayrollRunCore(
   data: { month: string; teamId: string | null },
@@ -336,7 +326,7 @@ export async function createPayrollRunCore(
   const cutoff = effectiveRule?.payroll_cutoff_day ?? 0;
   const { from, to } = computePeriodForMonth(data.month, cutoff);
 
-  // F36: a run may not be created for a period that has not ended yet —
+  // A run may not be created for a period that has not ended yet —
   // publishing the running month permanently underpays, and a future
   // month produces all-zero payslips.
   const { getTodayInIst } = await import("@/lib/timezone");
@@ -357,7 +347,6 @@ export async function createPayrollRunCore(
   const { data: existing, error: existingErr } =
     await existingQuery.maybeSingle();
   if (existingErr) throw dbError(existingErr, "Could not load payroll runs.");
-  // A run for this period/team already exists — hand it back instead of erroring.
   if (existing)
     return {
       ok: true as const,
@@ -387,12 +376,8 @@ export async function createPayrollRunCore(
     );
   }
 
-  // F23: `rule_snapshot` previously held only `salary_rules` (org/team pay
-  // params and week-off patterns via buildSnapshot above). CONTEXT.md
-  // says it also freezes attendance-code treatments (F1), leave rules
-  // and the company-profile fields the payslip PDF renders, so a later
-  // edit in Settings/Codes/Leave Rules never changes an already-created
-  // run's numbers or paperwork. Capture all three at creation time.
+  // Freeze attendance-code treatments, leave rules, and payslip company-profile fields at creation
+  // time so later edits in Settings/Codes/Leave Rules never alter an existing run's numbers or PDFs.
   const [
     { data: codeRows, error: codeErr },
     { data: leaveRuleRows, error: leaveRuleErr },
@@ -433,7 +418,7 @@ export async function createPayrollRunCore(
     .select("id")
     .single();
   if (error) {
-    // F24: the exclusion/unique constraints in migration 0035 are the
+    // The exclusion/unique constraints in migration 0035 are the
     // real guard against a duplicate/overlapping run racing this
     // application-level check; translate their violation into the same
     // friendly message instead of leaking a Postgres error code.
@@ -506,7 +491,7 @@ export async function overrideBlockerCore(
   assertPayrollRunAction(run, "override_blocker");
 
   if (data.kind === "missing_salary" && data.employeeId) {
-    // F50: upsert on the run+employee unique index (migration 0015)
+    // Upsert on the run+employee unique index (migration 0015)
     // instead of a bare insert, so clicking "override" twice for the same
     // employee updates the one row instead of racing the constraint into
     // a raw error or (pre-0015) creating a duplicate.
@@ -615,7 +600,7 @@ async function calculatePayrollRunBody(
     );
   }
 
-  // Bug 14: clear "needs recalculation" before anything is read, never after. A correction saved
+  // Clear "needs recalculation" before anything is read, never after. A correction saved
   // while this runs sets it again and stays set; a failure below puts it back (the wrapper).
   recalc.db = db;
   recalc.cleared = await clearNeedsRecalc(db, run.id);
@@ -627,7 +612,7 @@ async function calculatePayrollRunBody(
     .from("attendance_codes")
     .select("id, short_code, payroll_treatment, day_weight");
   if (codesErr) throw dbError(codesErr, "Could not load the attendance codes.");
-  // F22: fetched here (calculate time) so its state can be baked into
+  // Fetched here (calculate time) so its state can be baked into
   // `input_hash` below — a later edit on the Leave Rules screen must be
   // caught the same way a salary-rule or attendance edit is.
   const { data: leaveRuleRowsForFingerprint, error: leaveRulesErr } = await db
@@ -644,8 +629,8 @@ async function calculatePayrollRunBody(
     ]),
   );
 
-  // F1: derive category/weight from the configured Payroll Treatment
-  // instead of hard-coding by short code. Decision D2: a code with no
+  // Derive category/weight from the configured Payroll Treatment
+  // instead of hard-coding by short code. A code with no
   // recognized treatment is backfilled to unpaid_loss_of_pay and surfaced
   // to HR under "items requiring attention" rather than silently paid.
   const codeTreatmentMap: CodeTreatmentMap = {};
@@ -751,7 +736,6 @@ async function calculatePayrollRunBody(
             .range(from, to),
         );
 
-  // Split-period proration (Ticket 04): fetch salary revision history to detect mid-month changes
   const salaryHistoryRows =
     empIds.length === 0
       ? []
@@ -810,8 +794,7 @@ async function calculatePayrollRunBody(
     dateSet.add(entry.date);
   }
 
-  // Fetch mandatory company holidays in this period to auto-credit
-  // WP 6.8: each employee gets the all-location holidays plus those of their own location.
+  // Each employee gets the all-location holidays plus those of their own location.
   const { data: holidays, error: holidaysErr } = await db
     .from("company_holidays")
     .select("date, location_id")
@@ -839,7 +822,7 @@ async function calculatePayrollRunBody(
     ]),
   );
 
-  // F34: recalculation must keep only the deductions HR explicitly
+  // Recalculation must keep only the deductions HR explicitly
   // overrode (setPayslipDeduction marks them in `manual_deductions`);
   // everything else must be recomputed fresh so it tracks the new
   // attendance, not frozen at whatever the first calculation produced.
@@ -883,7 +866,7 @@ async function calculatePayrollRunBody(
 
   const snapshot = (run.rule_snapshot ?? null) as RuleSnapshot | null;
 
-  // WP 6.7: approved, unpaid claims dated on or before the period end are paid on top of net pay.
+  // Approved, unpaid claims dated on or before the period end are paid on top of net pay.
   // They are read fresh on every calculation and nothing is reserved here, so a recalculation
   // never double counts or loses a claim, and a deleted draft releases them by itself. The claim is
   // marked paid only when the run is finalized (finalize_payroll_run).
@@ -903,7 +886,7 @@ async function calculatePayrollRunBody(
     reimbursementInputs.byEmployee,
   );
 
-  // WP 6.2 (D10): TDS comes from each employee's tax declaration and year-to-date totals. A flat
+  // TDS comes from each employee's tax declaration and year-to-date totals. A flat
   // monthly TDS set by HR on the employee still wins; a per-payslip TDS edit wins over both.
   const { loadRunTaxInputs, employerNpsMonthlyFor } =
     await import("@/lib/tax-payroll.server");
@@ -932,8 +915,8 @@ async function calculatePayrollRunBody(
   );
 
   const runYear = parseInt(run.period_start.slice(0, 4), 10);
-  // L1: every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is checked
-  // against its own balance. F50: days used are counted from approved requests dated on or before
+  // Every leave code that draws on casual-leave-category days (CL, SL, AL, ...) is checked
+  // against its own balance. Days used are counted from approved requests dated on or before
   // the period end, not leave_balances.used_days (a whole-year total that includes later months).
   // Shared with the F&F exit month (payroll-inputs.server.ts).
   const {
@@ -948,7 +931,6 @@ async function calculatePayrollRunBody(
     asOf: run.period_end,
   });
 
-  // Precompute all ISO date strings in this period once
   const periodDates: string[] = [];
   const pStart = new Date(run.period_start + "T00:00:00Z");
   const pEnd = new Date(run.period_end + "T00:00:00Z");
@@ -963,7 +945,7 @@ async function calculatePayrollRunBody(
   const periodMonth = parseInt(run.period_end.slice(5, 7), 10);
   const periodYear = parseInt(run.period_end.slice(0, 4), 10);
 
-  // Overtime Allowance is paid only for manager-approved hours (CONTEXT.md, migration 0124).
+  // Overtime Allowance is paid only for manager-approved hours (migration 0124).
   // Hours over the threshold in this period become pending overtime for the manager; approved
   // hours are paid, capped at what the sessions show now. Sessions checked out automatically
   // never produce overtime. BEFORE MIGRATION 0124 NO OVERTIME IS PAID AT ALL: the approvals table
@@ -1028,7 +1010,7 @@ async function calculatePayrollRunBody(
         : run.period_end;
     const countUntil = effectiveEnd < today ? effectiveEnd : today;
     const scopedDays = start > countUntil ? 0 : dayCount(start, countUntil);
-    // D1: proration only applies to an employee whose scope within the
+    // Proration only applies to an employee whose scope within the
     // period is shorter than the period itself (a joiner/leaver) — never
     // to a full month just because it happens to be 28 or 29 days long.
     const fullPeriod =
@@ -1064,7 +1046,7 @@ async function calculatePayrollRunBody(
 
     const prevDeductions = manualDeductionsByEmployee.get(employee.id);
 
-    // L1: available balance per leave code. A code with no balance row falls back to the
+    // Available balance per leave code. A code with no balance row falls back to the
     // rule's monthly allowance inside computePayslip.
     const empDatedAttendance = datedAttendanceForEmployee({
       employeeId: employee.id,
@@ -1078,7 +1060,7 @@ async function calculatePayrollRunBody(
       isWeekOff: employeeIsWeekOff,
     });
 
-    // Bug 6: this run's leave use is weighed from the dated slots (a half day counts 0.5).
+    // This run's leave use is weighed from the dated slots (a half day counts 0.5).
     const leaveAvailableByCode = leaveAvailableForEmployee({
       pools: balanceByEmployee,
       employeeId: employee.id,
@@ -1113,7 +1095,7 @@ async function calculatePayrollRunBody(
     const approvedOtHours =
       runOvertime.approvedHoursByEmployee.get(employee.id) ?? 0;
     // Only this run's taxable claims: earlier runs' are already in the year-to-date gross
-    // (loadRunTaxInputs, bug 8), so adding them here would count them twice.
+    // (loadRunTaxInputs), so adding them here would count them twice.
     const taxableClaimTotal = taxableClaims.thisRun.get(employee.id) ?? 0;
     const oneTimeSums = sumOneTimeLines(
       oneTime.byEmployee.get(employee.id) ?? [],
@@ -1276,7 +1258,7 @@ async function calculatePayrollRunBody(
         reimbursementInputs.byEmployee.get(employee.id)?.total ?? 0,
       ),
       pdf_url: null,
-      // F34: carry the override marker forward so the *next*
+      // Carry the override marker forward so the *next*
       // recalculation still knows which fields are HR-owned vs. derived.
       manual_deductions:
         (prevDeductions && Object.keys(prevDeductions).length > 0) ||
@@ -1322,7 +1304,7 @@ async function calculatePayrollRunBody(
     (salaryHistoryRows ?? []) as any[],
   );
 
-  // F50: replace the previous run's payslips with this one's in a single
+  // Replace the previous run's payslips with this one's in a single
   // upsert keyed on (payroll_run_id, employee_id) rather than delete-then
   // insert, so a failed write can't wipe a run that already had payslips
   // (and any employee dropped from scope since the last calculation is
@@ -1341,9 +1323,7 @@ async function calculatePayrollRunBody(
     .upsert(rows as any, { onConflict: "payroll_run_id,employee_id" });
   if (error) throw dbError(error, "Could not save payslips.");
 
-  // F33: only now — after the payslips are durably written — mark the run
-  // as calculated. Nothing previously set this column, so finalize was
-  // permanently blocked with "Calculate the run before finalizing it."
+  // Only now — after the payslips are durably written — mark the run as calculated.
   const { error: markError } = await db
     .from("payroll_runs")
     .update({
@@ -1392,7 +1372,7 @@ export const PDF_LINK_WARNING =
   "Payslips were published, but some PDF links could not be saved. Ask an admin to check the payslip downloads.";
 
 /**
- * SRV-27: updates a payslip only while the stored deduction and total values still equal the
+ * Updates a payslip only while the stored deduction and total values still equal the
  * values the caller read. A row that changed in between matches nothing and is refused.
  */
 export async function updatePayslipDeductionCas(
@@ -1419,7 +1399,7 @@ export async function updatePayslipDeductionCas(
 export type StagedPayslipPdf = { id: string; path: string };
 
 /**
- * SRV-25: PDFs are uploaded first (staged), the publish RPC runs next, and pdf_url is written
+ * PDFs are uploaded first (staged), the publish RPC runs next, and pdf_url is written
  * only after the RPC succeeds. If staging or the RPC fails, every object uploaded so far is
  * removed and the error is rethrown. A failed cleanup is logged and does not hide that error.
  */
@@ -1466,7 +1446,7 @@ export async function publishStagedPdfs(io: {
 }
 
 /**
- * SRV-34: the YTD rebuild runs after the finalize has committed, so its failure cannot undo
+ * The YTD rebuild runs after the finalize has committed, so its failure cannot undo
  * the finalize. The raw reason goes to the audit row; the caller gets a fixed warning.
  */
 export async function runYtdRebuild(rebuild: () => Promise<number>): Promise<{
@@ -1577,7 +1557,7 @@ export async function setPayslipDeductionCore(
     runLines.byEmployee.get((payslip as any).employee_id) ?? [],
   );
   const payAvailable = round2(gross + oneTime.credits - oneTime.deductions);
-  // F6: total deductions may not exceed gross — net pay must never go
+  // Total deductions may not exceed gross — net pay must never go
   // negative. (A recovery amount owed beyond gross belongs on an F&F
   // Recovery Demand Notice, not a running payslip.)
   if (total > payAvailable) {
@@ -1587,14 +1567,14 @@ export async function setPayslipDeductionCore(
         : `Total deductions (${total}) cannot exceed gross pay plus one-time credits minus one-time recoveries (${payAvailable}).`,
     );
   }
-  // WP 6.7: reimbursements are paid on top and never reduce or change gross or the deductions.
+  // Reimbursements are paid on top and never reduce or change gross or the deductions.
   const net = netPayWithReimbursements(
     payAvailable,
     total,
     Number((payslip as any).reimbursements ?? 0),
   );
 
-  // F34: remember which fields HR explicitly set so the next
+  // Remember which fields HR explicitly set so the next
   // recalculation keeps only those, not every deduction verbatim.
   const marker: Record<string, any> = {
     ...(((payslip as any).manual_deductions as Record<string, any> | null) ??
@@ -1618,7 +1598,7 @@ export async function setPayslipDeductionCore(
     marker["other"] = true;
   }
 
-  // SRV-27: the write only lands if the stored deduction and total values are still the ones
+  // The write only lands if the stored deduction and total values are still the ones
   // read above, so a concurrent HR edit is refused instead of silently overwritten.
   await updatePayslipDeductionCas(
     db,
@@ -1679,7 +1659,7 @@ export async function finalizePayrollRunCore(
   await assertNoPayPeriodConflicts(db, run.id);
   assertPayrollRunCalculated(run);
 
-  // F36: the running month may never be finalized/published — it
+  // The running month may never be finalized/published — it
   // permanently underpays once the month is still in progress.
   const { getTodayInIst } = await import("@/lib/timezone");
   const today = getTodayInIst();
@@ -1747,7 +1727,7 @@ export async function finalizePayrollRunCore(
       );
     }
 
-    // F22: catches what the updated_at check above cannot — a deleted
+    // Catches what the updated_at check above cannot — a deleted
     // attendance row, a changed salary/statutory flag, a join/exit-date
     // edit, or a holiday-calendar change since calculation.
     const { fetchAll } = await import("@/lib/fetch-all.server");
@@ -1776,7 +1756,7 @@ export async function finalizePayrollRunCore(
       .lte("date", run.period_end);
     if (holidaysErr)
       throw dbError(holidaysErr, "Could not load the company holidays.");
-    // F22: re-read the same two tables the calculate-time fingerprint
+    // Re-read the same two tables the calculate-time fingerprint
     // hashed — a Codes-screen treatment edit or a Leave-Rules edit made
     // after calculation must block finalize exactly like a deleted
     // attendance row or a salary change does.
@@ -1894,7 +1874,7 @@ export async function finalizePayrollRunCore(
   });
   if (error) throw dbError(error, "Could not process employee salary history.");
 
-  // WP 6.7: the finalize above marked the run's claims paid in the same transaction (and wrote
+  // The finalize above marked the run's claims paid in the same transaction (and wrote
   // their audit rows); only the notifications are sent here.
   try {
     const { notifyClaimsPaid } = await import("@/lib/reimbursements.server");
@@ -1903,7 +1883,7 @@ export async function finalizePayrollRunCore(
     console.error("Could not notify paid reimbursements:", e);
   }
 
-  // WP 6.2: store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
+  // Store the year-to-date totals, rebuilt from the finalized payslips so a retry cannot
   // double count. Calculation reads the payslips directly, so a failure here leaves tax correct
   // and is recorded in the audit row instead of undoing a finalize that already happened.
   const { ytdRowsUpdated, ytdError, ytdWarning } = await runYtdRebuild(
@@ -1939,8 +1919,6 @@ export async function finalizePayrollRunCore(
   return { ok: true as const, ytdWarning };
 }
 
-/* ------------------------------------------------------------- delete draft */
-
 export async function deletePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
@@ -1963,7 +1941,6 @@ export async function deletePayrollRunCore(
     run.id,
   );
 
-  // Clean up associated draft payslips and overrides
   const { error: ovErr } = await db
     .from("payroll_run_overrides")
     .delete()
@@ -1998,8 +1975,6 @@ export async function deletePayrollRunCore(
 
   return { ok: true as const, runId: run.id };
 }
-
-/* ------------------------------------------------------------- publish */
 
 /** Splits text into lines of at most `width` characters at spaces (the PDF writer does not wrap). */
 function wrapPdfText(text: string, width: number): string[] {
@@ -2255,7 +2230,7 @@ export async function renderPayslipPdf(
     }
   }
 
-  // WP 6.7: approved reimbursement claims are paid on top of gross pay. Claims from a taxable
+  // Approved reimbursement claims are paid on top of gross pay. Claims from a taxable
   // Claim Category (0136, item tagged `taxable`) are listed apart: TDS was worked out on them.
   // Payslips without the tag (older runs, or before 0136) list every claim as non-taxable.
   const reimbursementItems = Array.isArray(payslip.reimbursement_items)
@@ -2480,10 +2455,8 @@ export async function renderPayslipPdf(
   return buildPdf(lines);
 }
 
-/* ------------------------------------------------------ owner override */
-
 /**
- * Owner Override (CONTEXT.md, migration 0123): the designated payroll owner may publish a run
+ * Owner Override (migration 0123): the designated payroll owner may publish a run
  * they prepared, with a written reason. The flag lives in payroll_owners and the database guard
  * checks it; these helpers only stop early with a clear message.
  */
@@ -2602,7 +2575,7 @@ export async function payrollOwnerSettingsCore(context: PayrollContext) {
   const nameOf = new Map(
     ((emps ?? []) as any[]).map((e) => [e.user_id as string, e.name as string]),
   );
-  const { data: owners, error: ownerErr } = await (db as any)
+  const { data: owners, error: ownerErr } = await db
     .from("payroll_owners")
     .select("user_id");
   if (ownerErr && !isOwnerOverrideMissing(ownerErr))
@@ -2657,8 +2630,6 @@ export async function setPayrollOwnerCore(
   }
   return { ok: true as const };
 }
-
-/* ------------------------------------------------- admin confirm-only */
 
 type ConfirmRunSummary = {
   id: string;
@@ -2791,8 +2762,6 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
   });
 }
 
-/* ------------------------------------------------------------- publish */
-
 export async function publishPayrollRunCore(
   data: { runId: string; ownerOverride?: { reason: string } },
   context: PayrollContext,
@@ -2805,7 +2774,7 @@ export async function publishPayrollRunCore(
   const db = await admin();
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "publish");
-  // D11: the preparer cannot confirm their own run, except the flagged owner through Owner
+  // The preparer cannot confirm their own run, except the flagged owner through Owner
   // Override (0123). The database enforces both (guard_payroll_run_transition); this check only
   // stops before PDFs are written.
   const overrideReason = data.ownerOverride
@@ -2844,7 +2813,7 @@ export async function publishPayrollRunCore(
     throw dbError(employeesErr, "Could not load the employees.");
   if (profileErr)
     throw dbError(profileErr, "Could not load the company profile.");
-  // F23: render from the run's own snapshot, taken at creation time, so a
+  // Render from the run's own snapshot, taken at creation time, so a
   // Settings edit after the run was created (e.g. a relabeled deduction)
   // never changes an already-created run's payslip PDFs. Runs created
   // before this snapshot field existed fall back to the live profile.
@@ -2867,11 +2836,10 @@ export async function publishPayrollRunCore(
     run.id,
   );
 
-  // SRV-25: stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
+  // Stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
   // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
   const { count, pdfLinkWarning } = await publishStagedPdfs({
     uploadAll: async (uploaded) => {
-      // Generate and upload PDFs concurrently in batches of 10
       const UPLOAD_CHUNK = 10;
       for (let i = 0; i < payslips.length; i += UPLOAD_CHUNK) {
         const chunk = payslips.slice(i, i + UPLOAD_CHUNK);
@@ -2895,10 +2863,7 @@ export async function publishPayrollRunCore(
                 contentType: "application/pdf",
                 upsert: true,
               });
-            if (error)
-              throw new Error(
-                `Could not generate payslip PDFs: ${error.message}`,
-              );
+            if (error) throw dbError(error, "Could not generate payslip PDFs.");
             const item = { id: payslip.id as string, path };
             uploaded.push(item);
             return item;
@@ -2971,7 +2936,6 @@ export async function publishPayrollRunCore(
   const period = monthLabel(run.period_start.slice(0, 7));
   const { notify } = await import("@/lib/notify.server");
 
-  // Batch query employee user IDs to eliminate N+1 queries
   const empIds = Array.from(
     new Set((payslips as any[]).map((p) => p.employee_id)),
   );
@@ -3002,8 +2966,6 @@ export async function publishPayrollRunCore(
 
   return { ok: true as const, count, period, pdfLinkWarning };
 }
-
-/* ------------------------------------------------------------ download */
 
 /**
  * Mirrors the payslips RLS rule (migration 0042, alumni_access_active). An
@@ -3056,7 +3018,7 @@ export async function payslipDownloadUrlCore(
   if (!isHr && !(isOwner && run.status === "published"))
     throw new Error("You can't open this payslip.");
 
-  // S6: settled employees keep self-service access only inside the alumni
+  // Settled employees keep self-service access only inside the alumni
   // window, the same rule the payslips RLS policy enforces. The window
   // length is read from fnf_settings (row 1) the way the database does.
   // A failed settings read denies access rather than guessing the window.
@@ -3077,7 +3039,7 @@ export async function payslipDownloadUrlCore(
       throw new Error("You can't open this payslip.");
   }
 
-  // F5: audit log HR reading another employee's statutory payroll document
+  // Audit log HR reading another employee's statutory payroll document
   if (isHr && !isOwner) {
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
@@ -3098,8 +3060,6 @@ export async function payslipDownloadUrlCore(
   if (error || !signed) throw new Error("Could not open the payslip.");
   return { url: signed.signedUrl };
 }
-
-/* ------------------------------------------------------------ reopen draft */
 
 /**
  * Reopen draft (migration 0145): a finalized run goes back to draft until it is published.
@@ -3174,7 +3134,6 @@ export async function reopenPayrollRunCore(
   data: { runId: string; reason: string },
   context: PayrollContext,
 ) {
-  // Same permission as finalize.
   await requirePermission(
     context.supabase,
     "payroll.run",
@@ -3192,7 +3151,6 @@ export async function reopenPayrollRunCore(
 
   // Runs as the signed-in user, so the database checks auth.uid(), the permission and the
   // two-step level itself. The RPC writes the critical audit row in the same transaction.
-  // reopen_payroll_run is not in the generated types yet.
   const { data: result, error } = await (context.supabase as any).rpc(
     "reopen_payroll_run",
     { _run_id: run.id, _reason: reason },

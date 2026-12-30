@@ -26,7 +26,6 @@ import { formatDayShortIst } from "@/lib/format";
 
 const QUERY_KEY = ["approvals", "unconfirmed-days"] as const;
 
-/** HH:MM in IST for a timestamp. */
 function istTime(iso: string | null): string {
   if (!iso) return "";
   return new Date(iso).toLocaleTimeString("en-GB", {
@@ -40,11 +39,10 @@ function istTime(iso: string | null): string {
 type Mode = "worked" | "absent";
 
 /**
- * Unconfirmed Days (CONTEXT.md): days closed automatically because the employee forgot to log
- * out. They are neither paid nor docked until confirmed here, and payroll cannot be finalized
- * while any is open. The manager confirms (CONTEXT.md): shows only days of people whose
- * attendance the caller manages, never their own; the server checks the same rule. Hidden when
- * there is nothing to confirm.
+ * Days closed automatically because the employee forgot to log out. They are neither paid nor
+ * docked until confirmed here, and payroll cannot be finalized while any is open. Shows only days
+ * of people whose attendance the caller manages, never their own; the server checks the same rule.
+ * Hidden when there is nothing to confirm.
  */
 export function UnconfirmedDaysSection() {
   const queryClient = useQueryClient();

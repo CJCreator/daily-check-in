@@ -3,10 +3,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /*
- * Unconfirmed Day (CONTEXT.md): a day closed automatically because the employee forgot to log
- * out. The bodies live in src/lib/worktime.server.ts, which takes the actor from the session,
- * lets the employee confirm their own day and anyone else only with attendance.correct over the
- * employee, refuses locked payroll periods, and records a critical audit row.
+ * Unconfirmed Day: a day closed automatically because the employee forgot to log out.
+ * The bodies live in src/lib/worktime.server.ts, which takes the actor from the session,
+ * requires attendance.correct over the employee (never the employee themself), refuses locked
+ * payroll periods, and records a critical audit row.
  */
 
 export const listUnconfirmedDays = createServerFn({ method: "GET" })

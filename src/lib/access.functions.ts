@@ -24,7 +24,6 @@ import {
 import type { Role } from "@/lib/roles";
 import { fields, parseInput } from "@/lib/validation";
 
-/** Employee row read for the manager list; `EmployeeStanding` fields feed `isEmployeeActive`. */
 type ManagerPersonRow = {
   id: string;
   name: string;
@@ -44,7 +43,6 @@ const HISTORY_DENIED = "Only people who can assign roles can read the history.";
 
 export type AccessContext = {
   userId: string;
-  /** Org-scope permissions the caller holds among the ones this screen uses. */
   permissions: PermissionKey[];
 };
 
@@ -69,8 +67,6 @@ export const getAccessContext = createServerFn({ method: "GET" })
     return { userId: context.userId, permissions };
   });
 
-/* -------------------------------------------------------------- people list */
-
 export type AccessPerson = {
   employeeId: string;
   userId: string;
@@ -78,7 +74,6 @@ export type AccessPerson = {
   email: string;
   employeeCode: string | null;
   teamName: string | null;
-  /** Active, not archived and not settled: roles can be granted. */
   eligible: boolean;
   roles: Role[];
 };
@@ -145,8 +140,6 @@ export const listAccessPeople = createServerFn({ method: "GET" })
     }));
   });
 
-/* ------------------------------------------------------------ role changes */
-
 type ChangeRoleResult = {
   changed: boolean;
   warnings: string[];
@@ -190,8 +183,6 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
       roles: result.roles,
     };
   });
-
-/* ------------------------------------------------------------ manager teams */
 
 type ManagerRow = {
   employeeId: string;
@@ -280,8 +271,6 @@ export const setManagerTeam = createServerFn({ method: "POST" })
       ? assignManagerTeam(db, actor, input)
       : removeManagerTeam(db, actor, input);
   });
-
-/* ------------------------------------------------------------------ history */
 
 export type GrantHistoryRow = {
   id: string;
@@ -403,8 +392,6 @@ export const listGrantHistory = createServerFn({ method: "GET" })
     };
   });
 
-/* ---------------------------------------------------------- permission grants */
-
 type PermissionGrant = {
   role_key: string;
   permission_key: string;
@@ -412,7 +399,7 @@ type PermissionGrant = {
 };
 
 /**
- * REM-041 (DB-23): the browser role reads only the role_permissions rows for the roles it holds.
+ * The browser role reads only the role_permissions rows for the roles it holds.
  * The matrix tab needs more than that only for a caller who holds roles.assign, so this function
  * returns every grant to that caller and otherwise the rows for the caller's own roles, the same
  * rows the narrowed policy allowed. The read uses the service role after the access check.

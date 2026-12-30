@@ -65,7 +65,7 @@ function SalaryRulesPage() {
   } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<SalaryRule | null>(null);
 
-  // F41: every write now goes through HR-checked, range-validated server
+  // Every write goes through HR-checked, range-validated server
   // functions (src/lib/salary-rules.functions.ts) instead of the browser
   // writing salary_rules directly.
   const saveSalaryRuleServer = useServerFn(saveSalaryRule);
@@ -135,7 +135,7 @@ function SalaryRulesPage() {
   const addOverride = useMutation({
     mutationFn: async (teamId: string) => {
       if (!teamId) throw new Error("Pick a team.");
-      // F41: the new row starts with nulls everywhere (Sparse Rule
+      // The new row starts with nulls everywhere (Sparse Rule
       // Inheritance) — it is created server-side with only the team id,
       // never copied from the org's current values.
       await addTeamSalaryRuleOverrideServer({ data: { teamId } });

@@ -1,13 +1,10 @@
 /**
- * Pure rules for employee tax declarations and the TDS that payroll takes from them (spec D10).
+ * Pure rules for employee tax declarations and the TDS that payroll takes from them.
  * No database access here, so every rule can be tested directly. The server side is in
  * tax-payroll.server.ts (payroll) and tax.functions.ts (screens).
  */
 import type { TaxDeclarations, TaxRegime } from "@/lib/tax";
 
-/* ------------------------------------------------------------ financial year */
-
-/** Financial year of an ISO date, written the way the database stores it: "2026-27". */
 export function financialYearOf(isoDate: string): string {
   const year = Number(isoDate.slice(0, 4));
   const month = Number(isoDate.slice(5, 7));
@@ -21,7 +18,6 @@ export function isFinancialYear(value: unknown): value is string {
   return Number(value.slice(5)) === (start + 1) % 100;
 }
 
-/** First and last day of a financial year, as ISO dates. */
 export function financialYearBounds(fy: string): {
   start: string;
   end: string;
@@ -31,19 +27,15 @@ export function financialYearBounds(fy: string): {
   return { start: `${start}-04-01`, end: `${start + 1}-03-31` };
 }
 
-/** "2026-27" to "2027-28". The assessment year follows the financial year. */
 export function assessmentYearOf(fy: string): string {
   const start = Number(fy.slice(0, 4)) + 1;
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-/** Position of an ISO date's month in the financial year: April is 0, March is 11. */
 export function fiscalMonthIndex(isoDate: string): number {
   const month = Number(isoDate.slice(5, 7));
   return (month + 8) % 12;
 }
-
-/* -------------------------------------------------------------- declarations */
 
 export type DeclarationFields = TaxDeclarations & {
   landlord_pan: string | null;
@@ -120,8 +112,6 @@ export function normalizeDeclaration(raw: unknown): DeclarationFields {
   return out;
 }
 
-/* ----------------------------------------------------------------- YTD sums */
-
 export type YtdTotals = {
   monthsProcessed: number;
   /** Payslips with basic pay: the months the HRA exemption covers. Settlement-only slips have none. */
@@ -159,7 +149,6 @@ export type YtdPayslip = {
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
-/** Adds up the payslips an employee already has in a financial year. One payslip is one month. */
 export function sumYtd(payslips: YtdPayslip[]): YtdTotals {
   const t = { ...EMPTY_YTD };
   for (const p of payslips) {
@@ -178,9 +167,6 @@ export function sumYtd(payslips: YtdPayslip[]): YtdTotals {
   return t;
 }
 
-/* --------------------------------------------------------- TDS resolution */
-
-/** Where this month's TDS for an employee comes from. */
 type TdsSource = "hr_override" | "declaration" | "default_new_regime";
 
 export type ResolvedTds = {

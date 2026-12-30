@@ -35,9 +35,6 @@ export type PayrollRunSummaryReport = {
   totalCostToCompany: number;
 };
 
-/* ----------------------------------------------- one-time earnings */
-
-/** A One-Time Earning line as the reports need it (payroll_one_time_lines, migration 0122). */
 type OneTimeReportLine = {
   employee_id: string;
   payroll_run_id?: string | null;
@@ -70,7 +67,6 @@ function amountEnIn(value: number): string {
   });
 }
 
-/** Credits, deductions and a readable list of lines per employee for one run. */
 export function oneTimeTotalsByEmployee(
   lines: readonly OneTimeReportLine[],
 ): Map<string, OneTimeEmployeeTotals> {
@@ -117,7 +113,6 @@ export const REGISTER_ONE_TIME_HEADERS = [
   "One-time Details",
 ] as const;
 
-/** The three register cells for one employee. Zeros and an empty text when there are no lines. */
 export function registerOneTimeCells(
   totals: OneTimeEmployeeTotals | undefined,
 ): [number, number, string] {
@@ -204,9 +199,6 @@ export function employerPfWage(args: {
   return Math.min(basic, implied);
 }
 
-/**
- * Computes comprehensive audit summary of a finalized payroll run.
- */
 export function generatePayrollRunSummary(params: {
   payrollRunId: string;
   periodStart: string;
@@ -227,7 +219,6 @@ export function generatePayrollRunSummary(params: {
     deduction_other: number;
     /** One-Time Earning credits for this payslip (outside gross_pay). */
     one_time_credits?: number;
-    /** One-time deduction lines for this payslip. */
     one_time_deductions?: number;
     /**
      * False when the employee contributes PF on the full basic (no wage ceiling). Only read when
@@ -235,8 +226,8 @@ export function generatePayrollRunSummary(params: {
      */
     pf_capped?: boolean;
   }>;
-  employerPfRate?: number; // default 12%
-  employerEsiRate?: number; // default 3.25%
+  employerPfRate?: number;
+  employerEsiRate?: number;
   /** Employee PF rate used to work back the PF wage from the stored deduction (default 12%). */
   employeePfRate?: number;
   /**
@@ -359,9 +350,6 @@ export function generatePayrollRunSummary(params: {
   };
 }
 
-/**
- * Compares current period against prior period and flags deterministic variances and anomalies.
- */
 export function calculatePayrollVariance(
   current: PayrollRunSummaryReport,
   prior: PayrollRunSummaryReport,
@@ -417,7 +405,7 @@ export function calculatePayrollVariance(
 
 /**
  * Generates statutory EPFO Electronic Challan cum Return (ECR) raw text file.
- * Standard EPFO pipe-separated format:
+ * Standard EPFO `#~#`-separated format:
  * UAN#~#MEMBER_NAME#~#GROSS#~#EPF#~#EPS#~#EDLI#~#EE_SHARE#~#EPS_SHARE#~#ER_SHARE#~#NCP#~#REFUND
  */
 export function generateEpfEcrFile(records: EpfEcrRecord[]): string {
@@ -440,9 +428,6 @@ export function generateEpfEcrFile(records: EpfEcrRecord[]): string {
   return lines.join("\r\n");
 }
 
-/**
- * Generates statutory ESIC Monthly Contribution CSV Return format.
- */
 export function generateEsicReturnCsv(records: EsicReturnRecord[]): string {
   const headers = [
     "IP Number (10-digit)",
@@ -467,9 +452,6 @@ export function generateEsicReturnCsv(records: EsicReturnRecord[]): string {
   return [headers.join(","), ...rows.map((row) => row.join(","))].join("\r\n");
 }
 
-/**
- * Generates statutory State Professional Tax (PT) Form 5 Summary Return CSV.
- */
 export function generatePtReturnCsv(
   monthStr: string,
   records: PtReturnRecord[],
@@ -502,9 +484,6 @@ export function generatePtReturnCsv(
   ].join("\r\n");
 }
 
-/**
- * Generates Section 192 Income Tax Form 24Q Annexure-II quarterly summary CSV.
- */
 export function generateForm24QCsv(
   financialYear: string,
   quarter: string,

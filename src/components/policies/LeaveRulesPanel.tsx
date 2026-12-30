@@ -36,7 +36,7 @@ import {
   deleteLeaveRule,
 } from "@/lib/leave-rules.functions";
 
-/** Leave rules and allowances (moved from Organization Settings, behavior unchanged). */
+/** Leave rules and allowances. */
 export function LeaveRulesPanel({
   onDirtyChange,
 }: {

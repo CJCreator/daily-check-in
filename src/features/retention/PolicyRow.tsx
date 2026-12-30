@@ -41,7 +41,6 @@ export function PolicyRow({
   saving: boolean;
   /** Must reject on failure so the confirm dialog can show the error. */
   onSave: (input: SaveInput) => Promise<unknown>;
-  /** Records of this type past their period in the latest dry run, if there is one. */
   pendingCount?: number | undefined;
 }) {
   const [days, setDays] = useState(String(policy.retention_days));

@@ -10,7 +10,6 @@ import {
 import type { OrgDailyDashboard } from "@/lib/departments";
 import { formatMinutes } from "@/lib/worktime";
 
-/** Executive KPI Metric Banners */
 export function DashboardKpis({ dashboard }: { dashboard: OrgDailyDashboard }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

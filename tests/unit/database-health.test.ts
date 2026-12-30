@@ -230,4 +230,199 @@ describe("Database Health & Integrity Checks", () => {
     expect(fnfCheck?.status).toBe("fail");
     expect(fnfCheck?.remediationSql).toContain("fnf_settlements");
   });
+
+  it("flags missing tables on PostgREST PGRST205 and warns on unrelated errors", async () => {
+    const mockDb = createMockDb({
+      tableErrors: {
+        fnf_settlements: {
+          code: "PGRST205",
+          message:
+            "Could not find the table 'public.fnf_settlements' in the schema cache",
+        },
+        teams: {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+        },
+      },
+    });
+
+    const report = await runDatabaseHealthChecks(mockDb, mockDb);
+
+    expect(
+      report.checks.find((c) => c.id === "table_fnf_settlements")?.status,
+    ).toBe("fail");
+    expect(report.checks.find((c) => c.id === "table_teams")?.status).toBe(
+      "warn",
+    );
+  });
+
+  it("flags missing mark_first_login on PGRST202/42883 and warns on unrelated errors", async () => {
+    const missingReport = await runDatabaseHealthChecks(
+      createMockDb({
+        rpcResponses: {
+          mark_first_login: {
+            data: null,
+            error: {
+              code: "PGRST202",
+              message: "Could not find the function public.mark_first_login",
+            },
+          },
+        },
+      }),
+      createMockDb(),
+    );
+    expect(
+      missingReport.checks.find((c) => c.id === "rpc_mark_first_login")?.status,
+    ).toBe("fail");
+
+    const timeoutReport = await runDatabaseHealthChecks(
+      createMockDb({
+        rpcResponses: {
+          mark_first_login: {
+            data: null,
+            error: { code: "57014", message: "statement timeout" },
+          },
+        },
+      }),
+      createMockDb(),
+    );
+    expect(
+      timeoutReport.checks.find((c) => c.id === "rpc_mark_first_login")?.status,
+    ).toBe("warn");
+  });
+
+  it("warns on unrelated column and leave_balances errors instead of passing", async () => {
+    const mockDb = createMockDb({
+      columnErrors: {
+        payroll_runs: {
+          calculated_at: { code: "57014", message: "statement timeout" },
+        },
+        leave_balances: {
+          code_id: { code: "57014", message: "statement timeout" },
+        },
+      },
+    });
+
+    const report = await runDatabaseHealthChecks(mockDb, mockDb);
+
+    expect(
+      report.checks.find((c) => c.id === "col_payroll_runs_calculated_at")
+        ?.status,
+    ).toBe("warn");
+    expect(
+      report.checks.find((c) => c.id === "constraint_leave_balances_composite")
+        ?.status,
+    ).toBe("warn");
+  });
+
+  it("passes tax masking only on 42501 or permission denied and warns otherwise", async () => {
+    const timeoutClient = {
+      from: () => ({
+        select: () => ({
+          limit: () =>
+            Promise.resolve({
+              data: null,
+              error: { code: "57014", message: "statement timeout" },
+            }),
+        }),
+      }),
+    };
+    const deniedClient = {
+      from: () => ({
+        select: () => ({
+          limit: () =>
+            Promise.resolve({
+              data: null,
+              error: { code: "42501", message: "forbidden" },
+            }),
+        }),
+      }),
+    };
+
+    const timeoutReport = await runDatabaseHealthChecks(
+      createMockDb(),
+      timeoutClient,
+    );
+    expect(
+      timeoutReport.checks.find(
+        (c) => c.id === "rls_company_profile_tax_masking",
+      )?.status,
+    ).toBe("warn");
+
+    const deniedReport = await runDatabaseHealthChecks(
+      createMockDb(),
+      deniedClient,
+    );
+    expect(
+      deniedReport.checks.find(
+        (c) => c.id === "rls_company_profile_tax_masking",
+      )?.status,
+    ).toBe("pass");
+  });
+
+  it("does not report has_role as verified true or leak raw error text", async () => {
+    const falseReport = await runDatabaseHealthChecks(
+      createMockDb({
+        rpcResponses: {
+          has_role: { data: false, error: null },
+        },
+      }),
+      createMockDb(),
+    );
+    expect(
+      falseReport.checks.find((c) => c.id === "rpc_has_role")?.details,
+    ).not.toContain("verified true");
+
+    const errReport = await runDatabaseHealthChecks(
+      createMockDb({
+        rpcResponses: {
+          has_role: {
+            data: null,
+            error: { code: "57014", message: "SECRET_PG_DETAIL" },
+          },
+        },
+      }),
+      createMockDb(),
+    );
+    expect(
+      errReport.checks.find((c) => c.id === "rpc_has_role")?.details,
+    ).not.toContain("SECRET_PG_DETAIL");
+  });
+
+  it("emits warn items instead of dropping checks when queries throw", async () => {
+    const throwingAdmin = createMockDb();
+    const origFrom = throwingAdmin.from;
+    const origRpc = throwingAdmin.rpc;
+    throwingAdmin.from = (table: string) => {
+      if (table === "work_sessions") {
+        throw new Error("boom sessions");
+      }
+      return origFrom(table);
+    };
+    throwingAdmin.rpc = (name: string, args: unknown) => {
+      if (name === "mark_first_login") {
+        return Promise.reject(new Error("boom rpc"));
+      }
+      return origRpc(name, args);
+    };
+    const throwingClient = {
+      from: () => {
+        throw new Error("boom client");
+      },
+    };
+
+    const report = await runDatabaseHealthChecks(throwingAdmin, throwingClient);
+
+    expect(
+      report.checks.find((c) => c.id === "constraint_stale_work_sessions")
+        ?.status,
+    ).toBe("warn");
+    expect(
+      report.checks.find((c) => c.id === "rpc_mark_first_login")?.status,
+    ).toBe("warn");
+    expect(
+      report.checks.find((c) => c.id === "rls_company_profile_tax_masking")
+        ?.status,
+    ).toBe("warn");
+  });
 });

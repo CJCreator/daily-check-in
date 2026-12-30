@@ -47,7 +47,7 @@ export const Route = createFileRoute("/_authenticated/employees_/offboarding")({
       },
     ],
   }),
-  // EMP-05: the People list links here with ?employeeId=<id> to start offboarding that person.
+  // The People list links here with ?employeeId=<id> to start offboarding that person.
   validateSearch: (
     search: Record<string, unknown>,
   ): { employeeId?: string } => {
@@ -135,7 +135,6 @@ type WithdrawRow = {
   last_working_day: string | null;
 };
 
-// Exits that can still be taken back: nothing has been finalised yet.
 const WITHDRAWABLE_STATUSES = [
   "notice_period",
   "clearance_pending",

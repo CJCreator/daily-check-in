@@ -11,10 +11,6 @@ import type { ProcessFileRow } from "@/lib/pilot-reconciliation-file";
 export const DAYS_TOLERANCE = 0.01;
 export const DEFAULT_NET_PAY_TOLERANCE = 1;
 
-/* ------------------------------------------------------------------ */
-/* Inputs                                                              */
-/* ------------------------------------------------------------------ */
-
 export type ReconPayslip = {
   employee_id: string;
   employee_name: string;
@@ -43,22 +39,16 @@ export type ReconRun = {
   team_id: string | null;
 };
 
-/** Data the app already holds, used only to explain a difference. */
 export type ReconContext = {
   /** Last date to judge unmarked days (today in IST). */
   asOf: string;
   holidays: (LocatedHoliday & { date: string })[];
   weekOffRules: WeekOffRuleRow[];
-  /** Approved leave days whose code is unpaid loss of pay. */
   leaveWithoutPay: { employee_id: string; date: string }[];
   /** Days an employee marked attendance or worked (rejected and withdrawn entries excluded by the caller). */
   markedDays: { employee_id: string; date: string }[];
   overrides: { employee_id: string | null; kind: string }[];
 };
-
-/* ------------------------------------------------------------------ */
-/* Comparison                                                          */
-/* ------------------------------------------------------------------ */
 
 export type ReconStatus =
   | "match"
@@ -95,18 +85,14 @@ export type ReconRow = {
   /** Which measures differ: "payable days", "LOP days", "net pay". */
   differing: string[];
   hints: string[];
-  /** Why a file row has no payslip, or why a row is a duplicate. */
   detail: string;
   fileNotes: string;
-  /** Record numbers in the file. */
   lines: number[];
-  /** How large the gap is, for sorting. */
   sortWeight: number;
 };
 
 type ReconSummary = Record<ReconStatus, number> & {
   total: number;
-  /** Sum of absolute payable-day differences over rows that differ. */
   totalAbsDiffDays: number;
 };
 
@@ -301,7 +287,6 @@ export function compareReconciliation(args: {
   payslips: ReconPayslip[];
   employees: ReconEmployee[];
   fileRows: ProcessFileRow[];
-  /** Net pay differences up to this many rupees count as equal. */
   netTolerance?: number;
   ctx: ReconContext;
 }): Reconciliation {
@@ -500,10 +485,6 @@ export function sortReconRows(rows: ReconRow[]): ReconRow[] {
       a.employeeCode.localeCompare(b.employeeCode),
   );
 }
-
-/* ------------------------------------------------------------------ */
-/* Export                                                              */
-/* ------------------------------------------------------------------ */
 
 const EXPORT_COLUMNS = [
   "Status",

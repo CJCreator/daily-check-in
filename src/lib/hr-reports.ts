@@ -1,7 +1,4 @@
-/**
- * WP 6.1 HR reports. Pure calculations: every input is a plain row, nothing here reads a database.
- * Dates are YYYY-MM-DD strings (IST calendar dates); `month` is a YYYY-MM key.
- */
+/** Pure HR report calculations. Dates are IST `YYYY-MM-DD`; `month` is `YYYY-MM`. */
 import { sanitizeCsvField } from "@/lib/csv";
 import { holidayDatesForEmployee } from "@/lib/holidays";
 import { resolveWeekOff, type WeekOffRuleRow } from "@/lib/week-off";
@@ -11,11 +8,8 @@ export type HrEmployeeRow = {
   name: string;
   employee_code: string | null;
   team_id: string | null;
-  /** Office the person works from; selects their holiday calendar. */
   location_id?: string | null;
-  /** Employment type: full_time, part_time, contractor, intern, hourly. */
   classification: string;
-  /** Offboarding status: active, notice_period, clearance_pending, ... */
   offboarding_status: string;
   join_date: string;
   last_working_day: string | null;
@@ -69,15 +63,12 @@ type HrHolidayRow = {
   location_id?: string | null;
 };
 
-/** A printable table. The same shape feeds the screen and the CSV export. */
 export type ReportTable = {
   columns: string[];
   rows: (string | number)[][];
 };
 
 const NO_TEAM = "No team";
-
-// ---------- date helpers ----------
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -106,7 +97,6 @@ export function separationDate(e: HrEmployeeRow): string | null {
   return e.last_working_day ?? e.exit_date ?? null;
 }
 
-/** On the books at the end of `date` (joined on or before it, not yet separated). */
 function onBooksAtEnd(e: HrEmployeeRow, date: string): boolean {
   const sep = separationDate(e);
   return e.join_date <= date && (sep === null || sep > date);
@@ -125,8 +115,6 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-// ---------- 1. headcount ----------
-
 type HeadcountReport = {
   month: string;
   total: number;
@@ -143,7 +131,7 @@ function tally(keys: string[]): { key: string; count: number }[] {
     .sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** Headcount at the end of the month. People on notice still count until their last day. */
+/** People on notice count until their last working day. */
 export function headcountReport(
   month: string,
   employees: HrEmployeeRow[],
@@ -177,8 +165,6 @@ export function headcountTable(r: HeadcountReport): ReportTable {
   rows.push(["Total", "All employees", r.total]);
   return { columns: ["Group", "Value", "Headcount"], rows };
 }
-
-// ---------- 2. joiners and leavers ----------
 
 type MovementRow = {
   employeeId: string;
@@ -228,15 +214,12 @@ export function movementTable(rows: MovementRow[]): ReportTable {
   };
 }
 
-// ---------- 3. attrition ----------
-
 type AttritionReport = {
   month: string;
   headcountStart: number;
   headcountEnd: number;
   averageHeadcount: number;
   leavers: number;
-  /** Percent, one decimal. Null when there is no headcount to divide by. */
   monthRatePct: number | null;
   trailingLeavers: number;
   trailingAverageHeadcount: number;
@@ -244,7 +227,6 @@ type AttritionReport = {
 };
 
 function headcountAtStart(employees: HrEmployeeRow[], start: string): number {
-  // On the books the day before `start`.
   return employees.filter((e) => {
     const sep = separationDate(e);
     return e.join_date < start && (sep === null || sep >= start);
@@ -332,8 +314,6 @@ export function attritionTable(r: AttritionReport): ReportTable {
     ],
   };
 }
-
-// ---------- 4. leave utilization ----------
 
 type LeaveUtilizationRow = {
   team: string;
@@ -430,8 +410,6 @@ export function leaveUtilizationTable(
   };
 }
 
-// ---------- 5. attendance exceptions ----------
-
 type AttendanceExceptionRow = {
   employeeId: string;
   name: string;
@@ -462,7 +440,6 @@ function isAbsent(e: HrAttendanceEntryRow): boolean {
  */
 export function attendanceExceptions(args: {
   month: string;
-  /** Last date to judge (today in IST). Days after it are not yet due. */
   asOf: string;
   employees: HrEmployeeRow[];
   teams: HrTeamRow[];
@@ -502,7 +479,6 @@ export function attendanceExceptions(args: {
       ...myEntries.map((e) => e.date),
       ...mySessions.map((s) => s.date),
     ]);
-    // The person's own calendar: all-location holidays plus their location's.
     const holidaySet = holidayDatesForEmployee(holidays, emp.location_id);
     let workingDays = 0;
     let unmarkedDays = 0;
@@ -563,8 +539,6 @@ export function attendanceExceptionsTable(
     ]),
   };
 }
-
-// ---------- CSV ----------
 
 export function tableToCsv(table: ReportTable): string {
   const lines = [table.columns.map(sanitizeCsvField).join(",")];

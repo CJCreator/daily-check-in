@@ -144,7 +144,7 @@ export const ALL_DATABASE_TABLES = [
   "work_session_corrections",
   "work_sessions",
   "work_shift_settings",
-  // Added by migrations 0120-0138. Skipped while their migration is not applied yet.
+  // Added by migrations 0120-0146. Skipped while their migration is not applied yet.
   "bank_detail_changes",
   "payment_batches",
   "payroll_one_time_lines",
@@ -213,7 +213,6 @@ export interface BackupManifest {
   tables: Record<string, TableManifestEntry>;
   /** Sign-in accounts (Complete Backup only), keyed by auth table name: users, identities, ... */
   auth?: Record<string, TableManifestEntry>;
-  /** Stored files (Complete Backup only). */
   storage?: { buckets: Record<string, BucketManifestEntry> };
 }
 
@@ -646,11 +645,9 @@ export async function executeSnapshotBackup(options: {
   });
 }
 
-// ---------------------------------------------------------------------------------------------
 // Encryption. Each file is gzipped, then sealed with AES-256-GCM under a random 12-byte IV. The
 // file's relative path is bound in as additional data, so files cannot be swapped or renamed
 // without the decryption failing. Layout: "DCB1" | iv (12) | tag (16) | ciphertext.
-// ---------------------------------------------------------------------------------------------
 
 const SEAL_MAGIC = Buffer.from("DCB1", "ascii");
 
@@ -718,7 +715,6 @@ export function decryptBytes(
   return zlib.gunzipSync(gz);
 }
 
-/** Where encrypted backups are kept. */
 export interface BackupDestination {
   /** Throws unless the destination is private. Called before anything is written. */
   assertPrivate(): Promise<void>;

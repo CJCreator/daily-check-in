@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dbError } from "@/lib/user-message";
 
 /**
- * Attendance regularization (WP 4.3, spec 5.2): an employee asks to correct a past unmarked day.
+ * Attendance regularization: an employee asks to correct a past unmarked day.
  * The request is a leave_requests row with request_kind 'regularization'. The SQL function
  * request_regularization (migration 0086) checks the day, the code and payroll. An approver decides
  * it through the same approval flow as leave, and no leave balance moves.

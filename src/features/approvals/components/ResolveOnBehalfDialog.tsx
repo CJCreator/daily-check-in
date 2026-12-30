@@ -23,7 +23,6 @@ import { queryKeys } from "@/lib/queryKeys";
 /** Events that mean the Approval Sweep (or the route itself) handed a request to HR. */
 const ESCALATION_ACTIONS = new Set(["escalated_to_admin", "needs_review"]);
 
-/** A pending request that has been escalated to HR and is waiting for Resolve on Behalf. */
 export function isEscalatedToHr(request: RequestWithEvents): boolean {
   return (
     request.status === "pending" &&
@@ -195,7 +194,6 @@ interface StuckRequestsSectionProps {
   codeChip: (codeId: string) => ReactNode;
 }
 
-/** HR-only list of requests escalated to HR, each with "Resolve on behalf". Renders nothing when empty. */
 export function StuckRequestsSection({
   requests,
   nameById,

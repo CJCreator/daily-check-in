@@ -16,7 +16,6 @@ export const MAX_RETENTION_YEARS = 30;
  */
 export const DATA_REQUEST_DEFAULT_DUE_DAYS = 30;
 
-/** Word HR types to confirm anonymisation. */
 export const ANONYMISE_CONFIRMATION_WORD = "ANONYMISE";
 
 export type DataRequestType = "see" | "correct" | "erase";
@@ -97,7 +96,6 @@ function format(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** Today's calendar date in IST, as YYYY-MM-DD. */
 export function todayIst(now: Date): string {
   return format(now.getTime() + IST_OFFSET_MINUTES * 60_000);
 }
@@ -151,7 +149,6 @@ export function isDueForAnonymisation(
   );
 }
 
-/** Returns an error message, or null when the number of years is allowed. */
 export function validateRetentionYears(years: number): string | null {
   if (!Number.isInteger(years)) return "Enter a whole number of years.";
   if (years < MIN_RETENTION_YEARS || years > MAX_RETENTION_YEARS) {
@@ -160,7 +157,6 @@ export function validateRetentionYears(years: number): string | null {
   return null;
 }
 
-/** Default due date for a Data Request received on the given day. */
 export function dataRequestDueDate(
   receivedOn: string,
   days: number = DATA_REQUEST_DEFAULT_DUE_DAYS,
@@ -168,7 +164,6 @@ export function dataRequestDueDate(
   return addDays(receivedOn, days);
 }
 
-/** True when an open request is past its due date (IST). */
 export function isDataRequestOverdue(
   request: Pick<DataRequest, "status" | "due_on">,
   now: Date,
@@ -189,7 +184,6 @@ type NewDataRequestInput = {
   dueOn: string;
 };
 
-/** Checks and tidies a new Data Request. Throws a plain-English message on bad input. */
 export function parseNewDataRequest(input: unknown): NewDataRequestInput {
   const raw = (input ?? {}) as Partial<
     Record<keyof NewDataRequestInput, unknown>

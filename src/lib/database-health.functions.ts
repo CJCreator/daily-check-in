@@ -28,19 +28,16 @@ export interface DatabaseHealthReport {
   checks: HealthCheckItem[];
 }
 
-/** A PostgREST or RPC error as the client returns it. */
 interface PgError {
   code?: string;
   message: string;
 }
 
-/** The result of one rpc call. */
 interface HealthRpcResult {
   data?: unknown;
   error: PgError | null;
 }
 
-/** The query builder calls these checks make. Rows are read by the checks that need them. */
 interface HealthQuery extends PromiseLike<{
   data: unknown[] | null;
   error: PgError | null;
@@ -52,7 +49,6 @@ interface HealthQuery extends PromiseLike<{
   limit(count: number): HealthQuery;
 }
 
-/** The part of a Supabase client these checks use. Test doubles provide the same shape. */
 interface HealthDb {
   from(table: string): HealthQuery;
   rpc(
@@ -66,7 +62,6 @@ interface DraftRunRow {
   period_end: string;
 }
 
-/** The message of a caught value, when it has one. */
 function errorMessage(err: unknown): string | undefined {
   if (typeof err === "object" && err !== null && "message" in err) {
     return typeof err.message === "string" ? err.message : undefined;
@@ -79,7 +74,6 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<DatabaseHealthReport> => {
     const { supabase, userId } = context;
 
-    // Verify caller holds system.health (HR / Admin)
     await requirePermission(
       supabase,
       "system.health",
@@ -107,9 +101,6 @@ export async function runDatabaseHealthChecks(
   const supabase = (clientDb ?? adminDb) as HealthDb;
   const checks: HealthCheckItem[] = [];
 
-  // =========================================================================
-  // Category 1: Required Migrations & Core Tables
-  // =========================================================================
   const coreTables = [
     { name: "payroll_runs", desc: "Core payroll lifecycle table (0001, 0035)" },
     {
@@ -155,7 +146,7 @@ export async function runDatabaseHealthChecks(
   for (const tbl of coreTables) {
     try {
       const { error } = await db.from(tbl.name).select("id").limit(1);
-      if (error && error.code === "42P01") {
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) {
         checks.push({
           id: `table_${tbl.name}`,
           category: "tables",
@@ -165,6 +156,16 @@ export async function runDatabaseHealthChecks(
           status: "fail",
           details: `Table '${tbl.name}' is missing in the public database schema.`,
           remediationSql: `-- Execute migrations in drizzle/migrations/ to create table ${tbl.name}`,
+        });
+      } else if (error) {
+        checks.push({
+          id: `table_${tbl.name}`,
+          category: "tables",
+          categoryLabel: "Core Tables & Schema",
+          title: `Table '${tbl.name}'`,
+          description: tbl.desc,
+          status: "warn",
+          details: `Could not verify table '${tbl.name}'.`,
         });
       } else {
         checks.push({
@@ -190,9 +191,6 @@ export async function runDatabaseHealthChecks(
     }
   }
 
-  // =========================================================================
-  // Category 2: Payroll Engine Columns (Migrations 0035+)
-  // =========================================================================
   const payrollColumns = [
     {
       table: "payroll_runs",
@@ -262,6 +260,16 @@ export async function runDatabaseHealthChecks(
           details: `Column '${col.column}' is missing on '${col.table}'.`,
           remediationSql: col.sql,
         });
+      } else if (error) {
+        checks.push({
+          id: `col_${col.table}_${col.column}`,
+          category: "columns",
+          categoryLabel: "Payroll Columns & Migration 0035",
+          title: col.title,
+          description: col.desc,
+          status: "warn",
+          details: `Could not verify column '${col.column}' on '${col.table}'.`,
+        });
       } else {
         checks.push({
           id: `col_${col.table}_${col.column}`,
@@ -287,10 +295,7 @@ export async function runDatabaseHealthChecks(
     }
   }
 
-  // =========================================================================
-  // Category 3: Constraints & Data Integrity
-  // =========================================================================
-  // 3.1 Check for legacy duplicate draft runs in payroll_runs that block 0035 exclusion constraint
+  // Legacy duplicate draft runs block the 0035 exclusion constraint.
   try {
     const { data: runs, error: runsErr } = await db
       .from("payroll_runs")
@@ -353,7 +358,6 @@ WHERE status = 'draft'
     });
   }
 
-  // 3.2 Check composite key structure on leave_balances (employee_id, code_id, year)
   try {
     const { error } = await db
       .from("leave_balances")
@@ -373,6 +377,17 @@ WHERE status = 'draft'
           "Column 'code_id' missing from leave_balances. Migration 0038 pending.",
         remediationSql:
           "-- Apply migration 0038_wp4_leave_engine.sql to migrate leave_balances to composite PK",
+      });
+    } else if (error) {
+      checks.push({
+        id: "constraint_leave_balances_composite",
+        category: "constraints",
+        categoryLabel: "Constraints & Data Integrity",
+        title: "leave_balances Composite Key (F15 / D7)",
+        description:
+          "Composite key (employee_id, code_id, year) per-code leave tracking",
+        status: "warn",
+        details: "Could not verify leave_balances composite key.",
       });
     } else {
       checks.push({
@@ -399,7 +414,6 @@ WHERE status = 'draft'
     });
   }
 
-  // 3.3 Check stale work sessions check
   try {
     const { data: staleSessions, error: staleSessionsErr } = await db
       .from("work_sessions")
@@ -437,13 +451,18 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
       });
     }
   } catch {
-    // Non-fatal if table empty
+    checks.push({
+      id: "constraint_stale_work_sessions",
+      category: "constraints",
+      categoryLabel: "Constraints & Data Integrity",
+      title: "Unclosed Historical Work Sessions Check",
+      description:
+        "Identifies past work sessions that missed automatic sweep checkout (Flow 2)",
+      status: "warn",
+      details: "Could not inspect past work sessions.",
+    });
   }
 
-  // =========================================================================
-  // Category 4: Security Functions & RPC Triggers
-  // =========================================================================
-  // 4.1 has_role function
   try {
     const { data: _hrCheck, error } = await db.rpc("has_role", {
       _user_id: userId,
@@ -458,7 +477,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         description:
           "Postgres RPC function checking user role membership with active status filter",
         status: "fail",
-        details: error.message,
+        details: "Function has_role() returned an error.",
         remediationSql:
           "-- Apply migration 0036_wp3_access_control.sql or 0042_wp5_alumni_and_security.sql",
       });
@@ -471,7 +490,7 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         description:
           "Postgres RPC function checking user role membership with active status filter",
         status: "pass",
-        details: `Function has_role() active (verified true for caller).`,
+        details: "Function has_role() responded.",
       });
     }
   } catch (err) {
@@ -486,10 +505,14 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
     });
   }
 
-  // 4.2 mark_first_login function
   try {
     const { error } = await db.rpc("mark_first_login");
-    if (error && error.message?.includes("does not exist")) {
+    if (
+      error &&
+      (error.code === "PGRST202" ||
+        error.code === "42883" ||
+        error.message?.includes("does not exist"))
+    ) {
       checks.push({
         id: "rpc_mark_first_login",
         category: "triggers",
@@ -498,9 +521,20 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         description:
           "Postgres RPC function transitioning pending employees on initial authentication",
         status: "fail",
-        details: error.message,
+        details: "Function mark_first_login() is missing.",
         remediationSql:
           "-- Apply migration 0036_wp3_access_control.sql to install mark_first_login()",
+      });
+    } else if (error) {
+      checks.push({
+        id: "rpc_mark_first_login",
+        category: "triggers",
+        categoryLabel: "Security Triggers & Functions",
+        title: "Function mark_first_login()",
+        description:
+          "Postgres RPC function transitioning pending employees on initial authentication",
+        status: "warn",
+        details: "Could not verify mark_first_login().",
       });
     } else {
       checks.push({
@@ -515,20 +549,28 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
       });
     }
   } catch {
-    // Ignored
+    checks.push({
+      id: "rpc_mark_first_login",
+      category: "triggers",
+      categoryLabel: "Security Triggers & Functions",
+      title: "Function mark_first_login()",
+      description:
+        "Postgres RPC function transitioning pending employees on initial authentication",
+      status: "warn",
+      details: "Could not verify mark_first_login().",
+    });
   }
 
-  // =========================================================================
-  // Category 5: Row-Level Security (RLS) & Column Access
-  // =========================================================================
-  // Verify company_profile tax masking from unprivileged client
   try {
     const { error } = await supabase
       .from("company_profile")
       .select("gstin, pan, cin")
       .limit(1);
 
-    if (error) {
+    if (
+      error &&
+      (error.code === "42501" || /permission denied/i.test(error.message ?? ""))
+    ) {
       checks.push({
         id: "rls_company_profile_tax_masking",
         category: "rls",
@@ -539,6 +581,17 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
         status: "pass",
         details:
           "Direct client access correctly refused by database column permissions.",
+      });
+    } else if (error) {
+      checks.push({
+        id: "rls_company_profile_tax_masking",
+        category: "rls",
+        categoryLabel: "Row-Level Security & Policies",
+        title: "Tax Identifiers Masking (company_profile)",
+        description:
+          "Sensitive statutory identifiers (GSTIN, PAN, CIN) revoked from browser role",
+        status: "warn",
+        details: "Could not verify tax identifier column permissions.",
       });
     } else {
       checks.push({
@@ -556,10 +609,18 @@ WHERE check_out_at IS NULL AND date < CURRENT_DATE;`,
       });
     }
   } catch {
-    // Expected refusal
+    checks.push({
+      id: "rls_company_profile_tax_masking",
+      category: "rls",
+      categoryLabel: "Row-Level Security & Policies",
+      title: "Tax Identifiers Masking (company_profile)",
+      description:
+        "Sensitive statutory identifiers (GSTIN, PAN, CIN) revoked from browser role",
+      status: "warn",
+      details: "Could not verify tax identifier column permissions.",
+    });
   }
 
-  // Calculate summary
   const passed = checks.filter((c) => c.status === "pass").length;
   const failed = checks.filter((c) => c.status === "fail").length;
   const warnings = checks.filter((c) => c.status === "warn").length;

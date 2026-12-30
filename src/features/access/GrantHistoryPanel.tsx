@@ -34,7 +34,6 @@ function whenText(iso: string): string {
   }).format(new Date(iso));
 }
 
-/** Newest first, 25 to a page, optionally for one person. */
 export function GrantHistoryPanel() {
   const [page, setPage] = useState(0);
   const [person, setPerson] = useState(ALL);

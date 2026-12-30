@@ -1,4 +1,3 @@
-/** Saves text as a file in the browser. */
 export function downloadCsv(content: string, filename: string) {
   const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

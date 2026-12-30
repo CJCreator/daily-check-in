@@ -8,13 +8,11 @@ import { cn } from "@/lib/utils";
 import { SCOPE_LABEL } from "./matrix";
 import { permissionMatrixQuery } from "./useAccess";
 
-/** A plain-English name for a permission key; falls back to the catalogue text, then the key. */
 function permissionName(key: string, description: string): string {
   const known = (PERMISSIONS as Record<string, string>)[key];
   return known ?? (description || key);
 }
 
-/** Read-only: which role holds which permission, and at which scope. */
 export function PermissionMatrix() {
   const query = useQuery(permissionMatrixQuery);
   return (

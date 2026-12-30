@@ -108,7 +108,6 @@ type ResolvedRow = {
   reportingManagerId: string | null;
   skipLevelManagerId: string | null;
   hrContactId: string | null;
-  /** Null: the default office. */
   locationId: string | null;
 };
 
@@ -200,7 +199,7 @@ function checkRow(
     hrContactId = existing.hrEmployeeIds[0]!;
   }
 
-  // WP 6.8: optional Location Code column; blank means the default office.
+  // Optional Location Code column; blank means the default office.
   let locationId: string | null = null;
   const locationCode = (row["location_code"] ?? "").trim();
   if (locationCode) {
@@ -217,7 +216,6 @@ function checkRow(
     }
   }
 
-  // L10: join date is required and stored as join_date on its own.
   let joinDate: string | null = null;
   const joinRaw = row["join_date"] ?? "";
   if (!joinRaw) {
@@ -253,14 +251,10 @@ function checkRow(
 
 function toIsoDate(value: string): string | null {
   const trimmed = value.trim();
-  // Already ISO — no parsing/timezone round-trip needed.
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   const date = new Date(trimmed);
   if (Number.isNaN(date.getTime())) return null;
-  // F67: a non-ISO string (e.g. "05/01/2024") is parsed as local time by
-  // `new Date()`; reading it back with .toISOString() (UTC) can shift the
-  // date by one day depending on server timezone. Use the local calendar
-  // fields the parser assigned instead.
+  // Non-ISO strings are parsed as local time; .toISOString() (UTC) can shift the date by a day.
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
     date.getDate(),
   ).padStart(2, "0")}`;
@@ -411,7 +405,6 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "Could not load bulk upload rows.");
     if (!rows?.length) throw new Error("There is nothing left to add.");
 
-    // Re-check against the live database right before creating anything.
     const existing = await loadExisting(supabaseAdmin);
     const seen = { emails: new Set<string>(), codes: new Set<string>() };
 
@@ -435,9 +428,7 @@ export const commitEmployeeBatch = createServerFn({ method: "POST" })
       }
       try {
         assertAllowed(scope, resolved.role, resolved.teamId);
-        // F18 (D4): same reporting-chain restriction as the one-by-one form
-        // — a manager's bulk upload cannot set a skip-level manager or HR
-        // contact from spreadsheet data, only themselves as the manager.
+        // Same reporting-chain restriction as the single form: managers cannot set skip-level or HR contact.
         const chain = sanitizeChainForScope(scope, resolved);
         const { employeeId, checklist } =
           await createPendingAccountWithChecklist(supabaseAdmin, {

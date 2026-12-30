@@ -18,6 +18,7 @@ import {
 } from "@/lib/access.functions";
 import { toastError } from "@/lib/friendly-error";
 import type { Role } from "@/lib/roles";
+import { dbError } from "@/lib/user-message";
 
 import { buildMatrix, type MatrixRow } from "./matrix";
 
@@ -29,12 +30,13 @@ export const accessContextQuery = queryOptions({
 export const permissionMatrixQuery = queryOptions({
   queryKey: ["access", "matrix"],
   queryFn: async (): Promise<MatrixRow[]> => {
-    // REM-041: the grant rows come from the server, which scopes them to the caller's roles.
+    // The grant rows come from the server, which scopes them to the caller's roles.
     const [catalogue, grants] = await Promise.all([
       supabase.from("permissions").select("key, description"),
       getPermissionGrants(),
     ]);
-    if (catalogue.error) throw new Error(catalogue.error.message);
+    if (catalogue.error)
+      throw dbError(catalogue.error, "Could not load permissions.");
     return buildMatrix(catalogue.data ?? [], grants);
   },
 });

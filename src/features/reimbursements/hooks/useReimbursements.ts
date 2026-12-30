@@ -31,7 +31,6 @@ export const claimRulesQuery = queryOptions({
   queryFn: () => getClaimRules(),
 });
 
-/** HR: save the per-category caps, taxable flags and the extra-approval amount. */
 export function useSaveClaimRules() {
   const qc = useQueryClient();
   const save = useServerFn(saveClaimRules);

@@ -50,12 +50,6 @@ import {
   type Db,
 } from "./backup-db";
 
-/**
- * Dependency-ordered tables for foreign key integrity: every table comes after the tables it
- * references. Columns that reference *forward* (a cycle, or a self-reference) are listed in
- * DEFERRED_RESTORE_COLUMNS and restored in a second pass. tests/integration/real-db-backup-coverage
- * checks this order against the live schema, so a new table or foreign key cannot slip past it.
- */
 /** Tables restored with ON CONFLICT DO NOTHING because a trigger refuses UPDATE on them. */
 export const INSERT_ONLY_TABLES: ReadonlySet<string> = new Set([
   "audit_logs",
@@ -83,6 +77,12 @@ export const BLANKED_CONFIG_KEYS: Readonly<Record<string, readonly string[]>> =
     app_config: ["app_base_url"],
   };
 
+/**
+ * Dependency-ordered tables for foreign key integrity: every table comes after the tables it
+ * references. Columns that reference *forward* (a cycle, or a self-reference) are listed in
+ * DEFERRED_RESTORE_COLUMNS and restored in a second pass. tests/integration/real-db-backup-coverage
+ * checks this order against the live schema, so a new table or foreign key cannot slip past it.
+ */
 export const RESTORE_TABLE_ORDER = [
   "app_config",
   "permissions",
@@ -147,7 +147,7 @@ export const RESTORE_TABLE_ORDER = [
   "payroll_ytd_accumulators",
   "work_patterns",
   "work_session_corrections",
-  // Added by migrations 0120-0138 (after the tables they reference).
+  // Added by migrations 0120-0137 and 0146 (after the tables they reference).
   "bank_detail_changes",
   "payment_batches",
   "payroll_one_time_lines",
@@ -217,7 +217,6 @@ export const DEFERRED_RESTORE_COLUMNS: Record<string, string[]> = {
 
 type Row = Record<string, unknown>;
 
-/** A foreign key found in the catalog, as the orphan check reads it. */
 type ForeignKeyRow = {
   conname: string;
   child: string;
@@ -226,7 +225,6 @@ type ForeignKeyRow = {
   parent_cols: string[];
 };
 
-/** A thrown value's message, or the value itself when it has none (for log lines). */
 function thrownDetail(err: unknown): unknown {
   if (typeof err === "object" && err !== null && "message" in err) {
     return err.message ?? err;
@@ -234,7 +232,6 @@ function thrownDetail(err: unknown): unknown {
   return err;
 }
 
-/** The row as it is first inserted: deferred foreign-key columns are written as NULL. */
 export function firstPassRow(table: string, row: Row): Row {
   const out: Row = { ...row };
   for (const column of DEFERRED_RESTORE_COLUMNS[table] ?? []) {
@@ -243,16 +240,11 @@ export function firstPassRow(table: string, row: Row): Row {
   return out;
 }
 
-/** Whether the row differs from its first-pass form, i.e. needs completing in the second pass. */
 export function needsSecondPass(table: string, row: Row): boolean {
   const first = firstPassRow(table, row);
   return Object.keys(row).some((key) => first[key] !== row[key]);
 }
 
-/**
- * The rows the replica-mode restore writes for a table: none for an excluded table, and the
- * blanked configuration keys removed.
- */
 export function replicaRestoreRows(table: string, rows: Row[]): Row[] {
   if (RESTORE_EXCLUDED_TABLES.has(table)) return [];
   const blanked = BLANKED_CONFIG_KEYS[table];
@@ -303,7 +295,6 @@ export function verifyBackup(backupDir: string): {
     }
   }
 
-  // Logins and stored files (Complete Backup only): checked byte for byte the same way.
   for (const meta of [
     ...Object.values(manifest.auth ?? {}),
     ...Object.values(manifest.storage?.buckets ?? {}).flatMap((b) =>
@@ -402,7 +393,6 @@ export async function restoreAuthTables(
   return summary;
 }
 
-/** Writes stored files back into a Storage API. */
 export interface StorageWriter {
   ensureBucket(id: string, isPublic: boolean): Promise<void>;
   upload(
@@ -413,7 +403,6 @@ export interface StorageWriter {
   ): Promise<void>;
 }
 
-/** A Supabase Storage API, reached with its service key. */
 export function supabaseStorageWriter(
   baseUrl: string,
   serviceKey: string,
@@ -480,10 +469,6 @@ export function assertStorageRestoreTarget(
   }
 }
 
-/**
- * Uploads every stored file of a verified backup folder back to its bucket, under its original
- * name. Creates a missing bucket with the same public/private setting. Returns the files written.
- */
 export async function restoreStorageFiles(
   backupDir: string,
   manifest: BackupManifest,
@@ -545,7 +530,6 @@ export async function fetchEncryptedBackup(options: {
   return manifest;
 }
 
-/** Column names of a public table, in table order. */
 async function columnNames(db: Db, table: string): Promise<string[]> {
   const rows = await db.unsafe(
     `SELECT column_name FROM information_schema.columns
@@ -639,9 +623,10 @@ export interface ReplicaRestoreOptions {
 
 /**
  * The restore: every table in one transaction, with user triggers off for that transaction only.
- * Order: verify checksums (no writes), refuse a non-empty target, reconcile seeded configuration,
- * insert in dependency order, complete the deferred columns, leave replica mode, check for orphans,
- * then rotate cron tokens and blank app_base_url. Any failure rolls the whole restore back.
+ * Order: verify checksums (no writes), refuse a non-empty target, restore logins, reconcile seeded
+ * configuration, insert in dependency order, complete the deferred columns, leave replica mode,
+ * check for orphans, then rotate cron tokens and blank app_base_url. Any failure rolls the whole
+ * restore back.
  */
 export async function executeReplicaRestore(
   options: ReplicaRestoreOptions,
@@ -725,7 +710,6 @@ export async function executeReplicaRestore(
       );
     }
 
-    // Insert in dependency order, with deferred columns NULL.
     for (const table of orderedTables) {
       const rows = replicaRestoreRows(table, readRows(table));
       summary[table] = rows.length;
@@ -765,7 +749,6 @@ export async function executeReplicaRestore(
       totalRowsRestored += rows.length;
     }
 
-    // Complete the deferred foreign-key columns, now that every referenced row exists.
     for (const table of orderedTables) {
       const deferred = DEFERRED_RESTORE_COLUMNS[table];
       if (!deferred || RESTORE_EXCLUDED_TABLES.has(table)) continue;
@@ -797,7 +780,6 @@ export async function executeReplicaRestore(
       }
     }
 
-    // Back to enforcing triggers and foreign keys before the checks.
     await tx.unsafe("SET LOCAL session_replication_role = origin");
     if ((await sessionReplicationRole(tx)) !== "origin") {
       throw new Error(
@@ -812,7 +794,6 @@ export async function executeReplicaRestore(
       );
     }
 
-    // Post-restore hygiene: cron tokens are never the backup's, and app_base_url is blank.
     await tx.unsafe(
       "UPDATE public.cron_secrets SET token = encode(gen_random_bytes(32), 'hex')",
     );
@@ -833,7 +814,6 @@ export async function executeReplicaRestore(
   });
 }
 
-/** --fetch: download and decrypt a Complete Backup into a local, owner-only folder. */
 async function fetchMain(name: string | undefined, folder: string | undefined) {
   if (!name) {
     console.error(
@@ -951,7 +931,6 @@ async function main() {
   const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
 
   try {
-    // Refuse a remote target before anything is written, and say which host is written to.
     const hosts = connectionHosts(sql);
     assertRestoreTargetHosts(hosts, process.env["RESTORE_ALLOW_REMOTE_HOST"]);
     const storageUrl = process.env["RESTORE_STORAGE_URL"];
@@ -979,7 +958,7 @@ async function main() {
       if (table.startsWith("auth.")) console.log(`Logins: ${table} ${n} rows`);
     }
 
-    // ADR 0005: with no roles, the next sign-up would become the administrator.
+    // ADR 0005: since migration 0115, sign-up stays closed even with no roles; run scripts/grant-admin.ts before re-opening sign-in.
     const [{ n: roles }] = await sql.unsafe(
       "SELECT count(*)::int AS n FROM public.user_roles",
     );

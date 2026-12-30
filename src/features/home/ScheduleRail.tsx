@@ -25,7 +25,6 @@ type RollingDay = {
   state: string | undefined;
 };
 
-/** RIGHT COLUMN of the cockpit: the last-10-days rail, balances, open requests and the days still to mark. */
 export function ScheduleRail({
   rollingDays,
   balances,
@@ -62,7 +61,6 @@ export function ScheduleRail({
           Select a day to open it in your calendar.
         </p>
 
-        {/* Interactive Timeline Rail */}
         <div className="mt-4 grid grid-cols-5 gap-2">
           {rollingDays.map((item) => (
             <Link

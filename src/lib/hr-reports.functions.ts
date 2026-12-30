@@ -1,6 +1,6 @@
 /**
- * WP 6.1 HR reports. Rows are fetched with the caller's own Supabase client so row-level security
- * applies, after `reports.hr` is confirmed at org scope. The calculations live in ./hr-reports.
+ * HR reports. Uses the caller's Supabase client so RLS applies after `reports.hr`
+ * is confirmed at org scope. Calculations live in `./hr-reports`.
  */
 import { createServerFn } from "@tanstack/react-start";
 

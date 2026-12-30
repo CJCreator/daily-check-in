@@ -4,10 +4,9 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dbError } from "@/lib/user-message";
 
 /*
- * Attention Strip (CONTEXT.md): the HR and Admin Home summary of items needing action. Four
- * groups. Every read of a column or table added by the wave migrations is guarded, so a group
- * that cannot be read yet (migration not applied) shows as "not available" instead of failing
- * the whole strip. Dates are IST.
+ * Attention Strip: HR and Admin Home summary of items needing action. Wave-migration
+ * columns/tables are guarded so missing migrations report "not available" instead of
+ * failing the whole strip. Dates are IST.
  */
 
 export type AttentionItem = {
@@ -21,7 +20,6 @@ type AttentionGroupKey = "payroll" | "settlements" | "approvals" | "joiners";
 type AttentionGroup = {
   key: AttentionGroupKey;
   title: string;
-  /** Page the group links to. */
   href: string;
   /** False when the group could not be read (for example a migration is not applied yet). */
   available: boolean;
@@ -30,7 +28,6 @@ type AttentionGroup = {
 
 type AttentionData = { groups: AttentionGroup[] };
 
-/** Row shapes read from Supabase for the attention queries (only the selected columns). */
 type SettlementDbRow = {
   id: string;
   employee_id: string;
@@ -71,7 +68,6 @@ export type RunRow = {
   items_requiring_attention?: Array<{ kind: string }> | null;
 };
 
-/** Draft runs await calculation or finalize; finalized runs await publish. */
 export function payrollAttention(runs: RunRow[]): AttentionItem[] {
   const out: AttentionItem[] = [];
   for (const r of runs) {
@@ -107,7 +103,6 @@ export type SettlementRow = {
   final_dues_deadline?: string | null;
 };
 
-/** Open settlements whose deadline is past, or within NEAR_DEADLINE_DAYS of today (IST). */
 export function settlementAttention(
   rows: SettlementRow[],
   todayIst: string,
@@ -224,7 +219,7 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
     const group = (k: AttentionGroupKey) =>
       data.groups.find((g) => g.key === k)!;
 
-    // 1. Payroll runs. select("*") so a not-yet-added needs_recalc column cannot fail the read.
+    // select("*") so a not-yet-added needs_recalc column cannot fail the read.
     try {
       const { data: runs, error } = await db
         .from("payroll_runs")
@@ -238,7 +233,7 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       group("payroll").available = false;
     }
 
-    // 2. Settlements. select("*") for the same reason (final_dues_deadline arrives with 0128).
+    // select("*") so a not-yet-added final_dues_deadline column (0128) cannot fail the read.
     try {
       const { data: rows, error } = await db
         .from("fnf_settlements")
@@ -281,7 +276,6 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       group("settlements").available = false;
     }
 
-    // 3. Escalated approvals (still pending) and open Unconfirmed Days.
     try {
       const items: AttentionItem[] = [];
       const { data: events, error } = await db
@@ -341,7 +335,6 @@ export const getAttentionStrip = createServerFn({ method: "GET" })
       group("approvals").available = false;
     }
 
-    // 4. Joiners (joined in the last 60 days, IST) with missing details.
     try {
       const { data: emps, error } = await db
         .from("employees")

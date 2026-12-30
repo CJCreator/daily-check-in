@@ -1,23 +1,17 @@
 /**
- * Bank Detail Change (CONTEXT.md): a change to an employee's salary bank account needs salary
- * permission (`salary.edit`) and takes effect only after a second authorised person approves it.
+ * Bank Detail Change: a change to an employee's salary bank account needs `salary.edit`
+ * and takes effect only after a second authorised person approves it.
  *
- * saveEmployee uses `planSalaryGuardedFields` to decide what a save may write:
- *   - without `salary.edit`, PAN, monthly TDS and the bank fields are dropped, so the stored values
- *     stay as they are (a profile editor's form never loads them, so it always sends blanks);
- *   - with `salary.edit`, PAN and monthly TDS are written, and a real difference in the bank fields
- *     becomes a pending row in public.bank_detail_changes (migration 0120) instead of a write.
+ * `saveEmployee` uses `planSalaryGuardedFields`:
+ *   - without `salary.edit`, PAN, monthly TDS and bank fields are dropped (a profile form never loads them);
+ *   - with `salary.edit`, PAN and TDS are written, and a changed bank account becomes a pending
+ *     row in `public.bank_detail_changes` (migration 0120).
  *
- * `approveBankDetailChange` copies the pending values onto the employee. The requester, and the
- * employee whose account it is, can never approve. Every step writes a critical audit row, holding
- * ids and field names only: account numbers, IFSC and PAN are never copied into the audit trail.
+ * `approveBankDetailChange` copies pending values onto the employee. The requester and account
+ * holder cannot approve. Audit rows record ids and field names only (never account numbers, IFSC, or PAN).
  *
- * Before migration 0120 is applied the table is missing. `loadPendingBankDetailChange` and
- * `listBankDetailChanges` then answer `available: false`, and saveEmployee leaves the stored bank
- * details alone and says so, rather than failing the whole save.
- *
- * `db` is the service-role client, typed loosely because the new table isn't in the generated
- * Supabase types until the types are regenerated after the migration.
+ * Before migration 0120 is applied, `loadPendingBankDetailChange` and `listBankDetailChanges`
+ * answer `available: false`, and `saveEmployee` leaves stored bank details untouched.
  */
 import {
   recordCriticalAudit,

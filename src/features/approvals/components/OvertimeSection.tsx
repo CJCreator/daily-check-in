@@ -20,7 +20,6 @@ import type { OvertimeToApprove } from "@/lib/overtime-approval.server";
 import { toUserMessage } from "@/lib/user-message";
 import { formatDayShortIst } from "@/lib/format";
 
-/* ------------------------------------------------------------------ server functions */
 // The bodies live in src/lib/overtime-approval.server.ts, which checks request.approve over the
 // employee, refuses a person's own overtime, takes the actor from the session and audits.
 
@@ -64,8 +63,6 @@ const decideOvertime = createServerFn({ method: "POST" })
       context,
     ),
   );
-
-/* ------------------------------------------------------------------ helpers */
 
 const QUERY_KEY = ["approvals", "overtime"] as const;
 

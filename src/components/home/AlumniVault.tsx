@@ -24,9 +24,9 @@ import { monthLabel } from "@/lib/month";
 import { toastError } from "@/lib/friendly-error";
 
 /**
- * F55: the settled alumnus's `/home`. Replaces the live work cockpit
+ * The settled alumnus's `/home`. Replaces the live work cockpit
  * (check-in buttons, attendance grid) with the documents their access
- * window (D9, `fnf_settings.alumni_portal_days`) still entitles them to:
+ * window (`fnf_settings.alumni_portal_days`) still entitles them to:
  * the F&F statement, relieving/experience and no-dues certificates, and
  * their published payslips. Nothing here writes attendance or work-session
  * data — there is no "work" surface left to render for this person.
@@ -214,7 +214,6 @@ export function AlumniVault() {
           </Button>
         </div>
 
-        {/* Synthesized Separation Payslip Card (Ticket 05) */}
         {(payslips.some(
           (p) => p.disbursement_channel === "off_cycle_settlement",
         ) ||

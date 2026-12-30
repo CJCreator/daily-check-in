@@ -1,8 +1,4 @@
-/**
- * Go-live readiness: a plain snapshot of the data (gathered by go-live.functions.ts) turned into a
- * checklist. No database access here, so every check can be tested with a small snapshot.
- * Types, constants, labels and the text export live in go-live-types.ts and are re-exported here.
- */
+/** Pure cutover readiness checks over a snapshot from go-live.functions.ts. */
 import { assessJobHealth } from "@/lib/cron-health";
 import {
   BALANCES_FIX_LINK,

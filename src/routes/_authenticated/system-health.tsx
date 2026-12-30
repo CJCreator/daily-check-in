@@ -47,7 +47,6 @@ function SystemHealthPage() {
   const [dbStatusFilter, setDbStatusFilter] = useState<DbStatusFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Data check query
   const getDbHealthServer = useServerFn(getDatabaseHealthReport);
   const dbHealthResult = useQuery({
     queryKey: ["admin", "database-health"],
@@ -68,12 +67,10 @@ function SystemHealthPage() {
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  // Cron queries
   const cronRunsResult = useQuery(cronRunsQuery);
   const latestCronResult = useQuery(latestCronRunQuery);
   const cronRuns = cronRunsResult.data ?? [];
 
-  // Approval timeout check trigger
   const runSweepServer = useServerFn(runApprovalTimeouts);
   const triggerSweep = useMutation({
     mutationFn: async () => runSweepServer({}),
