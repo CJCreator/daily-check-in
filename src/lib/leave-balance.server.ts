@@ -432,10 +432,14 @@ async function handEditedCarryRows(
       .in("entity_id", rowIds.slice(i, i + 100));
     if (error) throw dbError(error, "Could not load the balance history.");
     for (const row of data ?? []) {
-      const { before, after } = row.metadata ?? {};
+      const { before, after } = (row.metadata ?? {}) as {
+        before?: { carried_forward_days?: unknown };
+        after?: { carried_forward_days?: unknown };
+      };
       if (
+        row.entity_id &&
         Number(before?.carried_forward_days) !==
-        Number(after?.carried_forward_days)
+          Number(after?.carried_forward_days)
       ) {
         edited.add(row.entity_id);
       }

@@ -32,7 +32,7 @@ export function SoleHrRequests() {
   });
 
   const act = useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       id: string;
       kind: "leave" | "cancellation";
       action: "approve" | "reject";
@@ -42,9 +42,8 @@ export function SoleHrRequests() {
         action: input.action,
         comment: reasons[input.id]?.trim() || null,
       };
-      return input.kind === "cancellation"
-        ? decideCancellation({ data })
-        : decide({ data: { ...data, convertToLwp: !!toLop[input.id] } });
+      if (input.kind === "cancellation") await decideCancellation({ data });
+      else await decide({ data: { ...data, convertToLwp: !!toLop[input.id] } });
     },
     onSuccess: () => {
       toast.success("Decision saved.");
