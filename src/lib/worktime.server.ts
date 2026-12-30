@@ -449,6 +449,17 @@ export async function listUnconfirmedDaysCore(
         allowed.add(id);
     }),
   );
+  // The only HR person's own days have no other HR to confirm them: an Admin stands in.
+  const { hasOrgPermission } = await import("@/lib/authz.server");
+  if (await hasOrgPermission(context.supabase, "roles.assign")) {
+    const { standsInForSoleHr } = await import("@/lib/leave-approval.server");
+    for (const id of ids) {
+      if (id === me || allowed.has(id)) continue;
+      if ((await standsInForSoleHr(db, id, context.userId)) === "yes") {
+        allowed.add(id);
+      }
+    }
+  }
   if (allowed.size === 0) return { items: [] };
 
   const { data: people, error: peopleError } = await db
@@ -502,7 +513,7 @@ export async function confirmUnconfirmedDayCore(
 
   const me = await callerEmployeeId(context.supabase, context.userId);
   const isSelf = !!session && !!me && session.employee_id === me;
-  const mayCorrect =
+  let mayCorrect =
     !!session && !isSelf
       ? await hasPermission(
           context.supabase,
@@ -510,6 +521,25 @@ export async function confirmUnconfirmedDayCore(
           session.employee_id,
         )
       : false;
+  let adminStandIn = false;
+  if (session && !isSelf && !mayCorrect) {
+    const { hasOrgPermission } = await import("@/lib/authz.server");
+    if (await hasOrgPermission(context.supabase, "roles.assign")) {
+      const { standsInForSoleHr } = await import("@/lib/leave-approval.server");
+      const standIn = await standsInForSoleHr(
+        db,
+        session.employee_id,
+        context.userId,
+      );
+      if (standIn === "needs_update") {
+        throw new Error(
+          "Ask your admin to apply update 0171 so an Admin can confirm the HR person's missed check-outs.",
+        );
+      }
+      adminStandIn = standIn === "yes";
+      mayCorrect = adminStandIn;
+    }
+  }
   const { payrollLockState, markDraftRunsNeedRecalc } =
     await import("@/lib/attendance-correction.server");
   const lock = session
@@ -652,6 +682,7 @@ export async function confirmUnconfirmedDayCore(
         checkInAt: times?.checkInAt.toISOString() ?? null,
         checkOutAt: times?.checkOutAt.toISOString() ?? null,
         note: data.note,
+        ...(adminStandIn ? { adminStandIn: true } : {}),
       },
     },
     { critical: true },
@@ -660,6 +691,7 @@ export async function confirmUnconfirmedDayCore(
   {
     const { employeeUserId } = await import("@/lib/notify.server");
     const userId = await employeeUserId(db, session.employee_id);
+    const who = adminStandIn ? "An Admin" : "Your manager";
     await notify(db, [
       {
         userId,
@@ -668,8 +700,8 @@ export async function confirmUnconfirmedDayCore(
         entityId: `${session.employee_id}:${session.date}`,
         message:
           data.outcome === "worked"
-            ? `Your manager confirmed ${formatIstDay(session.date)} as worked, logged out at ${data.checkOutTime}.`
-            : `Your manager marked ${formatIstDay(session.date)} as absent (unpaid).`,
+            ? `${who} confirmed ${formatIstDay(session.date)} as worked, logged out at ${data.checkOutTime}.`
+            : `${who} marked ${formatIstDay(session.date)} as absent (unpaid).`,
       },
     ]);
   }
@@ -882,7 +914,14 @@ async function closeStaleWorkSessions(
       });
     }
     try {
-      for (const managerUserId of await managerUserIds(db, person)) {
+      const managers = await managerUserIds(db, person);
+      const { standInAdminUserIds } =
+        await import("@/lib/leave-approval.server");
+      const standIns = await standInAdminUserIds(db, {
+        id: person.id,
+        userId: person.user_id ?? null,
+      });
+      for (const managerUserId of new Set([...managers, ...standIns])) {
         notices.push({
           userId: managerUserId,
           type: "unconfirmed_day",

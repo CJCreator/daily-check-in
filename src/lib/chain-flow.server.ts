@@ -430,6 +430,83 @@ async function escalateStuckHrStage(
 }
 
 /**
+ * Who hears that a request was escalated as it was made: HR, or the Admins too when a review is
+ * needed or no HR user is left to tell. Never the requester.
+ */
+export async function escalationRecipients(
+  db: Db,
+  requester: { employeeId: string; userId: string },
+  needsOwnerReview: boolean,
+): Promise<string[]> {
+  const { hrEscalationUserIds, usersWithRole } =
+    await import("@/lib/notify.server");
+  if (!needsOwnerReview) {
+    const hr = (await usersWithRole(db, "hr_admin")).filter(
+      (id) => id !== requester.userId,
+    );
+    if (hr.length > 0) return hr;
+  }
+  return hrEscalationUserIds(db, requester.employeeId);
+}
+
+/**
+ * Tell the people who can decide a new attendance correction: the step's approvers, or HR when the
+ * step has none, plus the Admins standing in for the only HR person.
+ */
+export async function notifyCorrectionSubmitted(
+  db: Db,
+  args: {
+    requestId: string;
+    employeeId: string;
+    employeeUserId: string;
+    date: string;
+    employeeName: string;
+  },
+): Promise<void> {
+  const { notify, usersWithRole } = await import("@/lib/notify.server");
+  const { data: row, error: rowErr } = await db
+    .from("leave_requests")
+    .select("chain_id, current_stage")
+    .eq("id", args.requestId)
+    .maybeSingle();
+  if (rowErr) throw dbError(rowErr, "Could not load leave requests.");
+
+  const stage = row?.chain_id
+    ? (await loadStages(db, row.chain_id)).find(
+        (s) => s.stage_order === row.current_stage,
+      )
+    : undefined;
+  let approverIds = stage
+    ? await activeApproverUserIds(db, stage, args.employeeId)
+    : [];
+  const nobody = approverIds.length === 0;
+  if (nobody) approverIds = await usersWithRole(db, "hr_admin");
+  if (nobody || stage?.approver_role === "hr_admin") {
+    const { standInAdminUserIds } = await import("@/lib/leave-approval.server");
+    approverIds = [
+      ...approverIds,
+      ...(await standInAdminUserIds(db, {
+        id: args.employeeId,
+        userId: args.employeeUserId,
+      })),
+    ];
+  }
+
+  await notify(
+    db,
+    [...new Set(approverIds)]
+      .filter((uid) => uid !== args.employeeUserId)
+      .map((uid) => ({
+        userId: uid,
+        type: "approval_waiting",
+        entityType: "leave_request",
+        entityId: args.requestId,
+        message: `${args.employeeName} asked to correct attendance for ${args.date} — waiting for your decision.`,
+      })),
+  );
+}
+
+/**
  * How long a request may wait on its final stage before the Approval Sweep
  * escalates it to HR Admin. The final stage cannot carry its own timeout (the
  * 0077 trigger refuses one, because a final-stage timeout used to mean

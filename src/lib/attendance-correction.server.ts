@@ -96,6 +96,39 @@ export async function assertCanCorrectAttendance(
   }
 }
 
+/**
+ * Refuses a browser-supplied leave request ID unless it is that person's request
+ * on that day, so an override cannot withdraw anyone else's leave.
+ */
+export async function assertLeaveRequestsMatchDays(
+  db: Db,
+  claims: { requestId: string | null; employeeId: string; date: string }[],
+): Promise<void> {
+  const sent = claims.filter((c) => c.requestId);
+  if (sent.length === 0) return;
+  const { data, error } = await db
+    .from("leave_requests")
+    .select("id, employee_id, date")
+    .in(
+      "id",
+      sent.map((c) => c.requestId),
+    );
+  if (error) throw dbError(error, "Could not load leave requests.");
+  const byId = new Map(
+    ((data ?? []) as { id: string; employee_id: string; date: string }[]).map(
+      (r) => [r.id, r],
+    ),
+  );
+  for (const claim of sent) {
+    const found = byId.get(claim.requestId!);
+    if (found?.employee_id !== claim.employeeId || found.date !== claim.date) {
+      throw new Error(
+        "That leave request does not belong to this person and day. Refresh and try again.",
+      );
+    }
+  }
+}
+
 export async function supersedeLeaveRequest(
   db: Db,
   flowFns: FlowFns,

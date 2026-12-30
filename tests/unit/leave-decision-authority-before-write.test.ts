@@ -242,6 +242,19 @@ describe("decide(): approval authority is checked before any write", () => {
     ).toHaveLength(1);
   });
 
+  it("audits the conversion under the signed-in user, not the employee ID", async () => {
+    const { db, client, flowFns } = scenario();
+    await decide(client, flowFns, command, {
+      employeeId: MANAGER,
+      userId: "user-manager",
+      roles: ["manager"] as Role[],
+    });
+    const audit = db.tables.audit_logs.find(
+      (l: { action: string }) => l.action === "convert_leave_shortfall_to_lwp",
+    );
+    expect(audit.actor_user_id).toBe("user-manager");
+  });
+
   it("undoes the LWP conversion when the transition fails", async () => {
     const { db, client, flowFns, calls, failTransitionWith } = scenario();
     failTransitionWith(new Error("You can't act on this step."));

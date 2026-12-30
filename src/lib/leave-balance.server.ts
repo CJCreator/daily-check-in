@@ -332,13 +332,15 @@ export async function pendingLeaveDays(
  * days back in line: min(closing balance of `year`, the code's carry cap).
  * Carry-forward changes next year's closing balance too, so this keeps going
  * while later years exist. Does nothing when next year's row doesn't exist
- * yet (the rollover will compute it then). Exported for unit tests.
+ * yet (the rollover will compute it then). `atRollover` is set by the year-end run only. Exported
+ * for unit tests.
  */
 export async function recalculateCarryForward(
   db: Db,
   employeeId: string,
   codeId: string,
   year: number,
+  atRollover = false,
 ): Promise<void> {
   const ctx = await carryContext(db, employeeId);
   const cap = await resolveCarryForwardCapForCode(db, codeId, ctx.teamId);
@@ -364,7 +366,8 @@ export async function recalculateCarryForward(
 
     const { data: next, error: nextErr } = await db
       .from("leave_balances")
-      .select("id, carried_forward_days")
+      // "*" so this works before 0172 adds carry_limit.
+      .select("*")
       .eq("employee_id", employeeId)
       .eq("code_id", codeId)
       .eq("year", fromYear + 1)
@@ -376,8 +379,11 @@ export async function recalculateCarryForward(
       Number(from.carried_forward_days ?? 0) +
       Number(from.accrued_days ?? 0) -
       Number(from.used_days ?? 0);
-    const wanted = Math.min(Math.max(0, closing), cap);
-    const current = Number(next.carried_forward_days ?? 0);
+    const current = toHundredths(Number(next.carried_forward_days ?? 0));
+    const wanted = carriedDays(
+      closing,
+      carryLimit(next, cap, current, fromYear + 1, atRollover),
+    );
     if (wanted === current) return;
 
     const { error: updErr } = await db
@@ -399,6 +405,228 @@ export async function recalculateCarryForward(
     });
     fromYear += 1;
   }
+}
+
+const toHundredths = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The most `year` may carry. Before it begins, today's limit. Afterwards a new rule or team changes
+ * nothing: the limit recorded at the rollover holds. With no record the figure never rises, except
+ * at the rollover itself.
+ */
+function carryLimit(
+  row: object,
+  cap: number,
+  current: number,
+  year: number,
+  atRollover: boolean,
+): number {
+  if (getTodayInIst() < `${year}-01-01`) return cap;
+  // Absent before 0172 and in the generated types; NULL on a row not yet recorded.
+  const recorded = (row as { carry_limit?: number | string | null })
+    .carry_limit;
+  if (recorded != null) return Number(recorded);
+  return atRollover ? cap : current;
+}
+
+/** What a year should carry from last year's closing balance. */
+function carriedDays(closing: number, limit: number): number {
+  return toHundredths(Math.min(Math.max(0, closing), limit));
+}
+
+/** Writes today's limit on the new year's rows that have none. Does nothing before 0172. */
+async function recordCarryLimits(db: Db, year: number): Promise<void> {
+  const rows = await fetchAll((from, to) =>
+    db
+      .from("leave_balances")
+      .select("*")
+      .eq("year", year)
+      .order("id")
+      .range(from, to),
+  );
+  const open = rows.filter(
+    (r) =>
+      "carry_limit" in r &&
+      (r as { carry_limit?: unknown }).carry_limit == null,
+  );
+  if (open.length === 0) return;
+
+  const employees = await fetchAll<{ id: string; team_id: string | null }>(
+    (from, to) =>
+      db.from("employees").select("id, team_id").order("id").range(from, to),
+  );
+  const teamOf = new Map(employees.map((e) => [e.id, e.team_id]));
+  const caps = new Map<string, number>();
+  const byLimit = new Map<number, string[]>();
+  for (const row of open) {
+    if (!row.code_id) continue;
+    const teamId = teamOf.get(row.employee_id) ?? null;
+    const key = `${row.code_id}|${teamId}`;
+    let cap = caps.get(key);
+    if (cap === undefined) {
+      cap = await resolveCarryForwardCapForCode(db, row.code_id, teamId);
+      caps.set(key, cap);
+    }
+    byLimit.set(cap, [...(byLimit.get(cap) ?? []), row.id]);
+  }
+  for (const [limit, ids] of byLimit) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { error } = await db
+        .from("leave_balances")
+        .update({ carry_limit: limit } as never)
+        .in("id", ids.slice(i, i + 100))
+        .is("carry_limit" as never, null);
+      if (error) throw dbError(error, "Could not save leave balances.");
+    }
+  }
+}
+
+/**
+ * For callers whose own change is already saved: a failure to update next year's carry is logged,
+ * not reported as a failed decision. repairCarryForward puts it right in January and February.
+ */
+export async function refreshCarryForward(
+  db: Db,
+  employeeId: string,
+  codeId: string,
+  year: number,
+): Promise<void> {
+  try {
+    await recalculateCarryForward(db, employeeId, codeId, year);
+  } catch (err) {
+    console.error("Could not update next year's carried-forward leave:", err);
+  }
+}
+
+/** Row ids whose carried days an HR adjustment (or balance import) set by hand. */
+async function handEditedCarryRows(
+  db: Db,
+  rowIds: string[],
+): Promise<Set<string>> {
+  const edited = new Set<string>();
+  for (let i = 0; i < rowIds.length; i += 100) {
+    const { data, error } = await db
+      .from("audit_logs")
+      .select("entity_id, metadata")
+      .eq("action", "leave_balance_adjusted")
+      .in("entity_id", rowIds.slice(i, i + 100));
+    if (error) throw dbError(error, "Could not load the balance history.");
+    for (const row of data ?? []) {
+      const { before, after } = (row.metadata ?? {}) as {
+        before?: { carried_forward_days?: unknown };
+        after?: { carried_forward_days?: unknown };
+      };
+      if (
+        row.entity_id &&
+        Number(before?.carried_forward_days) !==
+          Number(after?.carried_forward_days)
+      ) {
+        edited.add(row.entity_id);
+      }
+    }
+  }
+  return edited;
+}
+
+/** True unless both times are known and the first is not later. */
+function changedAfter(
+  updated: string | null | undefined,
+  created: string | null | undefined,
+): boolean {
+  if (!updated || !created) return true;
+  return new Date(updated).getTime() > new Date(created).getTime();
+}
+
+/**
+ * Brings `year`'s carried-forward days back in line for rows that drifted with no event to fix
+ * them: created early by a leave application, or rolled over before December leave was decided.
+ * The nightly run leaves a number HR set by hand alone. The year-end run does not: there the
+ * recalculated figure wins, and HR is told.
+ */
+export async function repairCarryForward(
+  db: Db,
+  year: number,
+  atRollover = false,
+): Promise<{ repaired: number }> {
+  type Row = {
+    id: string;
+    employee_id: string;
+    code_id: string;
+    carried_forward_days: number | string | null;
+    accrued_days: number | string | null;
+    used_days: number | string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  };
+  const rowsOf = (y: number) =>
+    fetchAll<Row>((from, to) =>
+      db
+        .from("leave_balances")
+        // "*" so this works before 0172 adds carry_limit.
+        .select("*")
+        .eq("year", y)
+        .order("id")
+        .range(from, to),
+    );
+  const [previous, current, employees] = await Promise.all([
+    rowsOf(year - 1),
+    rowsOf(year),
+    fetchAll<{ id: string; team_id: string | null }>((from, to) =>
+      db
+        .from("employees")
+        .select("id, team_id")
+        .eq("active", true)
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const teamOf = new Map(employees.map((e) => [e.id, e.team_id]));
+  const before = new Map(
+    previous.map((r) => [`${r.employee_id}|${r.code_id}`, r]),
+  );
+
+  const caps = new Map<string, number>();
+  const drifted: Row[] = [];
+  for (const row of current) {
+    const prev = before.get(`${row.employee_id}|${row.code_id}`);
+    if (!prev || !teamOf.has(row.employee_id)) continue;
+    // Only a change to last year made after the carry was taken can leave it wrong.
+    if (!changedAfter(prev.updated_at, row.created_at)) continue;
+    const teamId = teamOf.get(row.employee_id) ?? null;
+    const capKey = `${row.code_id}|${teamId}`;
+    let cap = caps.get(capKey);
+    if (cap === undefined) {
+      cap = await resolveCarryForwardCapForCode(db, row.code_id, teamId);
+      caps.set(capKey, cap);
+    }
+    const closing =
+      Number(prev.carried_forward_days ?? 0) +
+      Number(prev.accrued_days ?? 0) -
+      Number(prev.used_days ?? 0);
+    const current = toHundredths(Number(row.carried_forward_days ?? 0));
+    const limit = carryLimit(row, cap, current, year, atRollover);
+    if (carriedDays(closing, limit) !== current) drifted.push(row);
+  }
+  if (drifted.length === 0) return { repaired: 0 };
+
+  const handEdited = atRollover
+    ? new Set<string>()
+    : await handEditedCarryRows(
+        db,
+        drifted.map((r) => r.id),
+      );
+  const toRepair = drifted.filter((r) => !handEdited.has(r.id));
+  for (const row of toRepair) {
+    // Applies the rehire rule too, and tells HR about each number it changes.
+    await recalculateCarryForward(
+      db,
+      row.employee_id,
+      row.code_id,
+      year - 1,
+      atRollover,
+    );
+  }
+  return { repaired: toRepair.length };
 }
 
 async function notifyHrCarryForwardChanged(
@@ -429,9 +657,19 @@ async function notifyHrCarryForwardChanged(
     const fmt = (n: number) =>
       n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
     const { notify, usersWithRole } = await import("@/lib/notify.server");
+    // HR's notice. Admins hear it only when there is no active HR person.
     const hr = await usersWithRole(db, "hr_admin");
-    const admins = await usersWithRole(db, "admin");
-    const recipients = [...new Set([...hr, ...admins])];
+    const { data: hrPeople, error: hrError } = await db
+      .from("employees")
+      .select("user_id, status, active")
+      .in("user_id", hr);
+    if (hrError) throw dbError(hrError, "Could not load the HR people.");
+    const activeHr = (hrPeople ?? [])
+      .filter((p) => p.active && p.status === "active")
+      .map((p) => p.user_id as string);
+    const recipients = activeHr.length
+      ? activeHr
+      : await usersWithRole(db, "admin");
     await notify(
       db,
       recipients.map((userId) => ({
@@ -599,7 +837,14 @@ export async function rolloverAnnualBalances(
       p_to_year: toYear,
     },
   );
-  if (!rpcError) return { processed: Number(created) };
+  const settleCarry = async () => {
+    await repairCarryForward(db, toYear, true);
+    await recordCarryLimits(db, toYear);
+  };
+  if (!rpcError) {
+    await settleCarry();
+    return { processed: Number(created) };
+  }
   if (!isRpcMissing(rpcError, "rollover_leave_balances")) {
     throw dbError(rpcError, "Could not save leave balances.");
   }
@@ -684,6 +929,7 @@ export async function rolloverAnnualBalances(
     );
   }
 
+  await settleCarry();
   return { processed: count };
 }
 
@@ -745,10 +991,11 @@ export async function accrueMonthlyLeaveBalances(
     throw new Error("accrueMonthlyLeaveBalances requires month 1-12.");
   }
 
+  // select("*") so this works before 0130 adds service_start_date.
   const activeEmployees = await fetchAll((from, to) =>
     db
       .from("employees")
-      .select("id, team_id, join_date, last_working_day, exit_date")
+      .select("*")
       .eq("active", true)
       .order("id")
       .range(from, to),
@@ -776,26 +1023,31 @@ export async function accrueMonthlyLeaveBalances(
    * is created), then claim and credit the month in one call. Returns false
    * when this month was already credited.
    */
-  const creditSlot = async (
-    employeeId: string,
-    codeId: string,
-    amount: number,
-    annualQuota: number | null,
-  ): Promise<boolean> => {
-    await getOrInitializeLeaveBalance(db, employeeId, year, codeId);
+  const creditSlot = async (slot: Slot): Promise<boolean> => {
+    const { employeeId, codeId, amount, quota: annualQuota } = slot;
+    const balance = await getOrInitializeLeaveBalance(
+      db,
+      employeeId,
+      slot.year,
+      codeId,
+    );
+    // accrue_leave_slot caps the whole balance at the quota, which would cut a higher number HR
+    // set. At or above the quota, claim the month and add nothing.
+    const full = annualQuota !== null && balance.accrued_days >= annualQuota;
     const { data, error } = await db.rpc("accrue_leave_slot", {
       p_employee_id: employeeId,
       p_code_id: codeId,
-      p_year: year,
-      p_month: month,
-      p_amount: amount,
+      p_year: slot.year,
+      p_month: slot.month,
+      p_amount: full ? 0 : amount,
       // NULL means "no annual quota": accrue_leave_slot handles it (migration 0080).
       // The generated type declares this arg non-null, so the cast is needed.
-      p_annual_quota: annualQuota as number,
+      p_annual_quota: (full ? null : annualQuota) as number,
     });
     if (error) throw dbError(error, "Could not process leave rules.");
     return data === true;
   };
+  const credited = new Set<string>();
 
   // Every shared read happens here, before any write, so a failed read stops the job untouched.
   type Slot = {
@@ -803,8 +1055,40 @@ export async function accrueMonthlyLeaveBalances(
     codeId: string;
     amount: number;
     quota: number | null;
+    year: number;
+    month: number;
   };
   const slots: Slot[] = [];
+  const lastMonth =
+    month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+  const startOf = (emp: {
+    service_start_date?: string | null;
+    join_date?: string | null;
+  }) => emp.service_start_date ?? emp.join_date ?? null;
+  /** This month, and last month too for someone who started in it: they may be added late. */
+  const addSlots = (
+    emp: (typeof activeEmployees)[number],
+    codeId: string,
+    allowance: number,
+    quota: number | null,
+  ) => {
+    const start = startOf(emp);
+    const lastKey = `${lastMonth.year}-${String(lastMonth.month).padStart(2, "0")}`;
+    const periods = start?.startsWith(lastKey)
+      ? [lastMonth, { year, month }]
+      : [{ year, month }];
+    for (const period of periods) {
+      const amount = prorateMonthlyAllowance(
+        allowance,
+        period.year,
+        period.month,
+        start,
+        endDateOf(emp),
+      );
+      if (amount <= 0) continue;
+      slots.push({ employeeId: emp.id, codeId, amount, quota, ...period });
+    }
+  };
   if (leaveRules.length > 0) {
     const codeIds = [...new Set(leaveRules.map((r) => r.code_id))];
     for (const emp of activeEmployees) {
@@ -812,20 +1096,12 @@ export async function accrueMonthlyLeaveBalances(
         const resolved = resolveLeaveRule(leaveRules, codeId, emp.team_id);
         if (!resolved || resolved.monthly_allowance <= 0) continue;
 
-        const amount = prorateMonthlyAllowance(
-          resolved.monthly_allowance,
-          year,
-          month,
-          emp.join_date,
-          endDateOf(emp),
-        );
-        if (amount <= 0) continue;
-        slots.push({
-          employeeId: emp.id,
+        addSlots(
+          emp,
           codeId,
-          amount,
-          quota: resolved.annual_quota,
-        });
+          resolved.monthly_allowance,
+          resolved.annual_quota,
+        );
       }
     }
   } else {
@@ -851,31 +1127,51 @@ export async function accrueMonthlyLeaveBalances(
         ? Number(salaryRule.cl_monthly_allowance)
         : 1;
 
-    for (const emp of activeEmployees) {
-      const amount = prorateMonthlyAllowance(
-        allowance,
-        year,
-        month,
-        emp.join_date,
-        endDateOf(emp),
-      );
-      if (amount <= 0) continue;
-      slots.push({ employeeId: emp.id, codeId, amount, quota: null });
-    }
+    for (const emp of activeEmployees) addSlots(emp, codeId, allowance, null);
   }
+
+  // Rows next year already has (a January leave application made early), and in January the rows
+  // of this year, which a late December credit changes.
+  const rowsAfter = async (y: number) => {
+    const rows = await fetchAll<{ employee_id: string; code_id: string }>(
+      (from, to) =>
+        db
+          .from("leave_balances")
+          .select("employee_id, code_id")
+          .eq("year", y + 1)
+          .order("id")
+          .range(from, to),
+    );
+    return new Set(rows.map((r) => `${r.employee_id}|${r.code_id}`));
+  };
+  const hasNextYear = new Map<number, Set<string>>();
+  for (const y of new Set(slots.map((s) => s.year))) {
+    hasNextYear.set(y, await rowsAfter(y));
+  }
+  await markMonthsCredited(db, await typedBalancesSince(db, year));
 
   const failed = await runWithOneRetry(
     slots,
     (slot) => slot.employeeId,
     async (slot) => {
-      const credited = await creditSlot(
-        slot.employeeId,
-        slot.codeId,
-        slot.amount,
-        slot.quota,
-      );
-      if (credited) count += 1;
-      else skipped += 1;
+      const pair = `${slot.employeeId}|${slot.codeId}`;
+      const key = `${pair}|${slot.year}-${slot.month}`;
+      const fresh = await creditSlot(slot);
+      if (fresh) {
+        count += 1;
+        credited.add(key);
+      } else if (!credited.has(key)) {
+        skipped += 1;
+      }
+      // Only after a real credit, so a daily re-run never rewrites a number HR set.
+      if (credited.has(key) && hasNextYear.get(slot.year)?.has(pair)) {
+        await recalculateCarryForward(
+          db,
+          slot.employeeId,
+          slot.codeId,
+          slot.year,
+        );
+      }
     },
   );
   if (failed.length > 0) {
@@ -884,7 +1180,128 @@ export async function accrueMonthlyLeaveBalances(
     );
   }
 
+  // The rollover may have run before December leave was decided.
+  if (month <= 2) await repairCarryForward(db, year);
+
   return { processed: count, skipped };
+}
+
+type TypedBalance = {
+  employee_id: string;
+  code_id: string;
+  year: number;
+  /** When HR imported or typed it. */
+  at: Date;
+};
+
+/**
+ * A balance HR imports or types already includes its month, so that month and every earlier one of
+ * the year are recorded as credited, with nothing added. In January that covers last December too.
+ */
+async function markMonthsCredited(
+  db: Db,
+  typed: TypedBalance[],
+): Promise<void> {
+  const rows = new Map<
+    string,
+    {
+      employee_id: string;
+      code_id: string;
+      year: number;
+      month: number;
+      amount: number;
+    }
+  >();
+  for (const t of typed) {
+    const ist = new Date(t.at.getTime() + 330 * 60_000);
+    const [year, month] = [ist.getUTCFullYear(), ist.getUTCMonth() + 1];
+    const months: [number, number][] = [];
+    const last = t.year < year ? 12 : t.year === year ? month : 0;
+    for (let m = 1; m <= last; m++) months.push([t.year, m]);
+    if (t.year === year && month === 1) months.push([year - 1, 12]);
+    for (const [y, m] of months) {
+      rows.set(`${t.employee_id}|${t.code_id}|${y}|${m}`, {
+        employee_id: t.employee_id,
+        code_id: t.code_id,
+        year: y,
+        month: m,
+        amount: 0,
+      });
+    }
+  }
+  const all = [...rows.values()];
+  for (let i = 0; i < all.length; i += 500) {
+    const { error } = await db
+      .from("leave_accrual_log")
+      .upsert(all.slice(i, i + 500), {
+        onConflict: "employee_id,code_id,year,month",
+        ignoreDuplicates: true,
+      });
+    if (error) throw dbError(error, "Could not record the credited months.");
+  }
+}
+
+type Days = { carried_forward_days?: unknown; accrued_days?: unknown };
+
+/**
+ * Whether an adjustment counts as typing the balance: an import always does; on the balance
+ * screen only a change to the earned or carried days does, not one to the used days alone.
+ */
+function typedTheBalance(change: {
+  source?: unknown;
+  before?: Days;
+  after?: Days;
+}): boolean {
+  if (change.source === "opening_balance_import") return true;
+  const { before, after } = change;
+  return (
+    Number(before?.accrued_days) !== Number(after?.accrued_days) ||
+    Number(before?.carried_forward_days) !== Number(after?.carried_forward_days)
+  );
+}
+
+/** For a balance HR imports that already holds the number: nothing changes, its month counts. */
+export async function markTypedBalance(
+  db: Db,
+  balance: Omit<TypedBalance, "at">,
+): Promise<void> {
+  await markMonthsCredited(db, [{ ...balance, at: new Date() }]);
+}
+
+/**
+ * Balances typed since last December, read from the audit log. This covers entries made before
+ * months were marked as they were typed, so the first nightly run adds nothing on top of them.
+ */
+async function typedBalancesSince(
+  db: Db,
+  year: number,
+): Promise<TypedBalance[]> {
+  const rows = await fetchAll<{
+    metadata: unknown;
+    created_at: string;
+  }>((from, to) =>
+    db
+      .from("audit_logs")
+      .select("metadata, created_at")
+      .eq("action", "leave_balance_adjusted")
+      .gte("created_at", `${year - 1}-12-01`)
+      .order("id")
+      .range(from, to),
+  );
+  return rows.flatMap((row) => {
+    const m = (row.metadata ?? {}) as Partial<TypedBalance> &
+      Parameters<typeof typedTheBalance>[0];
+    return m.employee_id && m.code_id && m.year && typedTheBalance(m)
+      ? [
+          {
+            employee_id: m.employee_id,
+            code_id: m.code_id,
+            year: m.year,
+            at: new Date(row.created_at),
+          },
+        ]
+      : [];
+  });
 }
 
 /**
@@ -1089,7 +1506,7 @@ export async function creditCompOffIfEligible(
 
   const { data: sessions, error: sessionsError } = await db
     .from("work_sessions")
-    .select("id, check_in_at, check_out_at, worked_minutes")
+    .select("id, check_in_at, check_out_at, worked_minutes, break_minutes")
     .eq("employee_id", params.employeeId)
     .eq("date", params.date);
   if (sessionsError)
@@ -1183,31 +1600,36 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "no_comp_off_code_configured" };
   }
 
-  let workedMinutes = 0;
-  if (params.checkInAt && params.checkOutAt) {
-    const maj = getMajorityDateForSession(
-      params.checkInAt,
-      params.checkOutAt,
-      params.date,
-    );
-    workedMinutes = maj.startMinutes + maj.endMinutes;
-  }
-  if (workedMinutes === 0 && sessionList.length > 0) {
-    workedMinutes = sessionList.reduce(
-      (sum, s) => sum + Number(s.worked_minutes ?? 0),
-      0,
-    );
-  } else if (workedMinutes === 0) {
-    const { data: evalSessions, error: evalError } = await db
-      .from("work_sessions")
-      .select("worked_minutes")
-      .eq("employee_id", params.employeeId)
-      .eq("date", evaluationDate);
-    if (evalError) throw dbError(evalError, "Could not load work sessions.");
-    workedMinutes = (evalSessions ?? []).reduce(
-      (sum, s) => sum + Number(s.worked_minutes ?? 0),
-      0,
-    );
+  // Net minutes, as the rest of worktime counts them: the stored figure already leaves out
+  // breaks. Clock times are used only when nothing is stored, less any recorded break.
+  let workedMinutes = sessionList.reduce(
+    (sum, s) => sum + Number(s.worked_minutes ?? 0),
+    0,
+  );
+  if (!sessionList.some((s) => s.worked_minutes != null)) {
+    if (params.checkInAt && params.checkOutAt) {
+      const maj = getMajorityDateForSession(
+        params.checkInAt,
+        params.checkOutAt,
+        params.date,
+      );
+      const breaks = sessionList.reduce(
+        (sum, s) => sum + Number(s.break_minutes ?? 0),
+        0,
+      );
+      workedMinutes = maj.startMinutes + maj.endMinutes - breaks;
+    } else if (sessionList.length === 0) {
+      const { data: evalSessions, error: evalError } = await db
+        .from("work_sessions")
+        .select("worked_minutes")
+        .eq("employee_id", params.employeeId)
+        .eq("date", evaluationDate);
+      if (evalError) throw dbError(evalError, "Could not load work sessions.");
+      workedMinutes = (evalSessions ?? []).reduce(
+        (sum, s) => sum + Number(s.worked_minutes ?? 0),
+        0,
+      );
+    }
   }
   if (workedMinutes < COMP_OFF_MIN_MINUTES) {
     return { credited: false, reason: "below_min_hours" };
@@ -1412,6 +1834,22 @@ export async function adjustLeaveBalance(
     throw err;
   }
 
+  if (typedTheBalance({ source: params.metadata?.["source"], before, after })) {
+    try {
+      await markMonthsCredited(db, [
+        {
+          employee_id: params.employeeId,
+          code_id: params.codeId,
+          year: params.year,
+          at: new Date(),
+        },
+      ]);
+    } catch (err) {
+      // The change is saved and audited; the nightly credit reads the audit entry and marks it.
+      console.error("Could not record the credited months:", err);
+    }
+  }
+  await refreshCarryForward(db, params.employeeId, params.codeId, params.year);
   return { balanceId: locked.id, created: !existing, before, after };
 }
 

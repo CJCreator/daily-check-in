@@ -26,7 +26,14 @@ type AdminClient = Awaited<
 >["supabaseAdmin"];
 type Db = AdminClient;
 
+type ImportedBalance = {
+  employee_id: string;
+  code_id: string;
+  year: number;
+};
+
 export type ImportDeps = {
+  markTyped?: (db: Db, balance: ImportedBalance) => Promise<void>;
   loadContext?: (
     db: Db,
     rows: RawImportRow[],
@@ -203,8 +210,8 @@ const cents = (n: number) => Math.round(n * 100);
 
 /**
  * Commits one chunk. Every row is validated again against fresh data, refused as "changed" when
- * the balance moved since the preview, skipped when it already holds the value, and otherwise
- * written through the audited adjustment. A failed row never stops the others.
+ * the balance moved since the preview, skipped when it already holds the value (its month is
+ * still recorded as credited), and otherwise written through the audited adjustment. A failed row never stops the others.
  */
 export async function commitBalancesChunk(
   db: Db,
@@ -217,6 +224,13 @@ export async function commitBalancesChunk(
     (async (d: Db, p: AdjustLeaveBalanceParams) => {
       const { adjustLeaveBalance } = await import("@/lib/leave-balance.server");
       return adjustLeaveBalance(d, p);
+    });
+
+  const markTyped =
+    deps.markTyped ??
+    (async (d: Db, b: ImportedBalance) => {
+      const { markTypedBalance } = await import("@/lib/leave-balance.server");
+      return markTypedBalance(d, b);
     });
 
   const ctx = await (deps.loadContext ?? loadValidationContext)(
@@ -242,7 +256,22 @@ export async function commitBalancesChunk(
       continue;
     }
     if (v.status === "no_change") {
-      results.push({ ...base, outcome: "skipped", message: "No change." });
+      try {
+        await markTyped(db, {
+          employee_id: v.employeeId!,
+          code_id: v.codeId!,
+          year: v.year!,
+        });
+        results.push({ ...base, outcome: "skipped", message: "No change." });
+      } catch (err) {
+        console.error("Could not record the credited months:", err);
+        results.push({
+          ...base,
+          outcome: "failed",
+          message:
+            "No change, but this month was not recorded as credited. Import the row again.",
+        });
+      }
       continue;
     }
     const cur = v.current!;

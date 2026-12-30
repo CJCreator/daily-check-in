@@ -656,3 +656,42 @@ export function buildResultCsv(results: CommitRowResult[]): string {
     ]),
   );
 }
+
+/**
+ * What the upload screen sends after a preview. Rows with no change go too: a balance HR imports
+ * already includes this month, and the server records that even when the number stays the same.
+ */
+export function planCommit(
+  preview: ValidatedRow[],
+  rawRows: RawImportRow[],
+): { toWrite: CommitInputRow[]; refused: CommitRowResult[] } {
+  const rawByLine = new Map(rawRows.map((r) => [r.line, r]));
+  const toWrite: CommitInputRow[] = [];
+  const refused: CommitRowResult[] = [];
+  for (const v of preview) {
+    if (v.status === "error") {
+      refused.push({
+        line: v.line,
+        employeeCode: v.employeeCode,
+        employeeName: v.employeeName,
+        leaveCode: v.leaveCode,
+        year: v.year,
+        outcome: "failed",
+        message: `Not imported: ${v.message}`,
+      });
+      continue;
+    }
+    const raw = rawByLine.get(v.line);
+    if (raw && v.current) {
+      toWrite.push({
+        ...raw,
+        expected: {
+          exists: v.current.exists,
+          accrued: v.current.accrued,
+          carriedForward: v.current.carriedForward,
+        },
+      });
+    }
+  }
+  return { toWrite, refused };
+}

@@ -68,6 +68,20 @@ export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
   return primaryRole(roles) ?? fallbackRole;
 }
 
+/** A decision on last year's leave changes what this year's balance carries. */
+async function refreshNextYear(
+  db: Db,
+  request: { employee_id: string; date: string; code_id: string },
+): Promise<void> {
+  const { refreshCarryForward } = await import("@/lib/leave-balance.server");
+  await refreshCarryForward(
+    db,
+    request.employee_id,
+    request.code_id,
+    parseInt(request.date.slice(0, 4), 10),
+  );
+}
+
 /** Matches `leave_code_weight(code, slot)` (0.5 for half-day slots). */
 async function resolveCodeWeight(
   db: Db,
@@ -198,6 +212,217 @@ async function debitBalanceChecked(
   );
 }
 
+const NEEDS_0167 =
+  "An Admin can decide this leave only after update 0167 is applied. Ask your admin to apply update 0167.";
+
+const NEEDS_0171 =
+  "Ask your admin to apply update 0171 so an Admin can decide the HR person's attendance corrections.";
+
+export type StandIn = "yes" | "no" | "needs_update";
+
+/** Whether `employeeId` holds the only HR role. For wording only: it never grants anything. */
+async function isOnlyHrHolder(db: Db, employeeId: string): Promise<boolean> {
+  const { usersWithRole, employeeUserId } = await import("@/lib/notify.server");
+  const hr = await usersWithRole(db, "hr_admin");
+  return hr.length === 1 && hr[0] === (await employeeUserId(db, employeeId));
+}
+
+/**
+ * Whether this Admin stands in for this person, the only HR person (migration 0171 owns the rule).
+ */
+export async function standsInForSoleHr(
+  db: Db,
+  employeeId: string,
+  actorUserId: string,
+): Promise<StandIn> {
+  const { data, error } = await db.rpc("admin_stands_in_for_sole_hr", {
+    _employee_id: employeeId,
+    _actor_user_id: actorUserId,
+  });
+  if (error) {
+    if (error.code !== "PGRST202") {
+      throw dbError(error, "Could not check who can decide this request.");
+    }
+    return (await isOnlyHrHolder(db, employeeId)) ? "needs_update" : "no";
+  }
+  return data === true ? "yes" : "no";
+}
+
+/** The Admins to tell about something of this person's that only a stand-in can now decide. */
+export async function standInAdminUserIds(
+  db: Db,
+  employee: { id: string; userId: string | null },
+): Promise<string[]> {
+  const { usersWithRole } = await import("@/lib/notify.server");
+  const hr = await usersWithRole(db, "hr_admin");
+  if (!employee.userId || !hr.includes(employee.userId)) return [];
+  const ids: string[] = [];
+  for (const admin of await usersWithRole(db, "admin")) {
+    if (admin === employee.userId) continue;
+    if ((await standsInForSoleHr(db, employee.id, admin)) === "yes") {
+      ids.push(admin);
+    }
+  }
+  return ids;
+}
+
+/**
+ * True when an Admin is standing in because the requester is the only HR person (migrations 0167
+ * and 0171, which own the rule). False for anyone else.
+ */
+async function adminStandsIn(
+  db: Db,
+  request: {
+    id: string;
+    employee_id: string;
+    request_kind?: string | null;
+  },
+  actor: LeaveDecisionActor,
+): Promise<boolean> {
+  if (!actor.userId || !holdsAtLeast(actor.roles, "roles.assign", "org")) {
+    return false;
+  }
+  const { data, error } = await db.rpc("admin_may_decide_request", {
+    _request_id: request.id,
+    _actor_user_id: actor.userId,
+  });
+  if (error) {
+    if (error.code === "PGRST202") throw new Error(NEEDS_0167);
+    throw dbError(error, "Could not check who can decide this request.");
+  }
+  if (data === true) return true;
+  // Before 0171 the database says no to every correction; say which update is missing.
+  if (
+    request.request_kind === "regularization" &&
+    (await standsInForSoleHr(db, request.employee_id, actor.userId)) ===
+      "needs_update"
+  ) {
+    throw new Error(NEEDS_0171);
+  }
+  return false;
+}
+
+export type StandInRequest = {
+  id: string;
+  kind: "leave" | "cancellation" | "correction";
+  employeeName: string;
+  codeLabel: string;
+  date: string;
+  slot: string;
+  note: string | null;
+};
+
+/**
+ * The HR person's own requests an Admin may decide, and nothing else. `needsUpdate` names the
+ * migration to apply when something is waiting but the decision is not yet allowed. Missed
+ * check-outs are listed with the other unconfirmed days, not here.
+ */
+export async function listStandInRequests(
+  db: Db,
+  actor: LeaveDecisionActor,
+): Promise<{
+  needsUpdate: "0167" | "0171" | null;
+  requests: StandInRequest[];
+}> {
+  const none = {
+    needsUpdate: null as "0167" | "0171" | null,
+    requests: [] as StandInRequest[],
+  };
+  if (
+    holdsAtLeast(actor.roles, "request.approve", "org") ||
+    !holdsAtLeast(actor.roles, "roles.assign", "org")
+  ) {
+    return none;
+  }
+  const { usersWithRole } = await import("@/lib/notify.server");
+  const hrUserIds = await usersWithRole(db, "hr_admin");
+  if (hrUserIds.length === 0) return none;
+  const { data: people, error: peopleError } = await db
+    .from("employees")
+    .select("id, name, user_id")
+    .in("user_id", hrUserIds);
+  if (peopleError) throw dbError(peopleError, "Could not load the employees.");
+  const nameById = new Map<string, string>(
+    (people ?? [])
+      .filter((p: { id: string }) => p.id !== actor.employeeId)
+      .map((p: { id: string; name: string }) => [p.id, p.name]),
+  );
+  if (nameById.size === 0) return none;
+
+  let needsUpdate: "0171" | null = null;
+
+  const { data: rows, error } = await db
+    .from("leave_requests")
+    .select(
+      "id, employee_id, code_id, date, slot, note, status, cancellation_requested_at, request_kind",
+    )
+    .in("employee_id", [...nameById.keys()])
+    .in("status", ["pending", "approved"])
+    .order("date");
+  if (error) throw dbError(error, "Could not load leave requests.");
+  const waiting = (rows ?? []).filter(
+    (r: { status: string; cancellation_requested_at: string | null }) =>
+      r.status === "pending" || !!r.cancellation_requested_at,
+  );
+  // A missed check-out is not a request, but says here which update it is waiting for.
+  if (actor.userId) {
+    const { data: open, error: openError } = await db
+      .from("work_sessions")
+      .select("employee_id")
+      .in("employee_id", [...nameById.keys()])
+      .eq("is_missing_punch", true);
+    if (openError) throw dbError(openError, "Could not load unconfirmed days.");
+    for (const day of open ?? []) {
+      if (
+        (await standsInForSoleHr(db, day.employee_id, actor.userId)) ===
+        "needs_update"
+      ) {
+        needsUpdate = "0171";
+      }
+    }
+  }
+  if (waiting.length === 0) return { ...none, needsUpdate };
+
+  const { data: codes, error: codesError } = await db
+    .from("attendance_codes")
+    .select("id, label");
+  if (codesError) throw dbError(codesError, "Could not load attendance codes.");
+  const labelById = new Map<string, string>(
+    (codes ?? []).map((c: { id: string; label: string }) => [c.id, c.label]),
+  );
+
+  const requests: StandInRequest[] = [];
+  for (const row of waiting) {
+    try {
+      if (!(await adminStandsIn(db, row, actor))) continue;
+    } catch (err) {
+      if (err instanceof Error && err.message === NEEDS_0167) {
+        return { needsUpdate: "0167", requests: [] };
+      }
+      if (err instanceof Error && err.message === NEEDS_0171) {
+        needsUpdate = "0171";
+        continue;
+      }
+      throw err;
+    }
+    requests.push({
+      id: row.id,
+      kind:
+        row.status !== "pending"
+          ? "cancellation"
+          : row.request_kind === "regularization"
+            ? "correction"
+            : "leave",
+      employeeName: nameById.get(row.employee_id) ?? "Employee",
+      codeLabel: labelById.get(row.code_id) ?? "Leave",
+      date: row.date,
+      slot: row.slot ?? "full_day",
+      note: row.note ?? null,
+    });
+  }
+  return { needsUpdate, requests };
+}
+
 /**
  * Refuse a decision the caller may not make, before anything is written. Same rules as
  * transition_request: the request must be pending; with no current stage only an org-wide approver
@@ -209,9 +434,11 @@ async function debitBalanceChecked(
 async function assertCanDecide(
   db: Db,
   request: {
+    id: string;
     employee_id: string;
     status?: string | null;
     chain_id: string | null;
+    request_kind?: string | null;
   },
   stage: ChainStage | null,
   actor: LeaveDecisionActor,
@@ -220,7 +447,10 @@ async function assertCanDecide(
     throw new Error("This request is already resolved.");
   }
   if (!stage) {
-    if (!holdsAtLeast(actor.roles, "request.approve", "org")) {
+    if (
+      !holdsAtLeast(actor.roles, "request.approve", "org") &&
+      !(await adminStandsIn(db, request, actor))
+    ) {
       throw new Error(
         request.chain_id
           ? "This request's approval step no longer exists."
@@ -237,7 +467,9 @@ async function assertCanDecide(
     { employeeId: actor.employeeId, roles: actor.roles },
     request.employee_id,
   );
-  if (!allowed) throw new Error("You can't act on this step.");
+  if (!allowed && !(await adminStandsIn(db, request, actor))) {
+    throw new Error("You can't act on this step.");
+  }
 }
 
 export async function decide(
@@ -381,7 +613,7 @@ export async function decide(
           conversionAudit = async () => {
             const { recordAuditLog } = await import("@/lib/security");
             await recordAuditLog(db, {
-              actorUserId: actor.employeeId,
+              actorUserId: actor.userId ?? actor.employeeId,
               action: "convert_leave_shortfall_to_lwp",
               entityType: "leave_requests",
               entityId: requestId,
@@ -457,6 +689,9 @@ export async function decide(
   if (conversionAudit) await conversionAudit();
   if (result?.status === "approved") {
     await flagDraftRunsForRecalc(db, request.date);
+    if (request.request_kind !== "regularization") {
+      await refreshNextYear(db, request);
+    }
   }
   if (onBehalf) {
     const { recordAuditLog } = await import("@/lib/security");
@@ -556,16 +791,67 @@ async function cancellationApproverUserIds(
   stages: ChainStage[],
   employeeId: string,
 ): Promise<string[]> {
-  const { stageApproverUserIds, usersWithRole } =
-    await import("@/lib/notify.server");
-  if (stages.length === 0) return usersWithRole(db, "hr_admin");
+  const {
+    stageApproverUserIds,
+    usersWithRole,
+    employeeUserId,
+    hrEscalationUserIds,
+  } = await import("@/lib/notify.server");
   const ids = new Set<string>();
+  if (stages.length === 0) {
+    for (const id of await usersWithRole(db, "hr_admin")) ids.add(id);
+  }
   for (const stage of stages) {
     for (const id of await stageApproverUserIds(db, stage, employeeId)) {
       ids.add(id);
     }
   }
-  return [...ids];
+  ids.delete((await employeeUserId(db, employeeId)) ?? "");
+  // Someone who has left may still hold a role.
+  if (ids.size > 0) {
+    const { data: gone, error } = await db
+      .from("employees")
+      .select("user_id")
+      .in("user_id", [...ids])
+      .eq("active", false);
+    if (error) throw dbError(error, "Could not load the approvers.");
+    for (const row of gone ?? []) ids.delete(row.user_id ?? "");
+  }
+  // Nobody left to tell: HR and the Admin users hear it instead.
+  return ids.size > 0 ? [...ids] : hrEscalationUserIds(db, employeeId);
+}
+
+/**
+ * The Admins who may decide this cancellation because its requester is the only HR person. They
+ * hear it even when a manager or team lead could decide it too. A failed check is logged, so it
+ * never costs the other approvers their notice.
+ */
+async function standInCancellationUserIds(
+  db: Db,
+  requestId: string,
+  employeeId: string,
+): Promise<string[]> {
+  const { usersWithRole, employeeUserId } = await import("@/lib/notify.server");
+  const owner = await employeeUserId(db, employeeId);
+  if (!owner || !(await usersWithRole(db, "hr_admin")).includes(owner)) {
+    return [];
+  }
+  const ids: string[] = [];
+  for (const admin of await usersWithRole(db, "admin")) {
+    if (admin === owner) continue;
+    const { data, error } = await db.rpc("admin_may_decide_request", {
+      _request_id: requestId,
+      _actor_user_id: admin,
+    });
+    if (error) {
+      if (error.code !== "PGRST202") {
+        console.error("Could not check the Admin stand-in:", error);
+      }
+    } else if (data === true) {
+      ids.push(admin);
+    }
+  }
+  return ids;
 }
 
 /** Refuse cancellation when payroll covering the date is finalized (matches SQL check). */
@@ -613,15 +899,18 @@ async function requestCancellation(
     const stages: ChainStage[] = request.chain_id
       ? await loadStages(db, request.chain_id)
       : [];
-    const approverIds = await cancellationApproverUserIds(
-      db,
-      stages,
-      request.employee_id,
-    );
+    const approverIds = new Set([
+      ...(await cancellationApproverUserIds(db, stages, request.employee_id)),
+      ...(await standInCancellationUserIds(
+        db,
+        request.id,
+        request.employee_id,
+      )),
+    ]);
     const { notify } = await import("@/lib/notify.server");
     await notify(
       db,
-      approverIds.map((userId) => ({
+      [...approverIds].map((userId) => ({
         userId,
         type: "cancellation_requested",
         entityType: "leave_request",
@@ -689,7 +978,7 @@ export async function decideCancellation(
   const { callTransition } = flowFns;
   const { data: request, error: requestError } = await db
     .from("leave_requests")
-    .select("id, employee_id, date")
+    .select("id, employee_id, date, code_id")
     .eq("id", requestId)
     .maybeSingle();
   if (requestError) throw dbError(requestError, "Could not load the request.");
@@ -710,6 +999,7 @@ export async function decideCancellation(
 
   // The decision is saved: a failed notification is logged, never reported as a failed decision.
   const cancelled = result.status === "cancelled";
+  if (cancelled) await refreshNextYear(db, request);
   try {
     const { notify, employeeUserId, notifyRunsReady } =
       await import("@/lib/notify.server");
@@ -799,7 +1089,9 @@ async function balanceGateForApproval(
   return {
     weight,
     enforce:
-      rule.requires_balance_check && !LOP_CONVERTED_SHORT_CODES.has(shortCode),
+      rule.requires_balance_check &&
+      codeRow?.payroll_treatment !== "unpaid_loss_of_pay" &&
+      !LOP_CONVERTED_SHORT_CODES.has(shortCode),
   };
 }
 
@@ -938,6 +1230,7 @@ export async function override(
     console.error("Could not record the skip-level decision:", eventErr);
 
   await syncRequest(db, request.id, targetStatus);
+  if (approving) await refreshNextYear(db, request);
 
   // The decision is saved: a failed notification is logged, never reported as a failed decision.
   try {

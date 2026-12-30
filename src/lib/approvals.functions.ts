@@ -456,6 +456,11 @@ export async function submitLeaveRequestRangeCore({
     .from("leave_requests")
     .insert(rowsToInsert)
     .select("id, date");
+  if (insertError?.code === "23505") {
+    const { duplicateRequestMessage } =
+      await import("@/lib/leave-request-message");
+    throw new Error(duplicateRequestMessage(requestedSlot));
+  }
   if (insertError || !insertedRequests || insertedRequests.length === 0) {
     throw insertError
       ? dbError(insertError, "Failed to create leave requests.")
@@ -527,15 +532,12 @@ export async function submitLeaveRequestRangeCore({
       if (adminEventsErr)
         throw dbError(adminEventsErr, "Could not save leave request events.");
 
-      const { data: hrAdmins, error: hrAdminsErr } = await db
-        .from("user_roles")
-        .select("user_id")
-        .eq("role", "hr_admin");
-      if (hrAdminsErr)
-        throw dbError(hrAdminsErr, "Could not load HR / Admin users.");
-      const hrUserIds = (hrAdmins ?? [])
-        .map((r) => r.user_id as string)
-        .filter((uid: string) => uid && uid !== userId);
+      const { escalationRecipients } = await import("@/lib/chain-flow.server");
+      const hrUserIds = await escalationRecipients(
+        db,
+        { employeeId: employee.id, userId },
+        !!needsOwnerReview,
+      );
       if (hrUserIds.length > 0) {
         await notify(
           db,
@@ -740,7 +742,7 @@ export const decideLeaveRequest = createServerFn({ method: "POST" })
         comment: data.comment,
         convertToLwp: data.convertToLwp,
       },
-      { employeeId: employee.id, roles, client: supabase },
+      { employeeId: employee.id, userId, roles, client: supabase },
     );
   });
 
@@ -844,7 +846,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
       data.requestIds,
       data.action,
       data.comment,
-      { employeeId: employee.id, roles, client: supabase },
+      { employeeId: employee.id, userId, roles, client: supabase },
       data.convertToLwp,
     );
     return {
@@ -915,6 +917,23 @@ export const decideLeaveCancellation = createServerFn({ method: "POST" })
       { requestId: data.requestId, action: data.action, comment: data.comment },
       { employeeId: employee.id, client: supabase },
     );
+  });
+
+/** For an Admin standing in: the only HR person's own requests (issue 60). */
+export const listSoleHrRequests = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const { employee, roles } = await myContext(supabase, userId);
+    if (!employee)
+      throw new Error("Your account isn't linked to an employee record.");
+    const db = await admin();
+    const { listStandInRequests } = await import("@/lib/leave-approval.server");
+    return listStandInRequests(db, {
+      employeeId: employee.id,
+      userId,
+      roles,
+    });
   });
 
 /** Manual sweep; restricted to HR / Admin. */
@@ -1669,6 +1688,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     } = validationServer;
     const {
       assertCanCorrectAttendance,
+      assertLeaveRequestsMatchDays,
       payrollLockState,
       supersedeLeaveRequest,
     } = await import("@/lib/attendance-correction.server");
@@ -1712,6 +1732,13 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       [data.employeeId],
       "You do not have permission to edit attendance for this employee.",
     );
+    await assertLeaveRequestsMatchDays(db, [
+      {
+        requestId: data.leaveRequestId,
+        employeeId: data.employeeId,
+        date: data.date,
+      },
+    ]);
 
     // Disallow edits only if this employee is actually covered by a
     // finalized or published payroll run for that date.
@@ -2035,6 +2062,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     } = validationServer;
     const {
       assertCanCorrectAttendance,
+      assertLeaveRequestsMatchDays,
       payrollLockState,
       supersedeLeaveRequest,
     } = await import("@/lib/attendance-correction.server");
@@ -2099,6 +2127,14 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       { employeeId: employee.id, roles },
       targetEmployeeIds,
       "You do not have permission to edit attendance for all selected employees.",
+    );
+    await assertLeaveRequestsMatchDays(
+      db,
+      data.entries.map((e) => ({
+        requestId: e.leaveRequestId,
+        employeeId: e.employeeId,
+        date: e.date,
+      })),
     );
 
     const dates = data.entries.map((e) => e.date);

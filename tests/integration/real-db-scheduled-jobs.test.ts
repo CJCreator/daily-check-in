@@ -36,6 +36,17 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(routes.length).toBeGreaterThanOrEqual(5);
     });
 
+    test("leave credit runs every day, so a late joiner is not missed (0169)", async () => {
+      const rows = await asRole<{ schedule: string; command: string }[]>(
+        "owner",
+        (tx) =>
+          tx`SELECT schedule, command FROM cron.job WHERE jobname = 'leave-accrual-monthly'`,
+      );
+      expect(rows.length).toBe(1);
+      expect(rows[0]!.schedule).toBe("40 18 * * *");
+      expect(rows[0]!.command).not.toContain("extract(day");
+    });
+
     for (const route of routes) {
       const secretName = route.replace(/-/g, "_");
 

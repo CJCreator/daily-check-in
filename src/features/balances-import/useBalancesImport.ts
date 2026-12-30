@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import {
   chunkRows,
+  planCommit,
   COMMIT_CHUNK_SIZE,
   MAX_IMPORT_ROWS,
   parseBalancesCsv,
@@ -97,39 +98,7 @@ export function useBalancesImport(fns: BalancesImportFns) {
   const commit = useCallback(async () => {
     if (!parsed) return;
     const batchId = crypto.randomUUID();
-    const rawByLine = new Map(parsed.rows.map((r) => [r.line, r]));
-    const toWrite: CommitInputRow[] = [];
-    const out: CommitRowResult[] = [];
-    for (const v of preview) {
-      const base = {
-        line: v.line,
-        employeeCode: v.employeeCode,
-        employeeName: v.employeeName,
-        leaveCode: v.leaveCode,
-        year: v.year,
-      };
-      if (v.status === "error") {
-        out.push({
-          ...base,
-          outcome: "failed",
-          message: `Not imported: ${v.message}`,
-        });
-      } else if (v.status === "no_change") {
-        out.push({ ...base, outcome: "skipped", message: "No change." });
-      } else {
-        const raw = rawByLine.get(v.line);
-        if (raw && v.current) {
-          toWrite.push({
-            ...raw,
-            expected: {
-              exists: v.current.exists,
-              accrued: v.current.accrued,
-              carriedForward: v.current.carriedForward,
-            },
-          });
-        }
-      }
-    }
+    const { toWrite, refused: out } = planCommit(preview, parsed.rows);
     setPhase("committing");
     setError(null);
     setProgress({ done: 0, total: toWrite.length });

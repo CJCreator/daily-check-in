@@ -26,3 +26,9 @@ Administrative actions require active `admin` or `hr_admin` access. Previously, 
 - The script pages through all auth users, so accounts past the first 1,000 remain recoverable.
 - Normal admin grants use `roles.assign` in the app. Use `scripts/grant-admin.ts` only when no active admin can grant access.
 - `docs/runbooks/admin-recovery.md` documents script usage and manual SQL fallback steps.
+
+## The only HR person's own requests (30 December 2026)
+
+Nobody decides their own request. When no other active HR person exists, an Admin decides the HR person's own leave, leave cancellations, attendance corrections and unconfirmed days (missed check-outs), with an audit entry each time. A suspended or former HR person does not count as active. A step that a manager or team lead can act on stays theirs; an Admin takes a request step only when it is the HR step, there is no step, or nobody can act on it. An unconfirmed day has no steps, so the Admin may confirm it even when a manager could. Overtime and comp-off requests are not covered.
+
+The test lives in one database function, `admin_stands_in_for_sole_hr` (migrations `0167` and `0171`).

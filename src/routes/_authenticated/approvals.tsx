@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { SoleHrRequests } from "@/components/leave/SoleHrRequests";
 import { StatusChip } from "@/components/StatusChip";
 import { ApproveAllDialog } from "@/features/approvals/components/ApproveAllDialog";
 import { BatchApproveDialog } from "@/features/approvals/components/BatchApproveDialog";
@@ -26,7 +27,7 @@ import {
 import { useApprovalsActions } from "@/features/approvals/hooks/useApprovalsActions";
 import { useApprovalsData } from "@/features/approvals/hooks/useApprovalsData";
 import { useApprovalsKeyboard } from "@/features/approvals/hooks/useApprovalsKeyboard";
-import { meQuery } from "@/lib/data";
+import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
 import { holdsAtLeast } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_authenticated/approvals")({
@@ -44,11 +45,38 @@ export const Route = createFileRoute("/_authenticated/approvals")({
     typeof search["request"] === "string" && search["request"]
       ? { request: search["request"] }
       : {},
-  component: ApprovalsPage,
+  component: ApprovalsRoute,
 });
+
+/** An Admin with no approving role of their own sees only what they stand in for. */
+function ApprovalsRoute() {
+  const { data: me } = useQuery(meQuery);
+  const roles = me?.roles ?? [];
+  const mayStandIn =
+    holdsAtLeast(roles, "roles.assign", "org") &&
+    !holdsAtLeast(roles, "request.approve", "team");
+  const skipLevel = useQuery({
+    ...isSkipLevelOverriderQuery(me?.employee?.id),
+    enabled: mayStandIn && !!me?.employee?.id,
+  });
+  if (mayStandIn && skipLevel.data !== true) {
+    return (
+      <AppShell>
+        <SoleHrRequests />
+        <UnconfirmedDaysSection />
+      </AppShell>
+    );
+  }
+  return <ApprovalsPage />;
+}
 
 function ApprovalsPage() {
   const { request: deepLinkRequestId } = Route.useSearch();
+  const { data: me } = useQuery(meQuery);
+  // An Admin who also approves a team still stands in for the only HR person.
+  const standsIn =
+    holdsAtLeast(me?.roles ?? [], "roles.assign", "org") &&
+    !holdsAtLeast(me?.roles ?? [], "request.approve", "org");
   const [open, setOpen] = useState<string | null>(deepLinkRequestId ?? null);
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -165,7 +193,6 @@ function ApprovalsPage() {
   }, [visibleWaiting, checkCoverageConflict]);
 
   // Resolve on Behalf is HR only; the server checks the same permission from the session.
-  const { data: me } = useQuery(meQuery);
   const canResolveOnBehalf = holdsAtLeast(
     me?.roles ?? [],
     "request.approve",
@@ -279,6 +306,7 @@ function ApprovalsPage() {
 
       <OvertimeSection />
 
+      {standsIn && <SoleHrRequests hideWhenEmpty />}
       <UnconfirmedDaysSection />
 
       {canApproveCompOff && (
