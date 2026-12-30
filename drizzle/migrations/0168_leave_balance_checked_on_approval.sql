@@ -363,6 +363,11 @@ BEGIN
       -- Checked here, on the locked row, so two approvals cannot both spend the last day. The
       -- team's rule wins over the company one. Leave converted to Loss of Pay carries the LWP code.
       IF v_bal.carried_forward_days + v_bal.accrued_days - v_bal.used_days < v_weight
+        -- Loss of Pay has no balance to spend, whatever a leave rule for it says.
+        AND NOT EXISTS (
+          SELECT 1 FROM public.attendance_codes c
+          WHERE c.id = v_req.code_id AND c.payroll_treatment = 'unpaid_loss_of_pay'
+        )
         AND COALESCE((
           SELECT lr.requires_balance_check
           FROM public.leave_rules lr

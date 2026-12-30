@@ -1079,7 +1079,9 @@ async function balanceGateForApproval(
   return {
     weight,
     enforce:
-      rule.requires_balance_check && !LOP_CONVERTED_SHORT_CODES.has(shortCode),
+      rule.requires_balance_check &&
+      codeRow?.payroll_treatment !== "unpaid_loss_of_pay" &&
+      !LOP_CONVERTED_SHORT_CODES.has(shortCode),
   };
 }
 
