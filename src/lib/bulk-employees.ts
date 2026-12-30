@@ -27,6 +27,8 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
       example: "employee",
       hint: "employee / team_lead / manager / hr_admin",
     },
+    // No example or hint: templates downloaded before this column must still parse.
+    { key: "gender", label: "Gender", example: "" },
     { key: "base_salary", label: "Base Salary", example: "60000" },
     {
       key: "reporting_manager_email",
@@ -55,7 +57,11 @@ export const EMPLOYEE_BULK_SPEC: BulkSpec = {
   ],
 };
 
+/** The values professional tax exemptions are compared with. */
+export const GENDERS = ["female", "male", "other"] as const;
+
 export const TEMPLATE_NOTES = [
+  "Gender is optional: female, male or other. It only matters for professional tax exemptions.",
   "Name, Email and Employee ID are required. Email and Employee ID must be unique.",
   "Team must match an existing team name exactly — you can create missing teams on the review screen.",
   "Role must be one of: employee, team_lead, manager, hr_admin.",

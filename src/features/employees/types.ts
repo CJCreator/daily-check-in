@@ -12,6 +12,8 @@ export type Draft = {
   skip_level_manager_id: string;
   hr_contact_id: string;
   location_id: string;
+  /** Loaded and saved with the statutory details. */
+  gender: string;
   pan: string;
   uan: string;
   esi_number: string;

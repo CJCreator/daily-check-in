@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { EMPLOYEE_BULK_SPEC } from "@/lib/bulk-employees";
+import { EMPLOYEE_BULK_SPEC, GENDERS } from "@/lib/bulk-employees";
 import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import type { Role } from "@/lib/roles";
@@ -106,6 +106,7 @@ type ResolvedRow = {
   employeeCode: string | null;
   baseSalary: number | null;
   joinDate: string;
+  gender: string | null;
   reportingManagerId: string | null;
   skipLevelManagerId: string | null;
   hrContactId: string | null;
@@ -217,6 +218,10 @@ export function checkRow(
     }
   }
 
+  const gender = (row["gender"] ?? "").toLowerCase() || null;
+  if (gender && !(GENDERS as readonly string[]).includes(gender))
+    errors["gender"] = `Use ${GENDERS.join(", ")}, or leave Gender blank`;
+
   const joinRaw = row["join_date"] ?? "";
   const joinDate = readSheetDate(joinRaw);
   if (!joinRaw) errors["join_date"] = "Join Date is required";
@@ -237,6 +242,7 @@ export function checkRow(
       employeeCode: row["employee_code"] || null,
       baseSalary,
       joinDate: joinDate!,
+      gender,
       reportingManagerId,
       skipLevelManagerId,
       hrContactId,

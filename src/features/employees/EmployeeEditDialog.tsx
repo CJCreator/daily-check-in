@@ -20,6 +20,7 @@ import {
   listStatutoryDetails,
   validateStatutoryFields,
 } from "@/lib/employee.functions";
+import { GENDERS } from "@/lib/bulk-employees";
 import { holdsAtLeast } from "@/lib/permissions";
 import { ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
@@ -226,6 +227,27 @@ export function EmployeeEditDialog({
                         setDraft({ ...draft, phone_number: e.target.value })
                       }
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="egender">Gender (optional)</Label>
+                    <select
+                      id="egender"
+                      value={draft.gender}
+                      disabled={!!draft.id && !draft.statutory_loaded}
+                      onChange={(e) =>
+                        setDraft({ ...draft, gender: e.target.value })
+                      }
+                      className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
+                    >
+                      <option value="">Not recorded</option>
+                      {[
+                        ...new Set([...GENDERS, draft.gender].filter(Boolean)),
+                      ].map((g) => (
+                        <option key={g} value={g}>
+                          {g.charAt(0).toUpperCase() + g.slice(1)}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="ecode">Employee ID</Label>

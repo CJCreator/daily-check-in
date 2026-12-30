@@ -149,6 +149,7 @@ export function useEmployeeMutations({
         d.id && !d.statutory_loaded
           ? {}
           : {
+              gender: d.gender || null,
               pan: d.pan.trim() || null,
               uan: d.uan.trim() || null,
               esi_number: d.esi_number.trim() || null,

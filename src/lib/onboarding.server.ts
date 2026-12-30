@@ -39,6 +39,7 @@ export type NewAccount = {
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
+  gender?: string | null;
   /** Employment start date. Never derived from salaryEffectiveDate. */
   joinDate: string;
   reportingManagerId?: string | null;
@@ -277,6 +278,7 @@ export async function createPendingAccount(
   };
   row["join_date"] = joinDate;
   if (input.locationId) row["location_id"] = input.locationId;
+  if (input.gender) row["gender"] = input.gender;
   if (input.baseSalary !== null && input.baseSalary !== undefined)
     row["base_salary"] = input.baseSalary;
   if (input.taxRegime) {

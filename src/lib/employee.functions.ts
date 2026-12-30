@@ -238,7 +238,7 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
     bank_ifsc: optionalText(input.bank_ifsc, (s) => s.trim().toUpperCase()),
     bank_account_holder_name: optionalText(input.bank_account_holder_name),
     dob: optionalText(input.dob),
-    gender: optionalText(input.gender),
+    gender: optionalText(input.gender, (s) => s.trim().toLowerCase()),
     emergency_contact_name: optionalText(input.emergency_contact_name),
     emergency_contact_phone: optionalText(input.emergency_contact_phone),
     current_address: optionalText(input.current_address),
@@ -1056,7 +1056,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
     const { data, error } = await db
       .from("employees")
       .select(
-        "id, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
+        "id, gender, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
       )
       .order("name");
     if (error) throw dbError(error, "Could not load employee details.");
@@ -1069,6 +1069,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       entityId: null,
       metadata: {
         fields: [
+          "gender",
           "pan",
           "uan",
           "esi_number",
@@ -1084,6 +1085,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
 
     return (data ?? []) as {
       id: string;
+      gender: string | null;
       pan: string | null;
       uan: string | null;
       esi_number: string | null;
