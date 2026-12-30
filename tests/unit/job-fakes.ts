@@ -151,6 +151,14 @@ export function fakeDb(
         payload = Array.isArray(p) ? p : [p];
         return q;
       },
+      upsert: (p: Row | Row[], o?: { onConflict?: string }) => {
+        const keys = (o?.onConflict ?? "id").split(",");
+        mode = "insert";
+        payload = (Array.isArray(p) ? p : [p]).filter(
+          (n) => !rows.some((r) => keys.every((k) => r[k] === n[k])),
+        );
+        return q;
+      },
       update: (p: Row) => {
         mode = "update";
         patch = p;

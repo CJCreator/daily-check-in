@@ -51,6 +51,12 @@ type AdapterBuilder = {
   update: (v: Record<string, unknown>) => AdapterBuilder;
   insert: (v: Record<string, unknown>) => AdapterBuilder;
   eq: (col: string, val: unknown) => AdapterBuilder;
+  is: (col: string, val: null) => AdapterBuilder;
+  in: (col: string, vals: unknown[]) => AdapterBuilder;
+  upsert: (
+    v: Record<string, unknown>[],
+    o: { onConflict: string },
+  ) => AdapterBuilder;
   maybeSingle: () => AdapterBuilder;
   then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) => void;
 };
@@ -79,6 +85,10 @@ function adapter(
     const filters: Filter[] = [];
     let single = false;
     let returning = false;
+    const nulls: string[] = [];
+    const lists: [string, unknown[]][] = [];
+    let many: Record<string, unknown>[] = [];
+    let conflict = "";
     const builder: AdapterBuilder = {
       select(c = "*") {
         cols = c;
@@ -99,6 +109,20 @@ function adapter(
         filters.push([col, val]);
         return builder;
       },
+      is(col: string) {
+        nulls.push(col);
+        return builder;
+      },
+      in(col: string, vals: unknown[]) {
+        lists.push([col, vals]);
+        return builder;
+      },
+      upsert(v: Record<string, unknown>[], o: { onConflict: string }) {
+        op = "insert";
+        many = v;
+        conflict = ` ON CONFLICT (${o.onConflict}) DO NOTHING`;
+        return builder;
+      },
       maybeSingle() {
         single = true;
         return builder;
@@ -112,9 +136,14 @@ function adapter(
         return { data: null, error: { message: "refused" } };
       }
       const p = lit;
-      const where = filters.length
-        ? ` WHERE ${filters.map(([c, v]) => `${c} = ${p(v)}`).join(" AND ")}`
-        : "";
+      const clauses = [
+        ...filters.map(([c, v]) => `${c} = ${p(v)}`),
+        ...nulls.map((c) => `${c} IS NULL`),
+        ...lists.map(([c, v]) =>
+          v.length ? `${c} IN (${v.map(p).join(", ")})` : "false",
+        ),
+      ];
+      const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
       let sql: string;
       if (op === "select") {
         sql = `SELECT ${cols} FROM public.${table}${where}`;
@@ -122,13 +151,12 @@ function adapter(
         const sets = Object.entries(values).map(([c, v]) => `${c} = ${p(v)}`);
         sql = `UPDATE public.${table} SET ${sets.join(", ")}${where}${returning ? ` RETURNING ${cols}` : ""}`;
       } else {
-        const keys = Object.keys(values);
-        sql = `INSERT INTO public.${table} (${keys.join(", ")}) VALUES (${keys
-          .map((k) => {
-            const v = values[k];
-            return p(v);
-          })
-          .join(", ")})${returning ? ` RETURNING ${cols}` : ""}`;
+        const list = many.length ? many : [values];
+        const keys = Object.keys(list[0]!);
+        const tuples = list.map(
+          (r) => `(${keys.map((k) => p(r[k])).join(", ")})`,
+        );
+        sql = `INSERT INTO public.${table} (${keys.join(", ")}) VALUES ${tuples.join(", ")}${conflict}${returning ? ` RETURNING ${cols}` : ""}`;
       }
       try {
         const rows = await tx.unsafe(`/* ${++counter} */ ${sql}`);
@@ -238,6 +266,31 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
           before: { accrued_days: 0 },
           after: { accrued_days: 12.5 },
         });
+      });
+    });
+
+    test("refreshes what next year already carried", async () => {
+      await inTx({ seedAccrued: 2 }, async (tx, db, s) => {
+        await tx`RESET ROLE`;
+        await tx`
+          INSERT INTO public.leave_rules (code_id, max_carry_forward)
+          VALUES (${s.codeId}, 30)`;
+        await tx`
+          INSERT INTO public.leave_balances (employee_id, code_id, year, carried_forward_days)
+          VALUES (${s.employeeId}, ${s.codeId}, ${YEAR + 1}, 2)`;
+        await tx.unsafe("SET LOCAL ROLE service_role");
+        await adjustLeaveBalance(db, {
+          employeeId: s.employeeId,
+          codeId: s.codeId,
+          year: YEAR,
+          actorUserId: ACTOR,
+          reason: "Correction",
+          accruedDays: 7,
+        });
+        const [next] = await tx`
+          SELECT carried_forward_days c FROM public.leave_balances
+          WHERE employee_id = ${s.employeeId} AND year = ${YEAR + 1}`;
+        expect(Number(next.c)).toBe(7);
       });
     });
 

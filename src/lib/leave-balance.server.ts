@@ -376,8 +376,8 @@ export async function recalculateCarryForward(
       Number(from.carried_forward_days ?? 0) +
       Number(from.accrued_days ?? 0) -
       Number(from.used_days ?? 0);
-    const wanted = Math.min(Math.max(0, closing), cap);
-    const current = Number(next.carried_forward_days ?? 0);
+    const current = toHundredths(Number(next.carried_forward_days ?? 0));
+    const wanted = carriedDays(closing, cap, current, fromYear + 1);
     if (wanted === current) return;
 
     const { error: updErr } = await db
@@ -399,6 +399,23 @@ export async function recalculateCarryForward(
     });
     fromYear += 1;
   }
+}
+
+const toHundredths = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * What `year` should carry. Once that year has begun, a lower limit (a new rule or another team)
+ * takes nothing back: it applies at the next year end. Only last year's own leave does.
+ */
+function carriedDays(
+  closing: number,
+  cap: number,
+  current: number,
+  year: number,
+): number {
+  const begun = getTodayInIst() >= `${year}-01-01`;
+  const limit = begun ? Math.max(cap, current) : cap;
+  return toHundredths(Math.min(Math.max(0, closing), limit));
 }
 
 /**
@@ -448,6 +465,15 @@ async function handEditedCarryRows(
   return edited;
 }
 
+/** True unless both times are known and the first is not later. */
+function changedAfter(
+  updated: string | null | undefined,
+  created: string | null | undefined,
+): boolean {
+  if (!updated || !created) return true;
+  return new Date(updated).getTime() > new Date(created).getTime();
+}
+
 /**
  * Brings `year`'s carried-forward days back in line for rows that drifted with no event to fix
  * them: created early by a leave application, or rolled over before December leave was decided.
@@ -464,13 +490,15 @@ export async function repairCarryForward(
     carried_forward_days: number | string | null;
     accrued_days: number | string | null;
     used_days: number | string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
   };
   const rowsOf = (y: number) =>
     fetchAll<Row>((from, to) =>
       db
         .from("leave_balances")
         .select(
-          "id, employee_id, code_id, carried_forward_days, accrued_days, used_days",
+          "id, employee_id, code_id, carried_forward_days, accrued_days, used_days, created_at, updated_at",
         )
         .eq("year", y)
         .order("id")
@@ -498,6 +526,8 @@ export async function repairCarryForward(
   for (const row of current) {
     const prev = before.get(`${row.employee_id}|${row.code_id}`);
     if (!prev || !teamOf.has(row.employee_id)) continue;
+    // Only a change to last year made after the carry was taken can leave it wrong.
+    if (!changedAfter(prev.updated_at, row.created_at)) continue;
     const teamId = teamOf.get(row.employee_id) ?? null;
     const capKey = `${row.code_id}|${teamId}`;
     let cap = caps.get(capKey);
@@ -509,8 +539,8 @@ export async function repairCarryForward(
       Number(prev.carried_forward_days ?? 0) +
       Number(prev.accrued_days ?? 0) -
       Number(prev.used_days ?? 0);
-    const wanted = Math.min(Math.max(0, closing), cap);
-    if (wanted !== Number(row.carried_forward_days ?? 0)) drifted.push(row);
+    const current = toHundredths(Number(row.carried_forward_days ?? 0));
+    if (carriedDays(closing, cap, current, year) !== current) drifted.push(row);
   }
   if (drifted.length === 0) return { repaired: 0 };
 
@@ -884,10 +914,11 @@ export async function accrueMonthlyLeaveBalances(
     throw new Error("accrueMonthlyLeaveBalances requires month 1-12.");
   }
 
+  // select("*") so this works before 0130 adds service_start_date.
   const activeEmployees = await fetchAll((from, to) =>
     db
       .from("employees")
-      .select("id, team_id, join_date, last_working_day, exit_date")
+      .select("*")
       .eq("active", true)
       .order("id")
       .range(from, to),
@@ -915,16 +946,12 @@ export async function accrueMonthlyLeaveBalances(
    * is created), then claim and credit the month in one call. Returns false
    * when this month was already credited.
    */
-  const creditSlot = async (
-    employeeId: string,
-    codeId: string,
-    amount: number,
-    annualQuota: number | null,
-  ): Promise<boolean> => {
+  const creditSlot = async (slot: Slot): Promise<boolean> => {
+    const { employeeId, codeId, amount, quota: annualQuota } = slot;
     const balance = await getOrInitializeLeaveBalance(
       db,
       employeeId,
-      year,
+      slot.year,
       codeId,
     );
     // accrue_leave_slot caps the whole balance at the quota, which would cut a higher number HR
@@ -933,8 +960,8 @@ export async function accrueMonthlyLeaveBalances(
     const { data, error } = await db.rpc("accrue_leave_slot", {
       p_employee_id: employeeId,
       p_code_id: codeId,
-      p_year: year,
-      p_month: month,
+      p_year: slot.year,
+      p_month: slot.month,
       p_amount: full ? 0 : amount,
       // NULL means "no annual quota": accrue_leave_slot handles it (migration 0080).
       // The generated type declares this arg non-null, so the cast is needed.
@@ -951,8 +978,40 @@ export async function accrueMonthlyLeaveBalances(
     codeId: string;
     amount: number;
     quota: number | null;
+    year: number;
+    month: number;
   };
   const slots: Slot[] = [];
+  const lastMonth =
+    month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+  const startOf = (emp: {
+    service_start_date?: string | null;
+    join_date?: string | null;
+  }) => emp.service_start_date ?? emp.join_date ?? null;
+  /** This month, and last month too for someone who started in it: they may be added late. */
+  const addSlots = (
+    emp: (typeof activeEmployees)[number],
+    codeId: string,
+    allowance: number,
+    quota: number | null,
+  ) => {
+    const start = startOf(emp);
+    const lastKey = `${lastMonth.year}-${String(lastMonth.month).padStart(2, "0")}`;
+    const periods = start?.startsWith(lastKey)
+      ? [lastMonth, { year, month }]
+      : [{ year, month }];
+    for (const period of periods) {
+      const amount = prorateMonthlyAllowance(
+        allowance,
+        period.year,
+        period.month,
+        start,
+        endDateOf(emp),
+      );
+      if (amount <= 0) continue;
+      slots.push({ employeeId: emp.id, codeId, amount, quota, ...period });
+    }
+  };
   if (leaveRules.length > 0) {
     const codeIds = [...new Set(leaveRules.map((r) => r.code_id))];
     for (const emp of activeEmployees) {
@@ -960,20 +1019,12 @@ export async function accrueMonthlyLeaveBalances(
         const resolved = resolveLeaveRule(leaveRules, codeId, emp.team_id);
         if (!resolved || resolved.monthly_allowance <= 0) continue;
 
-        const amount = prorateMonthlyAllowance(
-          resolved.monthly_allowance,
-          year,
-          month,
-          emp.join_date,
-          endDateOf(emp),
-        );
-        if (amount <= 0) continue;
-        slots.push({
-          employeeId: emp.id,
+        addSlots(
+          emp,
           codeId,
-          amount,
-          quota: resolved.annual_quota,
-        });
+          resolved.monthly_allowance,
+          resolved.annual_quota,
+        );
       }
     }
   } else {
@@ -999,44 +1050,36 @@ export async function accrueMonthlyLeaveBalances(
         ? Number(salaryRule.cl_monthly_allowance)
         : 1;
 
-    for (const emp of activeEmployees) {
-      const amount = prorateMonthlyAllowance(
-        allowance,
-        year,
-        month,
-        emp.join_date,
-        endDateOf(emp),
-      );
-      if (amount <= 0) continue;
-      slots.push({ employeeId: emp.id, codeId, amount, quota: null });
-    }
+    for (const emp of activeEmployees) addSlots(emp, codeId, allowance, null);
   }
 
-  // Rows next year already has (a January leave application made early).
-  const nextYear = await fetchAll<{ employee_id: string; code_id: string }>(
-    (from, to) =>
-      db
-        .from("leave_balances")
-        .select("employee_id, code_id")
-        .eq("year", year + 1)
-        .order("id")
-        .range(from, to),
-  );
-  const hasNextYear = new Set(
-    nextYear.map((r) => `${r.employee_id}|${r.code_id}`),
-  );
+  // Rows next year already has (a January leave application made early), and in January the rows
+  // of this year, which a late December credit changes.
+  const rowsAfter = async (y: number) => {
+    const rows = await fetchAll<{ employee_id: string; code_id: string }>(
+      (from, to) =>
+        db
+          .from("leave_balances")
+          .select("employee_id, code_id")
+          .eq("year", y + 1)
+          .order("id")
+          .range(from, to),
+    );
+    return new Set(rows.map((r) => `${r.employee_id}|${r.code_id}`));
+  };
+  const hasNextYear = new Map<number, Set<string>>();
+  for (const y of new Set(slots.map((s) => s.year))) {
+    hasNextYear.set(y, await rowsAfter(y));
+  }
+  await markMonthsCredited(db, await typedBalancesSince(db, year));
 
   const failed = await runWithOneRetry(
     slots,
     (slot) => slot.employeeId,
     async (slot) => {
-      const key = `${slot.employeeId}|${slot.codeId}`;
-      const fresh = await creditSlot(
-        slot.employeeId,
-        slot.codeId,
-        slot.amount,
-        slot.quota,
-      );
+      const pair = `${slot.employeeId}|${slot.codeId}`;
+      const key = `${pair}|${slot.year}-${slot.month}`;
+      const fresh = await creditSlot(slot);
       if (fresh) {
         count += 1;
         credited.add(key);
@@ -1044,8 +1087,13 @@ export async function accrueMonthlyLeaveBalances(
         skipped += 1;
       }
       // Only after a real credit, so a daily re-run never rewrites a number HR set.
-      if (credited.has(key) && hasNextYear.has(key)) {
-        await recalculateCarryForward(db, slot.employeeId, slot.codeId, year);
+      if (credited.has(key) && hasNextYear.get(slot.year)?.has(pair)) {
+        await recalculateCarryForward(
+          db,
+          slot.employeeId,
+          slot.codeId,
+          slot.year,
+        );
       }
     },
   );
@@ -1059,6 +1107,87 @@ export async function accrueMonthlyLeaveBalances(
   if (month <= 2) await repairCarryForward(db, year);
 
   return { processed: count, skipped };
+}
+
+type TypedBalance = {
+  employee_id: string;
+  code_id: string;
+  year: number;
+  /** When HR imported or typed it. */
+  at: Date;
+};
+
+/**
+ * A balance HR imports or types already includes its month, so that month and every earlier one of
+ * the year are recorded as credited, with nothing added. In January that covers last December too.
+ */
+async function markMonthsCredited(
+  db: Db,
+  typed: TypedBalance[],
+): Promise<void> {
+  const rows = new Map<string, Record<string, unknown>>();
+  for (const t of typed) {
+    const ist = new Date(t.at.getTime() + 330 * 60_000);
+    const [year, month] = [ist.getUTCFullYear(), ist.getUTCMonth() + 1];
+    const months: [number, number][] = [];
+    const last = t.year < year ? 12 : t.year === year ? month : 0;
+    for (let m = 1; m <= last; m++) months.push([t.year, m]);
+    if (t.year === year && month === 1) months.push([year - 1, 12]);
+    for (const [y, m] of months) {
+      rows.set(`${t.employee_id}|${t.code_id}|${y}|${m}`, {
+        employee_id: t.employee_id,
+        code_id: t.code_id,
+        year: y,
+        month: m,
+        amount: 0,
+      });
+    }
+  }
+  const all = [...rows.values()];
+  for (let i = 0; i < all.length; i += 500) {
+    const { error } = await db
+      .from("leave_accrual_log")
+      .upsert(all.slice(i, i + 500), {
+        onConflict: "employee_id,code_id,year,month",
+        ignoreDuplicates: true,
+      });
+    if (error) throw dbError(error, "Could not record the credited months.");
+  }
+}
+
+/**
+ * Balances typed since last December, read from the audit log. This covers entries made before
+ * months were marked as they were typed, so the first nightly run adds nothing on top of them.
+ */
+async function typedBalancesSince(
+  db: Db,
+  year: number,
+): Promise<TypedBalance[]> {
+  const rows = await fetchAll<{
+    metadata: unknown;
+    created_at: string;
+  }>((from, to) =>
+    db
+      .from("audit_logs")
+      .select("metadata, created_at")
+      .eq("action", "leave_balance_adjusted")
+      .gte("created_at", `${year - 1}-12-01`)
+      .order("id")
+      .range(from, to),
+  );
+  return rows.flatMap((row) => {
+    const m = (row.metadata ?? {}) as Partial<TypedBalance>;
+    return m.employee_id && m.code_id && m.year
+      ? [
+          {
+            employee_id: m.employee_id,
+            code_id: m.code_id,
+            year: m.year,
+            at: new Date(row.created_at),
+          },
+        ]
+      : [];
+  });
 }
 
 /**
@@ -1591,6 +1720,21 @@ export async function adjustLeaveBalance(
     throw err;
   }
 
+  if (params.accruedDays !== undefined) {
+    try {
+      await markMonthsCredited(db, [
+        {
+          employee_id: params.employeeId,
+          code_id: params.codeId,
+          year: params.year,
+          at: new Date(),
+        },
+      ]);
+    } catch (err) {
+      // The change is saved and audited; the nightly credit reads the audit entry and marks it.
+      console.error("Could not record the credited months:", err);
+    }
+  }
   await refreshCarryForward(db, params.employeeId, params.codeId, params.year);
   return { balanceId: locked.id, created: !existing, before, after };
 }
