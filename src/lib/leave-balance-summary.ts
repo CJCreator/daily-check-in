@@ -81,6 +81,16 @@ export function compOffLastDay(
   return expiresOn < yearEnd ? expiresOn : yearEnd;
 }
 
+/** True once the last day on screen has passed. */
+export function compOffExpired(
+  workedOn: string,
+  expiresOn: string | null,
+  today: string,
+): boolean {
+  const last = compOffLastDay(workedOn, expiresOn);
+  return last !== null && last < today;
+}
+
 export type LeaveFormBalance =
   | { state: "loading" | "error" }
   /** No row for that year yet, or the range spans two years: there is no one number to show. */

@@ -3,7 +3,7 @@ import { Inbox } from "lucide-react";
 
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
-import { compOffLastDay } from "@/lib/leave-balance-summary";
+import { compOffExpired, compOffLastDay } from "@/lib/leave-balance-summary";
 
 import type { ApprovalsActions } from "../hooks/useApprovalsActions";
 import type { ApprovalsData } from "../hooks/useApprovalsData";
@@ -44,8 +44,10 @@ export function CompOffCreditsSection({
         {(pendingCredits) => (
           <div className="space-y-2.5">
             {pendingCredits.map((credit) => {
-              const expired = Boolean(
-                credit.expires_on && credit.expires_on < todayIso,
+              const expired = compOffExpired(
+                credit.date,
+                credit.expires_on,
+                todayIso,
               );
               return (
                 <div

@@ -3,6 +3,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 
 import { LeaveBalanceSummary } from "@/components/LeaveBalanceSummary";
+import { compOffExpired } from "@/lib/leave-balance-summary";
 
 // Issue 36: a comp-off day ends with the leave year, so never show a later date.
 const render = (date: string, expires_on: string, status = "approved") =>
@@ -26,5 +27,20 @@ describe("comp-off expiry date on screen", () => {
 
   test("is unchanged when it falls inside the year", () => {
     expect(render("2026-03-01", "2026-05-30")).toContain("30 May 2026");
+  });
+});
+
+// The "(expired)" label and the Approve button follow the same last day.
+describe("whether a comp-off credit has expired", () => {
+  test("a December credit is expired from 1 January", () => {
+    expect(compOffExpired("2026-12-28", "2027-03-28", "2027-01-01")).toBe(true);
+    expect(compOffExpired("2026-12-28", "2027-03-28", "2026-12-31")).toBe(
+      false,
+    );
+  });
+
+  test("an earlier credit expires after its own 90 days", () => {
+    expect(compOffExpired("2026-03-01", "2026-05-30", "2026-05-31")).toBe(true);
+    expect(compOffExpired("2026-03-01", null, "2027-01-01")).toBe(false);
   });
 });
