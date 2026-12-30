@@ -1,7 +1,11 @@
 import type { AdminClient } from "@/lib/server-utils.server";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 import { SCHEDULED_JOBS } from "@/lib/cron-health";
-import { recordCronRun } from "@/lib/cron-runs.server";
+import {
+  finishCronRun,
+  recordCronRun,
+  startCronRun,
+} from "@/lib/cron-runs.server";
 import { safeCompareTokens } from "@/lib/security";
 
 type CronJobResult = {
@@ -316,12 +320,13 @@ export async function runCronJob(
   }
 
   const startedAt = now().toISOString();
+  await startCronRun(client, job.name, startedAt);
 
   try {
     const result = await job.handler(client as AdminClient);
     const completedAt = now().toISOString();
 
-    await recordCronRun(client, {
+    await finishCronRun(client, {
       job_name: job.name,
       status: "success",
       items_processed: result.itemsProcessed,
@@ -350,7 +355,7 @@ export async function runCronJob(
     const completedAt = now().toISOString();
     const message = errorMessage(error);
 
-    await recordCronRun(client, {
+    await finishCronRun(client, {
       job_name: job.name,
       status: "failure",
       error_message: message,

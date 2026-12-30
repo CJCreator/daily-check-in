@@ -51,7 +51,7 @@ export const scheduledJobRunsQuery = queryOptions({
           .select(columns)
           .eq("job_name", job.name)
           .order("started_at", { ascending: false })
-          .limit(1),
+          .limit(2),
         supabase
           .from("cron_job_runs")
           .select(columns)

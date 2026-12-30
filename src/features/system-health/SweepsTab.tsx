@@ -7,6 +7,11 @@ import { SCHEDULED_JOBS } from "@/lib/cron-health";
 import type { CronRun } from "@/lib/data";
 import type { QueryLike } from "@/components/QueryState";
 
+const RUN_CHIP: Record<string, { status: string; label: string }> = {
+  success: { status: "approved", label: "Success" },
+  running: { status: "pending", label: "Not finished" },
+};
+
 const JOB_LABELS = new Map(SCHEDULED_JOBS.map((j) => [j.name, j.label]));
 
 function jobLabel(name: string): string {
@@ -53,6 +58,11 @@ export function SweepsTab({
                     <AlertTriangle className="size-4 text-destructive-text" />
                     <span className="text-destructive-text">Failed</span>
                   </>
+                ) : latestCron?.status === "running" ? (
+                  <>
+                    <Activity className="size-4 text-warning-text" />
+                    <span>Not finished</span>
+                  </>
                 ) : (
                   <>
                     <Activity className="size-4 text-warning-text" />
@@ -77,7 +87,9 @@ export function SweepsTab({
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {latestCron?.error_message
                   ? `Problem: ${latestCron.error_message}`
-                  : "Finished with no problems"}
+                  : latestCron?.status === "running"
+                    ? "No end recorded"
+                    : "Finished with no problems"}
               </div>
             </div>
           </div>
@@ -127,19 +139,18 @@ export function SweepsTab({
                       </td>
                       <td className="px-3 py-2">
                         <StatusChip
-                          status={
-                            run.status === "success" ? "approved" : "rejected"
-                          }
-                          label={
-                            run.status === "success" ? "Success" : "Failed"
-                          }
+                          status={RUN_CHIP[run.status]?.status ?? "rejected"}
+                          label={RUN_CHIP[run.status]?.label ?? "Failed"}
                         />
                       </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">
                         {run.items_processed}
                       </td>
                       <td className="px-3 py-2 max-w-md truncate text-muted-foreground">
-                        {run.error_message || "Finished with no problems"}
+                        {run.error_message ||
+                          (run.status === "running"
+                            ? "No end recorded"
+                            : "Finished with no problems")}
                       </td>
                     </tr>
                   ))}

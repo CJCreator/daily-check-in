@@ -5,12 +5,16 @@
  * signal: each job has an expected cadence, and a job with no recent successful run is overdue.
  */
 
+import { formatDateIst } from "@/lib/format";
+
 export type ScheduledJob = {
   /** Matches `cron_job_runs.job_name`. */
   name: string;
   label: string;
   /** How often the schedule is meant to fire. */
   everyHours: number;
+  /** Set for jobs due on a calendar date: the 1st of each month, or 1 January (Indian time). */
+  dueEvery?: "month" | "year";
 };
 
 export const SCHEDULED_JOBS: ScheduledJob[] = [
@@ -31,11 +35,13 @@ export const SCHEDULED_JOBS: ScheduledJob[] = [
     name: "leave_accrual",
     label: "Monthly leave accrual",
     everyHours: 24 * 31,
+    dueEvery: "month",
   },
   {
     name: "leave_rollover",
     label: "Annual leave rollover",
     everyHours: 24 * 366,
+    dueEvery: "year",
   },
 ];
 
@@ -62,6 +68,25 @@ export type JobHealth = {
 const GRACE_INTERVALS = 1.5;
 /** Jobs that run less often than this are expected to have long quiet stretches. */
 const INFREQUENT_HOURS = 24 * 28;
+/** A calendar job has this long after midnight on its due date before it counts as missed. */
+const DUE_GRACE_HOURS = 12;
+/** Longer than any scheduled request can run, so a start with no end by then has died. */
+const STUCK_AFTER_HOURS = 0.25;
+const IST_OFFSET_MS = 5.5 * 3_600_000;
+
+/** Start of the latest due date whose grace period has passed. */
+function dueSince(every: "month" | "year", now: Date): Date {
+  const ist = new Date(
+    now.getTime() + IST_OFFSET_MS - DUE_GRACE_HOURS * 3_600_000,
+  );
+  return new Date(
+    Date.UTC(
+      ist.getUTCFullYear(),
+      every === "month" ? ist.getUTCMonth() : 0,
+      1,
+    ) - IST_OFFSET_MS,
+  );
+}
 
 const hours = (ms: number) => ms / 3_600_000;
 
@@ -78,26 +103,47 @@ export function assessJobHealth(
 ): JobHealth[] {
   return jobs.map((job) => {
     // Exact name only: `approval_timeouts_manual` is a person pressing a button, not the schedule.
-    const own = runs
-      .filter(
-        (r) =>
-          r.job_name === job.name &&
-          (r.status === "success" || r.status === "failure"),
-      )
+    const all = runs
+      .filter((r) => r.job_name === job.name)
       .sort(
         (a, b) =>
           new Date(b.started_at).getTime() - new Date(a.started_at).getTime(),
       );
+    const newest = all[0];
+    const unfinished =
+      newest?.status === "running" ? newest.started_at : undefined;
+    const inProgress =
+      unfinished !== undefined &&
+      hours(now.getTime() - new Date(unfinished).getTime()) <=
+        STUCK_AFTER_HOURS;
+    const own = all.filter(
+      (r) => r.status === "success" || r.status === "failure",
+    );
     const last = own[0] ?? null;
     const lastSuccess = own.find((r) => r.status === "success") ?? null;
     const base = {
       job,
-      lastRunAt: last?.started_at ?? null,
+      lastRunAt: unfinished ?? last?.started_at ?? null,
       lastSuccessAt: lastSuccess?.started_at ?? null,
       infrequent: job.everyHours >= INFREQUENT_HOURS,
     };
 
+    if (unfinished && !inProgress) {
+      const age = hours(now.getTime() - new Date(unfinished).getTime());
+      return {
+        ...base,
+        state: "failing" as const,
+        message: `Started ${describeAge(age)} ago and did not finish.`,
+      };
+    }
     if (!last) {
+      if (inProgress) {
+        return {
+          ...base,
+          state: "healthy" as const,
+          message: "Running now.",
+        };
+      }
       return {
         ...base,
         state: "never_run" as const,
@@ -114,11 +160,17 @@ export function assessJobHealth(
       };
     }
     const age = hours(now.getTime() - new Date(last.started_at).getTime());
-    if (age > job.everyHours * GRACE_INTERVALS) {
+    const due = job.dueEvery ? dueSince(job.dueEvery, now) : null;
+    const missed = due
+      ? new Date(last.started_at) < due
+      : age > job.everyHours * GRACE_INTERVALS;
+    if (missed && !inProgress) {
       return {
         ...base,
         state: "overdue" as const,
-        message: `Last ran ${describeAge(age)} ago; expected about every ${describeAge(job.everyHours)}.`,
+        message: due
+          ? `Was due on ${formatDateIst(due)} and has not run. Last ran ${describeAge(age)} ago.`
+          : `Last ran ${describeAge(age)} ago; expected about every ${describeAge(job.everyHours)}.`,
       };
     }
     return {
