@@ -14,7 +14,7 @@ describe("Batch 1 safety regressions", () => {
       'dbError(error, "Could not load the latest approval check.")',
     );
     expect(src).toContain(
-      'dbError(failed.error, "Could not load scheduled job runs.")',
+      'dbError(error, "Could not load scheduled job runs.")',
     );
   });
 
