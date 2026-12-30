@@ -164,3 +164,21 @@ describe("an Admin's sign-in email", () => {
     ).rejects.toThrow("People page");
   });
 });
+
+test("resend invite sends a password link when the earlier link was already opened", async () => {
+  state.tables["employees"]!.find((r) => r["id"] === EMP.staff)!["status"] =
+    "pending";
+  state.authErrors["inviteUserByEmail"] = {
+    message: "A user with this email address has already been registered",
+  };
+  const { resendInvitation } =
+    (await import("../../../src/lib/employee.functions")) as any;
+  await resendInvitation({
+    data: { employeeId: EMP.staff },
+    context: caller(UID.hr),
+  });
+  expect(state.calls.map((c) => (c as unknown[])[0])).toEqual([
+    "invite-mail",
+    "reset-mail",
+  ]);
+});
