@@ -700,6 +700,18 @@ function mostPaidByDays(days: number): number {
   return Math.ceil(days / 2) - 1;
 }
 
+/** Puts any difference between the part lines and the month's pay on the last parts. */
+function makePartsAddUp(parts: SubPeriodProration[], total: number): void {
+  let left = round2(total - parts.reduce((sum, sp) => sum + sp.grossPay, 0));
+  for (let i = parts.length - 1; i >= 0 && left !== 0; i--) {
+    const sp = parts[i]!;
+    const gross = Math.max(0, round2(sp.grossPay + left));
+    left = round2(left - (gross - sp.grossPay));
+    sp.grossPay = gross;
+    sp.lopDeduction = Math.max(0, round2(sp.nominalSalary - gross));
+  }
+}
+
 /**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
  * reduced to what is left once the ones before it are taken, so the stored amounts equal what was
@@ -1473,10 +1485,16 @@ export function computePayslip(input: {
         earnedBaseSalary = byDays;
       } else {
         const cap = mostPaidByDays(input.scopedDays);
+        // Payable days past the cap are taken off at the lowest day rate, so an extra day
+        // worked at either salary never lowers the floor.
+        const lowest = Math.min(
+          ...subPeriodsBreakdown.map((sp) => sp.dailyRate),
+        );
         earnedBaseSalary = Math.max(
           earnedBaseSalary,
-          round2(byDays * Math.min(1, cap / Math.max(cap, payable))),
+          round2(byDays - Math.max(0, payable - cap) * lowest),
         );
+        makePartsAddUp(subPeriodsBreakdown, earnedBaseSalary);
       }
     }
   } else {
