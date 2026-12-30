@@ -575,6 +575,57 @@ export function esiContractualWageFor(args: {
   });
 }
 
+const DEDUCTION_KEYS = ["pf", "esi", "pt", "tds", "other"] as const;
+
+/**
+ * What HR asked to deduct on a stored payslip, for a recalculation to start from. The
+ * `deduction_*` columns hold what was actually taken, which low pay may have reduced, so the asked
+ * amounts are kept in `manual_deductions.requested`. Older rows only have the columns; there an
+ * itemised list still shows what was asked.
+ */
+export function requestedDeductions(
+  payslip: Record<string, unknown>,
+): DeductionsOverride {
+  const marker = (payslip["manual_deductions"] ?? null) as
+    | (Record<string, unknown> & {
+        requested?: Record<string, number>;
+        itemized_deductions?: CustomDeductionItem[];
+      })
+    | null;
+  const out: DeductionsOverride = {};
+  if (!marker) return out;
+  const items = Array.isArray(marker.itemized_deductions)
+    ? marker.itemized_deductions
+    : undefined;
+  for (const key of DEDUCTION_KEYS) {
+    const stored = payslip[`deduction_${key}`];
+    if (!marker[key] || stored === null || stored === undefined) continue;
+    const asked = marker.requested?.[key];
+    if (asked !== undefined) out[key] = Number(asked);
+    else if (key === "other" && items)
+      out[key] = Math.max(
+        Number(stored),
+        round2(items.reduce((sum, i) => sum + Number(i.amount || 0), 0)),
+      );
+    else out[key] = Number(stored);
+  }
+  if (items) out.itemized_deductions = items;
+  return out;
+}
+
+/** Itemised deductions as actually taken: filled in order until `applied` runs out. */
+export function appliedItemizedDeductions<T extends { amount: number }>(
+  items: readonly T[],
+  applied: number,
+): T[] {
+  let left = Math.max(0, round2(applied));
+  return items.map((item) => {
+    const amount = Math.min(Math.max(0, round2(Number(item.amount))), left);
+    left = round2(left - amount);
+    return { ...item, amount };
+  });
+}
+
 /**
  * Takes deductions from the pay available in a fixed order: PF, ESI, PT, TDS, then other. Each is
  * reduced to what is left once the ones before it are taken, so the stored amounts equal what was

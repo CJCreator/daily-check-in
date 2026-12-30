@@ -18,7 +18,9 @@ import {
   computePeriodForMonth,
   computePayslip,
   esiContractualWageFor,
+  appliedItemizedDeductions,
   isWeekOff,
+  requestedDeductions,
   resolveSalarySubPeriods,
   salaryRuleFromRow,
   ruleFor,
@@ -844,29 +846,7 @@ async function calculatePayrollRunBody(
     throw dbError(previousErr, "Could not load the previous payslips.");
   const manualDeductionsByEmployee = new Map<string, any>();
   for (const p of (previous ?? []) as any[]) {
-    const marker = (p.manual_deductions ?? null) as Record<
-      string,
-      boolean
-    > | null;
-    if (!marker) continue; // nothing was explicitly overridden — recompute everything
-    const override: Record<string, number> = {};
-    const fields: Record<string, string> = {
-      pf: "deduction_pf",
-      esi: "deduction_esi",
-      pt: "deduction_pt",
-      tds: "deduction_tds",
-      other: "deduction_other",
-    };
-    for (const [key, column] of Object.entries(fields)) {
-      if (marker[key] && p[column] !== null && p[column] !== undefined) {
-        override[key] = Number(p[column]);
-      }
-    }
-    if (Array.isArray((marker as any)?.itemized_deductions)) {
-      (override as any).itemized_deductions = (
-        marker as any
-      ).itemized_deductions;
-    }
+    const override = requestedDeductions(p);
     if (Object.keys(override).length > 0) {
       manualDeductionsByEmployee.set(p.employee_id as string, override);
     }
@@ -1283,6 +1263,11 @@ async function calculatePayrollRunBody(
                         )
                         .map((k) => [k, true]),
                     ),
+                    requested: Object.fromEntries(
+                      Object.entries(prevDeductions).filter(
+                        ([, v]) => typeof v === "number",
+                      ),
+                    ),
                     ...(Array.isArray(prevDeductions.itemized_deductions)
                       ? {
                           itemized_deductions:
@@ -1606,6 +1591,18 @@ export async function setPayslipDeductionCore(
   ) {
     marker["other"] = true;
   }
+
+  const requested: Record<string, number> = { ...marker["requested"] };
+  if (data.pf !== undefined) requested["pf"] = pf;
+  if (data.esi !== undefined) requested["esi"] = esi;
+  if (data.pt !== undefined) requested["pt"] = pt;
+  if (data.tds !== undefined) requested["tds"] = tds;
+  if (
+    marker["other"] &&
+    (data.itemizedDeductions ?? data.other ?? data.deductions) !== undefined
+  )
+    requested["other"] = other;
+  if (Object.keys(requested).length > 0) marker["requested"] = requested;
 
   // The write only lands if the stored deduction and total values are still the ones
   // read above, so a concurrent HR edit is refused instead of silently overwritten.
@@ -2368,7 +2365,10 @@ export async function renderPayslipPdf(
   }
   const itemizedList = (payslip.manual_deductions as any)?.itemized_deductions;
   if (Array.isArray(itemizedList) && itemizedList.length > 0) {
-    for (const item of itemizedList) {
+    for (const item of appliedItemizedDeductions(
+      itemizedList,
+      Number(payslip.deduction_other ?? 0),
+    )) {
       if (Number(item.amount) > 0) {
         const itemLabel = String(item.name || "Deduction").padEnd(24, " ");
         lines.push({

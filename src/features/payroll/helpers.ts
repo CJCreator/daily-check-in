@@ -1,6 +1,11 @@
 import { downloadWorkbook } from "@/lib/bulk-upload";
 import { formatDateIst, formatInr as sharedFormatInr } from "@/lib/format";
-import type { CustomDeductionItem, PayrollRun, Payslip } from "@/lib/payroll";
+import {
+  requestedDeductions,
+  type CustomDeductionItem,
+  type PayrollRun,
+  type Payslip,
+} from "@/lib/payroll";
 import {
   oneTimeTotalsByEmployee,
   REGISTER_ONE_TIME_HEADERS,
@@ -46,12 +51,15 @@ export function initialCustomItems(payslip: Payslip): CustomDeductionItem[] {
   const existing: unknown = payslip.manual_deductions?.["itemized_deductions"];
   if (Array.isArray(existing) && existing.length > 0) {
     return existing.map((item: CustomDeductionItem) => ({ ...item }));
-  } else if (Number(payslip.deduction_other ?? 0) > 0) {
+  }
+  const other =
+    requestedDeductions(payslip).other ?? Number(payslip.deduction_other ?? 0);
+  if (other > 0) {
     return [
       {
         id: Math.random().toString(36).slice(2),
         name: "Other Deductions",
-        amount: Number(payslip.deduction_other),
+        amount: other,
       },
     ];
   } else {
