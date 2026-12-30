@@ -722,6 +722,10 @@ export type PayslipBreakdown = {
   one_time_deductions?: number | undefined;
   /** Deduction lines that did not fit in the pay left after statutory deductions (not taken). */
   one_time_deductions_unrecovered?: number | undefined;
+  /** What the pay was too low to take, per deduction. Absent when all was taken. */
+  deductions_not_taken?:
+    | { pf: number; esi: number; pt: number; tds: number; other: number }
+    | undefined;
   /** How PT was worked out (state slabs, no-PT state, or the company default). */
   pt_basis?: PtBasis | undefined;
   /** Standard name of the work-location state PT followed; null when the default was used. */
@@ -1645,6 +1649,13 @@ export function computePayslip(input: {
   const totalDeductions = round2(
     capped.pf + capped.esi + capped.pt + capped.tds + capped.other,
   );
+  const notTaken = {
+    pf: round2(pf - capped.pf),
+    esi: round2(esi - capped.esi),
+    pt: round2(pt - capped.pt),
+    tds: round2(tds - capped.tds),
+    other: round2(other - capped.other),
+  };
   // Deduction lines are taken only from what is left; anything that does not fit is reported
   // (one_time_deductions_unrecovered) so the server can flag it, never a negative net pay.
   const roomForLines = Math.max(
@@ -1682,6 +1693,10 @@ export function computePayslip(input: {
     total_deductions: totalDeductions,
     deductions: totalDeductions,
     net_pay: netPay,
+    // Only when the pay was too low, so other callers see the same shape.
+    ...(Object.values(notTaken).some((amount) => amount > 0)
+      ? { deductions_not_taken: notTaken }
+      : {}),
     ...(subPeriodsBreakdown ? { sub_periods: subPeriodsBreakdown } : {}),
     ...(hasOneTimeLines
       ? {

@@ -27,8 +27,20 @@ export function AttentionPanel({ selected }: Props) {
   const unconfirmedItems = all.filter((i) => i.kind === "unconfirmed_day");
   const ptItems = all.filter((i) => i.kind === "pt_needs_fixing");
   const pfItems = all.filter((i) => i.kind === "pf_coverage_check");
+  const lowPayItems = all.filter((i) => i.kind === "low_pay_deductions");
   return (
     <>
+      <MessageListSection
+        items={lowPayItems}
+        title={`${plural(lowPayItems.length, "employee")} had pay too low for all deductions`}
+        note={
+          <>
+            Deductions are taken only as far as the pay goes. Check with your CA
+            whether the PF, ESI, Professional Tax or TDS left over still has to
+            be paid. This is a warning only; the run can still be finalized.
+          </>
+        }
+      />
       <MessageListSection
         items={overtimeItems}
         title={`${plural(overtimeItems.length, "employee")} ${verb(overtimeItems.length)} overtime waiting for approval`}

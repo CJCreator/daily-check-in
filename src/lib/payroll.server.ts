@@ -693,6 +693,12 @@ async function calculatePayrollRunBody(
         message: string;
       }
     | {
+        kind: "low_pay_deductions";
+        employeeId: string;
+        employeeName: string;
+        message: string;
+      }
+    | {
         kind: "pt_needs_fixing";
         employeeId: string;
         employeeName: string;
@@ -1190,6 +1196,29 @@ async function calculatePayrollRunBody(
           message: `${employee.name}: PF is off, but monthly basic of ₹${monthlyBasic.toLocaleString("en-IN", { maximumFractionDigits: 2 })} is within the PF wage ceiling of ₹${epfWageCeilingFor(run.period_start, run.period_end).toLocaleString("en-IN", { maximumFractionDigits: 2 })}.`,
         });
       }
+    }
+
+    if (breakdown.deductions_not_taken) {
+      const labels = {
+        pf: "PF",
+        esi: "ESI",
+        pt: "Professional Tax",
+        tds: "TDS",
+        other: "Other deductions",
+      } as const;
+      const list = (Object.keys(labels) as (keyof typeof labels)[])
+        .filter((key) => breakdown.deductions_not_taken![key] > 0)
+        .map(
+          (key) =>
+            `${labels[key]} ₹${breakdown.deductions_not_taken![key].toLocaleString("en-IN", { maximumFractionDigits: 2 })}`,
+        )
+        .join(", ");
+      itemsRequiringAttention.push({
+        kind: "low_pay_deductions",
+        employeeId: employee.id,
+        employeeName: employee.name,
+        message: `${employee.name}: not taken this month: ${list}.`,
+      });
     }
 
     if (breakdown.pt_needs_fixing_reason) {
