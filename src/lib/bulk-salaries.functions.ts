@@ -121,7 +121,7 @@ export async function loadPeople(
 
 type Scope = { all: boolean; teamIds: string[] };
 
-async function salaryScope(
+export async function salaryScope(
   supabase: SupabaseClient<Database>,
   userId: string,
 ): Promise<Scope> {

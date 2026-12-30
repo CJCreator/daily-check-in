@@ -28,6 +28,7 @@ import {
   type BulkUploadLimits,
   type UploadRequest,
 } from "@/lib/bulk-upload";
+import { requirePermission, type UserClient } from "@/lib/authz.server";
 
 export {
   BULK_UPLOAD_MAX_BYTES,
@@ -57,6 +58,29 @@ const SPECS = new Map<string, BulkSpec>(
     s,
   ]),
 );
+
+/** The permission each upload screen needs, asked before any of the file is decoded. */
+export async function assertMayUpload(
+  supabase: UserClient,
+  userId: string,
+  kind: string,
+): Promise<void> {
+  if (kind === "holidays") {
+    await requirePermission(
+      supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
+    return;
+  }
+  if (specForKey(kind).key === SALARY_BULK_SPEC.key) {
+    const { salaryScope } = await import("@/lib/bulk-salaries.functions");
+    await salaryScope(supabase, userId);
+    return;
+  }
+  const { loadScope } = await import("@/lib/onboarding.server");
+  await loadScope(supabase, userId);
+}
 
 export function specForKey(key: string): BulkSpec {
   const spec = SPECS.get(key);
