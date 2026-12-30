@@ -73,6 +73,31 @@ const DUE_GRACE_HOURS = 12;
 /** Longer than any scheduled request can run, so a start with no end by then has died. */
 const STUCK_AFTER_HOURS = 0.25;
 const IST_OFFSET_MS = 5.5 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+/**
+ * Runs on this many different days, this close together, mean a "monthly" job is now scheduled
+ * daily. Two scheduled firsts are 28 days apart, so one manual rerun cannot make up the number.
+ */
+const DAILY_EVIDENCE_DAYS = 3;
+const DAILY_EVIDENCE_SPAN_DAYS = 10;
+
+/** `runs` is newest first. */
+function runsDaily(runs: JobRun[]): boolean {
+  const days = [
+    ...new Set(
+      runs.map((r) =>
+        Math.floor((new Date(r.started_at).getTime() + IST_OFFSET_MS) / DAY_MS),
+      ),
+    ),
+  ];
+  const [newest] = days;
+  const earlier = days[DAILY_EVIDENCE_DAYS - 1];
+  return (
+    newest !== undefined &&
+    earlier !== undefined &&
+    newest - earlier <= DAILY_EVIDENCE_SPAN_DAYS
+  );
+}
 
 /** Start of the latest due date whose grace period has passed. */
 function dueSince(every: "month" | "year", now: Date): Date {
@@ -101,14 +126,22 @@ export function assessJobHealth(
   runs: JobRun[],
   now: Date,
 ): JobHealth[] {
-  return jobs.map((job) => {
+  const logStart = Math.min(
+    ...runs.map((r) => new Date(r.started_at).getTime()),
+  );
+  return jobs.map((scheduled) => {
     // Exact name only: `approval_timeouts_manual` is a person pressing a button, not the schedule.
     const all = runs
-      .filter((r) => r.job_name === job.name)
+      .filter((r) => r.job_name === scheduled.name)
       .sort(
         (a, b) =>
           new Date(b.started_at).getTime() - new Date(a.started_at).getTime(),
       );
+    // The leave credit is monthly until update 0169 reschedules it, which may be days after the code.
+    const job: ScheduledJob =
+      scheduled.dueEvery === "month" && runsDaily(all)
+        ? { name: scheduled.name, label: scheduled.label, everyHours: 24 }
+        : scheduled;
     const newest = all[0];
     const unfinished =
       newest?.status === "running" ? newest.started_at : undefined;
@@ -142,6 +175,14 @@ export function assessJobHealth(
           ...base,
           state: "healthy" as const,
           message: "Running now.",
+        };
+      }
+      const passed = job.dueEvery ? dueSince(job.dueEvery, now) : null;
+      if (passed && logStart < passed.getTime()) {
+        return {
+          ...base,
+          state: "overdue" as const,
+          message: `Was due on ${formatDateIst(passed)} and has not run.`,
         };
       }
       return {
@@ -179,4 +220,48 @@ export function assessJobHealth(
       message: `Last ran ${describeAge(age)} ago.`,
     };
   });
+}
+
+type RunRows = PromiseLike<{
+  data: unknown[] | null;
+  error: { code?: string; message: string } | null;
+}>;
+type RunQuery = {
+  eq: (column: string, value: string) => RunQuery;
+  order: (column: string, options: { ascending: boolean }) => RunQuery;
+  limit: (rows: number) => RunRows;
+};
+
+/**
+ * The runs `assessJobHealth` needs: each job's latest and last success, and the oldest run of any
+ * job, which dates the log. `client` is a Supabase client.
+ */
+export async function loadJobRuns(client: unknown, jobs: ScheduledJob[]) {
+  const db = client as {
+    from: (table: string) => { select: (columns: string) => RunQuery };
+  };
+  const rows = () =>
+    db
+      .from("cron_job_runs")
+      .select("job_name, status, started_at, error_message");
+  const latestFirst = { ascending: false };
+  const results = await Promise.all([
+    rows().order("started_at", { ascending: true }).limit(1),
+    ...jobs.flatMap((job) => [
+      rows()
+        .eq("job_name", job.name)
+        .order("started_at", latestFirst)
+        // Enough to see a daily pattern even with a few reruns on one day.
+        .limit(job.dueEvery === "month" ? 10 : 2),
+      rows()
+        .eq("job_name", job.name)
+        .eq("status", "success")
+        .order("started_at", latestFirst)
+        .limit(1),
+    ]),
+  ]);
+  return {
+    data: results.flatMap((r) => (r.data ?? []) as JobRun[]),
+    error: results.find((r) => r.error)?.error ?? null,
+  };
 }

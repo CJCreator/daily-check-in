@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
-import { SCHEDULED_JOBS, type JobRun } from "@/lib/cron-health";
+import { loadJobRuns, SCHEDULED_JOBS, type JobRun } from "@/lib/cron-health";
 import { dbError } from "@/lib/user-message";
 
 export * from "@/lib/employees.queries";
@@ -43,28 +43,9 @@ export const latestCronRunQuery = queryOptions({
 export const scheduledJobRunsQuery = queryOptions({
   queryKey: queryKeys.scheduledJobRuns(),
   queryFn: async (): Promise<JobRun[]> => {
-    const columns = "job_name, status, started_at, error_message";
-    const results = await Promise.all(
-      SCHEDULED_JOBS.flatMap((job) => [
-        supabase
-          .from("cron_job_runs")
-          .select(columns)
-          .eq("job_name", job.name)
-          .order("started_at", { ascending: false })
-          .limit(2),
-        supabase
-          .from("cron_job_runs")
-          .select(columns)
-          .eq("job_name", job.name)
-          .eq("status", "success")
-          .order("started_at", { ascending: false })
-          .limit(1),
-      ]),
-    );
-    const failed = results.find((r) => r.error);
-    if (failed?.error)
-      throw dbError(failed.error, "Could not load scheduled job runs.");
-    return results.flatMap((r) => (r.data ?? []) as JobRun[]);
+    const { data, error } = await loadJobRuns(supabase, SCHEDULED_JOBS);
+    if (error) throw dbError(error, "Could not load scheduled job runs.");
+    return data;
   },
 });
 
