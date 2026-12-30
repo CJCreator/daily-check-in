@@ -46,6 +46,7 @@ import {
 } from "@/lib/authz.server";
 import { epfWageCeilingFor, pfCoverageMandatory } from "@/lib/epf-ceiling";
 import { fetchAll } from "@/lib/fetch-all";
+import { formatInr } from "@/lib/format";
 import { collectInChunks, inChunks } from "@/lib/in-chunks";
 import { netPayWithReimbursements } from "@/lib/reimbursements";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
@@ -1637,7 +1638,7 @@ export async function setPayslipDeductionCore(
     const standardSum = round2(pf + esi + pt + tds);
     if (data.deductions < standardSum) {
       throw new Error(
-        `The total cannot be less than the ${standardSum} of PF, ESI, Professional Tax and TDS already on this payslip.`,
+        `The total cannot be less than the ${formatInr(standardSum)} of PF, ESI, Professional Tax and TDS already on this payslip.`,
       );
     }
     other = round2(data.deductions - standardSum);

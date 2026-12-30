@@ -68,7 +68,9 @@ describe("typing a total for one payslip", () => {
         { payslipId: slip.id, deductions: 100 },
         hrContext(db),
       ),
-    ).rejects.toThrow("already on this payslip");
+    ).rejects.toThrow(
+      /cannot be less than the ₹[\d,.]+ of PF.*already on this payslip/,
+    );
     expect(slip.total_deductions).toBe(before);
   });
 });
