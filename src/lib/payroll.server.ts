@@ -2838,6 +2838,8 @@ export async function publishPayrollRunCore(
 
   // Stage the PDFs, run the publish RPC, then write pdf_url. A failure removes the
   // staged objects, so an unpublished run leaves no PDFs and no pdf_url behind.
+  // Each attempt writes its own files: a second, refused publish removes only what it wrote.
+  const attemptId = crypto.randomUUID();
   const { count, pdfLinkWarning } = await publishStagedPdfs({
     uploadAll: async (uploaded) => {
       const UPLOAD_CHUNK = 10;
@@ -2856,7 +2858,7 @@ export async function publishPayrollRunCore(
               teamRule,
               runLines.byEmployee.get(payslip.employee_id) ?? [],
             );
-            const path = `${payslip.employee_id}/${run.id}.pdf`;
+            const path = `${payslip.employee_id}/${run.id}-${attemptId}.pdf`;
             const { error } = await db.storage
               .from("payslips")
               .upload(path, bytes, {

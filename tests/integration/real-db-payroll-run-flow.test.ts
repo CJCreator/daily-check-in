@@ -246,5 +246,61 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(await slips(runId)).toEqual(before);
       expect(storage.size).toBe(2);
     });
+
+    test("two publishes at once leave every payslip with its PDF", async () => {
+      const runId = await finalizedRun();
+      // Both attempts write their PDFs before either runs the publish step.
+      let arrived = 0;
+      let release = () => {};
+      const bothArrived = new Promise<void>((resolve) => (release = resolve));
+      const gated = () => {
+        const context = asUser(world.confirmer.userId);
+        const { rpc } = context.supabase;
+        context.supabase.rpc = async (name: string, args: unknown) => {
+          if (name === "publish_payroll_run") {
+            if (++arrived === 2) release();
+            await bothArrived;
+          }
+          return rpc(name, args);
+        };
+        return context;
+      };
+
+      const results = await Promise.allSettled([
+        payroll.publishPayrollRunCore({ runId }, gated()),
+        payroll.publishPayrollRunCore({ runId }, gated()),
+      ]);
+
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect((await runRow(runId)).status).toBe("published");
+      const rows = await slips(runId);
+      expect(rows).toHaveLength(2);
+      for (const slip of rows) {
+        expect(slip.pdf_url).toBeTruthy();
+        expect(storage.has(`payslips/${slip.pdf_url}`)).toBe(true);
+      }
+      // The refused attempt cleared up after itself.
+      expect(storage.size).toBe(2);
+    });
+
+    test("an employee can read the file their published payslip points at", async () => {
+      const runId = await finalizedRun();
+      await payroll.publishPayrollRunCore(
+        { runId },
+        asUser(world.confirmer.userId),
+      );
+      const [slip] = await sql`
+        SELECT pdf_url FROM public.payslips
+         WHERE payroll_run_id = ${runId} AND employee_id = ${world.full.id}`;
+      const canRead = async (userId: string, path: string) =>
+        (
+          await asUser(userId).supabase.rpc("can_access_payslip_file", {
+            _user_id: userId,
+            _object_name: path,
+          })
+        ).data;
+      expect(await canRead(world.full.userId, slip.pdf_url)).toBe(true);
+      expect(await canRead(world.absent.userId, slip.pdf_url)).toBe(false);
+    });
   },
 );
