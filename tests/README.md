@@ -4,17 +4,17 @@ Reference for the CheckInDaily test layout, commands, coverage gate, and CI work
 
 ## Directory layout
 
-| Directory            | Count                                             | Purpose                                                                                                |
-| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `tests/unit/`        | 270 files (104 scan source text)                  | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
-| `tests/integration/` | 54 files (39 `real-db-*.test.ts`)                 | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
-| `tests/perf/`        | 3 files                                           | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
-| `tests/e2e/`         | 16 specs (includes `mobile/core-screens.spec.ts`) | Playwright browser journeys against mock Supabase fixtures                                             |
-| `tests/a11y/`        | 3 specs                                           | `accessibility.spec.ts`, `landing.spec.ts`, and `mobile-core.spec.ts` (axe-core)                       |
-| `tests/quality/`     | 2 specs                                           | `design-quality.spec.ts` and `state-coverage.spec.ts`                                                  |
-| `tests/visual/`      | 1 spec, 30 `*-linux.png` baselines                | `screens.spec.ts` and `tests/visual/baselines/*-linux.png`                                             |
-| `tests/types/`       | 1 file                                            | `bun-test.d.ts`                                                                                        |
-| `tests/fixtures/`    | 10 files                                          | Shared DB, auth, seed, teardown, time-control, warmup, env isolation, and Playwright mock fixtures     |
+| Directory            | Count                                  | Purpose                                                                                                |
+| -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `tests/unit/`        | 267 files (about 100 scan source text) | Pure business logic, property-based checks (`fast-check`), design guardrails, and static checks        |
+| `tests/integration/` | 53 files (39 `real-db-*.test.ts`)      | Simulated database and RLS tests plus live Postgres migration replay, RLS, and column-privilege checks |
+| `tests/perf/`        | 3 files                                | `approvals-render-perf.test.ts`, `payroll-perf.test.ts`, and `performance.test.ts`                     |
+| `tests/e2e/`         | 17 specs (two in `mobile/`)            | Playwright browser journeys against mock Supabase fixtures                                             |
+| `tests/a11y/`        | 3 specs                                | `accessibility.spec.ts`, `landing.spec.ts`, and `mobile-core.spec.ts` (axe-core)                       |
+| `tests/quality/`     | 2 specs                                | `design-quality.spec.ts` and `state-coverage.spec.ts`                                                  |
+| `tests/visual/`      | 1 spec, 30 `*-linux.png` baselines     | `screens.spec.ts` and `tests/visual/baselines/*-linux.png`                                             |
+| `tests/types/`       | 1 file                                 | `bun-test.d.ts`                                                                                        |
+| `tests/fixtures/`    | 10 files                               | Shared DB, auth, seed, teardown, time-control, warmup, env isolation, and Playwright mock fixtures     |
 
 Key fixture files:
 
