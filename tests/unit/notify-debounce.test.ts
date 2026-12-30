@@ -9,11 +9,11 @@ import {
 } from "../../src/lib/notify.server";
 import { InMemoryTestDatabase } from "../fixtures/test-db";
 
-/** An audit_logs row as the notification code inserts it. */
-type AuditRow = {
-  action: string;
-  actor_role: string;
-  metadata: Record<string, unknown>;
+/** A system_events row as the notification code inserts it. */
+type EventRow = {
+  kind: string;
+  detail: string;
+  item_count: number;
 };
 
 /** The JSON body the Zoho Cliq webhook receives. */
@@ -24,46 +24,56 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
     _resetBlockerScanCache();
   });
 
-  it("logs failing notification inserts to audit_logs so they appear in System Health", async () => {
-    const auditRows: AuditRow[] = [];
-    const mockDb = {
-      from: (table: string) => {
-        if (table === "notifications") {
-          return {
-            insert: () =>
-              Promise.resolve({
-                error: { message: "Simulated foreign key failure" },
-              }),
-          };
-        }
-        if (table === "audit_logs") {
-          return {
-            insert: (row: AuditRow) => {
-              auditRows.push(row);
-              return Promise.resolve({ error: null });
-            },
-          };
-        }
-        return {
-          insert: () => Promise.resolve({ error: null }),
-        };
+  /** A database that accepts only the columns system_events really has (item 64). */
+  const eventDb = (
+    rows: EventRow[],
+    notificationError: { code?: string; message: string } | null = null,
+  ) => ({
+    from: (table: string) => ({
+      insert: (row: EventRow) => {
+        if (table === "notifications")
+          return Promise.resolve({ error: notificationError });
+        if (table !== "system_events")
+          return Promise.resolve({ error: { message: "no such column" } });
+        rows.push(row);
+        return Promise.resolve({ error: null });
       },
-    };
+    }),
+  });
 
-    await notify(mockDb, [
+  it("records a failed notification insert, without the message or the raw error", async () => {
+    const rows: EventRow[] = [];
+
+    await notify(
+      eventDb(rows, {
+        code: "23503",
+        message: "Key (user_id)=(u-1) is not present",
+      }),
+      [{ userId: "u-1", type: "request_approved", message: "Asha's leave" }],
+    );
+
+    expect(rows).toEqual([
       {
-        userId: "u-1",
-        type: "info",
-        message: "Test message",
+        kind: "notice_not_saved",
+        detail: "request_approved (code 23503)",
+        item_count: 1,
       },
     ]);
+  });
 
-    expect(auditRows).toHaveLength(1);
-    expect(auditRows[0].action).toBe("notification_insert_failed");
-    expect(auditRows[0].actor_role).toBe("system");
-    expect(auditRows[0].metadata.error).toContain(
-      "Simulated foreign key failure",
-    );
+  it("does not throw when the events table is not there yet", async () => {
+    const db = {
+      from: () => ({
+        insert: () =>
+          Promise.resolve({
+            error: { code: "PGRST205", message: "table not found" },
+          }),
+      }),
+    };
+
+    await expect(
+      notify(db, [{ userId: "u-1", type: "info", message: "x" }]),
+    ).resolves.toBe(false);
   });
 
   it("sendZohoCliqNotification sanitizes names and awaits completion", async () => {
@@ -101,24 +111,8 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
     }
   });
 
-  it("logs failing Zoho Cliq webhook calls to audit_logs with action zoho_cliq_webhook_failed and sanitized metadata", async () => {
-    const auditRows: AuditRow[] = [];
-    const mockDb = {
-      from: (table: string) => {
-        if (table === "audit_logs") {
-          return {
-            insert: (row: AuditRow) => {
-              auditRows.push(row);
-              return Promise.resolve({ error: null });
-            },
-          };
-        }
-        return {
-          insert: () => Promise.resolve({ error: null }),
-        };
-      },
-    };
-
+  it("records a failed Zoho Cliq call with no free text", async () => {
+    const rows: EventRow[] = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => {
       throw new Error("Connection refused to cliq webhook");
@@ -131,18 +125,17 @@ describe("WP6 / F51: Notification Error Handling, Webhook Await, and Debounce", 
       const res = await sendZohoCliqNotification(
         "Private text for Jane Doe",
         "Company Announcement",
-        mockDb,
+        eventDb(rows),
       );
 
       expect(res).toBe(false);
-      expect(auditRows).toHaveLength(1);
-      expect(auditRows[0].action).toBe("zoho_cliq_webhook_failed");
-      expect(auditRows[0].actor_role).toBe("system");
-      expect(JSON.stringify(auditRows[0].metadata)).not.toContain("Jane Doe");
-      expect(JSON.stringify(auditRows[0].metadata)).not.toContain(
-        "Private text",
-      );
-      expect(auditRows[0].metadata.error).toContain("Connection refused");
+      expect(rows).toEqual([
+        {
+          kind: "cliq_not_sent",
+          detail: "announcement (Error)",
+          item_count: 1,
+        },
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
       delete process.env["ZOHO_CLIQ_WEBHOOK_URL"];

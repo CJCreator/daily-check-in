@@ -161,6 +161,7 @@ export const RESTORE_TABLE_ORDER = [
   "secure_document_links",
   "mfa_backup_codes",
   "mfa_recovery_events",
+  "system_events",
 ] as const;
 
 /**

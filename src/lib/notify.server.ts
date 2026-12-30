@@ -81,11 +81,11 @@ export async function sendZohoCliqEvent(
         "Zoho Cliq notification rejected with HTTP status:",
         res.status,
       );
-      await recordCliqFailureAudit(db, {
-        status: res.status,
-        event,
-        title: title ?? null,
-      });
+      await recordNoticeFailure(
+        db,
+        "cliq_not_sent",
+        `${event} (HTTP ${res.status})`,
+      );
       return false;
     }
     return true;
@@ -101,41 +101,46 @@ export async function sendZohoCliqEvent(
       name,
       sanitizedError,
     );
-    await recordCliqFailureAudit(db, {
-      error: `${name}: ${sanitizedError}`,
-      event,
-      title: title ?? null,
-    });
+    await recordNoticeFailure(db, "cliq_not_sent", `${event} (${name})`);
     return false;
   }
 }
 
-async function recordCliqFailureAudit(
-  db: any,
-  metadata: Record<string, any>,
+type EventWriter = {
+  from: (table: "system_events") => {
+    insert: (row: {
+      kind: "notice_not_saved" | "cliq_not_sent";
+      detail: string;
+      item_count: number;
+    }) => PromiseLike<{ error: { code?: string; message: string } | null }>;
+  };
+};
+
+/**
+ * Keeps a failed notice for System health. `detail` must hold no name, message or other personal
+ * text. Never throws: before update 0182 this only reaches the server log.
+ */
+export async function recordNoticeFailure(
+  db: unknown,
+  kind: "notice_not_saved" | "cliq_not_sent",
+  detail: string,
+  count = 1,
 ): Promise<void> {
   try {
-    let client = db;
-    if (!client?.from) {
-      try {
-        const { supabaseAdmin } =
-          await import("@/integrations/supabase/client.server");
-        client = supabaseAdmin;
-      } catch {
-        client = null;
-      }
-    }
-    if (!client?.from) return;
-    await client.from("audit_logs").insert({
-      action: "zoho_cliq_webhook_failed",
-      actor_role: "system",
-      metadata,
-    });
-  } catch (auditErr) {
-    console.error(
-      "Failed to record Zoho Cliq webhook failure to audit_logs:",
-      auditErr,
-    );
+    const client = ((db as { from?: unknown } | undefined)?.from
+      ? db
+      : (await import("@/integrations/supabase/client.server"))
+          .supabaseAdmin) as unknown as EventWriter;
+    const { error } = await client
+      .from("system_events")
+      .insert({ kind, detail: detail.slice(0, 200), item_count: count });
+    if (error)
+      console.error(
+        "Could not record a failed notice:",
+        error.code ?? error.message,
+      );
+  } catch (err) {
+    console.error("Could not record a failed notice:", err);
   }
 }
 
@@ -185,22 +190,13 @@ export async function notify(db: Db, rows: NotifyRow[]): Promise<boolean> {
         "[Notifications] Failed to insert notification rows:",
         error,
       );
-      // Record to audit_logs so the failure is surfaced in System Health
-      try {
-        await db.from("audit_logs").insert({
-          action: "notification_insert_failed",
-          actor_role: "system",
-          metadata: {
-            error: error.message,
-            count: payload.length,
-          },
-        });
-      } catch (auditErr) {
-        console.error(
-          "[Notifications] Failed to write notification failure audit:",
-          auditErr,
-        );
-      }
+      const types = [...new Set(payload.map((p) => p.type))].join(", ");
+      await recordNoticeFailure(
+        db,
+        "notice_not_saved",
+        `${types} (code ${error.code ?? "none"})`,
+        payload.length,
+      );
     }
   }
 

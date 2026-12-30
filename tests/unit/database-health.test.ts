@@ -1,5 +1,8 @@
 import { describe, it, expect } from "bun:test";
-import { runDatabaseHealthChecks } from "@/lib/database-health.functions";
+import {
+  loadSystemEvents,
+  runDatabaseHealthChecks,
+} from "@/lib/database-health.functions";
 
 type PgErr = { code?: string; message: string };
 
@@ -424,5 +427,31 @@ describe("Database Health & Integrity Checks", () => {
       report.checks.find((c) => c.id === "rls_company_profile_tax_masking")
         ?.status,
     ).toBe("warn");
+  });
+});
+
+describe("failed notices in System health (item 64)", () => {
+  const db = (result: { data: unknown; error: PgErr | null }) => ({
+    from: () => ({
+      select: () => ({
+        order: () => ({ limit: () => Promise.resolve(result) }),
+      }),
+    }),
+  });
+
+  it("says the record is not switched on before update 0182", async () => {
+    expect(
+      await loadSystemEvents(
+        db({ data: null, error: { code: "PGRST205", message: "no table" } }),
+      ),
+    ).toEqual({ available: false, events: [] });
+  });
+
+  it("treats any other failed read as an error, not as nothing to show", async () => {
+    await expect(
+      loadSystemEvents(
+        db({ data: null, error: { code: "57014", message: "timeout" } }),
+      ),
+    ).rejects.toThrow("Could not load the failed notices.");
   });
 });

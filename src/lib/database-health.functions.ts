@@ -92,6 +92,58 @@ export const getDatabaseHealthReport = createServerFn({ method: "GET" })
     return runDatabaseHealthChecks(adminDb, supabase, userId);
   });
 
+export type SystemEvent = {
+  id: string;
+  created_at: string;
+  kind: "notice_not_saved" | "cliq_not_sent";
+  detail: string;
+  item_count: number;
+};
+
+type SystemEventsDb = {
+  from: (table: "system_events") => {
+    select: (columns: string) => {
+      order: (
+        column: "created_at",
+        options: { ascending: false },
+      ) => {
+        limit: (n: number) => PromiseLike<{
+          data: SystemEvent[] | null;
+          error: PgError | null;
+        }>;
+      };
+    };
+  };
+};
+
+/** `available` is false until update 0182 creates the table. */
+export async function loadSystemEvents(
+  db: unknown,
+): Promise<{ available: boolean; events: SystemEvent[] }> {
+  const { data, error } = await (db as SystemEventsDb)
+    .from("system_events")
+    .select("id, created_at, kind, detail, item_count")
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error?.code === "42P01" || error?.code === "PGRST205")
+    return { available: false, events: [] };
+  if (error) throw dbError(error, "Could not load the failed notices.");
+  return { available: true, events: data ?? [] };
+}
+
+export const getFailedNotices = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await requirePermission(
+      context.supabase,
+      "system.health",
+      "Only HR / Admin can see failed notices.",
+    );
+    const { supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
+    return loadSystemEvents(supabaseAdmin);
+  });
+
 export async function runDatabaseHealthChecks(
   adminDb: unknown,
   clientDb?: unknown,
