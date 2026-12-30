@@ -71,14 +71,12 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       expect(rows.map((r) => r.grant_)).toEqual([]);
     });
 
-    test("the audit trail is read-only for signed-in users and invisible to anon", async () => {
+    test("browser roles hold no privilege on the audit trail", async () => {
       const all = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"];
       const rows = (
         await ownedPrivileges(["anon", "authenticated"], all)
       ).filter((r) => String(r.grant_).startsWith("audit_logs "));
-      expect(rows.map((r) => r.grant_)).toEqual([
-        "audit_logs authenticated SELECT",
-      ]);
+      expect(rows.map((r) => r.grant_)).toEqual([]);
     });
 
     test("has_org_permission() answers only for company-wide grants", async () => {
