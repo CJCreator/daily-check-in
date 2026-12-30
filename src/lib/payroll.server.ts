@@ -497,6 +497,7 @@ export async function overrideBlockerCore(
   const db = await admin();
   const run = await loadRun(db, data.runId);
   assertPayrollRunAction(run, "override_blocker");
+  let overriddenEmployeeId = data.employeeId;
 
   if (data.kind === "missing_salary" && data.employeeId) {
     // Upsert on the run+employee unique index (migration 0015)
@@ -515,6 +516,23 @@ export async function overrideBlockerCore(
     );
     if (error) throw dbError(error, "Could not save payroll run overrides.");
   } else if (data.leaveRequestId) {
+    const { data: request, error: requestError } = await db
+      .from("leave_requests")
+      .select("employee_id, date")
+      .eq("id", data.leaveRequestId)
+      .maybeSingle();
+    if (requestError)
+      throw dbError(requestError, "Could not load the leave request.");
+    if (
+      !request ||
+      (data.employeeId && request.employee_id !== data.employeeId) ||
+      request.date < run.period_start ||
+      request.date > run.period_end
+    )
+      throw new Error(
+        "That is not this person's leave request in this pay period.",
+      );
+    overriddenEmployeeId = request.employee_id;
     const { error } = await db.from("payroll_run_overrides").upsert(
       {
         payroll_run_id: data.runId,
@@ -536,7 +554,7 @@ export async function overrideBlockerCore(
     metadata: {
       runId: data.runId,
       kind: data.kind,
-      employeeId: data.employeeId,
+      employeeId: overriddenEmployeeId,
       leaveRequestId: data.leaveRequestId,
       note: data.note,
     },
