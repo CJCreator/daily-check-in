@@ -356,6 +356,61 @@ async function resolveDocuments(
   return { resolved, missing };
 }
 
+export type ShareableDocument = LinkDocument & { label: string };
+
+/** The person's own documents HR can put on a link: payslips with a file, letters and Form 16. */
+export async function listShareableDocuments(
+  db: Db,
+  employeeId: string,
+): Promise<ShareableDocument[]> {
+  const { data: slips, error: slipErr } = await db
+    .from("payslips")
+    .select("id, pdf_url, period_start")
+    .eq("employee_id", employeeId)
+    .order("period_start", { ascending: false });
+  if (slipErr) throw dbError(slipErr, "Could not load payslips.");
+  const { data: letters, error: letterErr } = await db
+    .from("issued_letters")
+    .select("id, letter_number, document_id")
+    .eq("employee_id", employeeId)
+    .order("issued_at", { ascending: false });
+  if (letterErr) throw dbError(letterErr, "Could not load letters.");
+
+  const paid = ((slips ?? []) as PayslipLinkRow[]).filter((p) => p.pdf_url);
+  const years = new Set(
+    paid.map((p) => {
+      const [y, m] = p.period_start.split("-").map(Number) as [number, number];
+      const start = m >= 4 ? y : y - 1;
+      return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+    }),
+  );
+  return [
+    ...paid.map((p) => ({
+      kind: "payslip" as const,
+      id: p.id,
+      label: `Payslip for ${monthLabel(p.period_start)}`,
+    })),
+    ...[...years].map((financialYear) => ({
+      kind: "form16" as const,
+      financialYear,
+      label: `Form 16 for ${financialYear}`,
+    })),
+    ...(
+      (letters ?? []) as {
+        id: string;
+        letter_number: string | null;
+        document_id: string | null;
+      }[]
+    )
+      .filter((l) => l.document_id)
+      .map((l) => ({
+        kind: "letter" as const,
+        id: l.id,
+        label: `Letter ${l.letter_number ?? ""}`.trim(),
+      })),
+  ];
+}
+
 type IssueLinkInput = {
   employeeId: string;
   documents: unknown;
@@ -827,6 +882,15 @@ export async function listSecureDocumentLinksAsHr(
     employeeId,
     (deps.now ?? (() => new Date()))(),
   );
+}
+
+export async function listShareableDocumentsAsHr(
+  session: HrSession,
+  employeeId: string,
+  deps: SessionDeps = {},
+): Promise<ShareableDocument[]> {
+  const db = await hrDb(session, deps);
+  return listShareableDocuments(db, employeeId);
 }
 
 function escapeHtml(value: string): string {

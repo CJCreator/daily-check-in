@@ -48,6 +48,7 @@ import {
   formatTeamName,
 } from "./employee-table-format";
 import { buildEmployeeDraft } from "./employee-draft";
+import { SecureLinkDialog } from "./SecureLinkDialog";
 import type { Draft } from "./types";
 
 type StatutoryRow = Awaited<ReturnType<typeof listStatutoryDetails>>[number];
@@ -112,6 +113,7 @@ export function EmployeesTable({
     kind: "withdraw" | "rehire";
     employee: Employee;
   } | null>(null);
+  const [linkFor, setLinkFor] = useState<Employee | null>(null);
   const [actionReason, setActionReason] = useState("");
   const [serviceStart, setServiceStart] = useState("");
 
@@ -202,6 +204,7 @@ export function EmployeesTable({
 
   return (
     <>
+      <SecureLinkDialog employee={linkFor} onClose={() => setLinkFor(null)} />
       <Dialog
         open={exitAction !== null}
         onOpenChange={(open) => {
@@ -564,6 +567,16 @@ export function EmployeesTable({
                                           }
                                         >
                                           Rehire…
+                                        </DropdownMenuItem>
+                                      )}
+                                    {!employee.active &&
+                                      isArchivedStatus(
+                                        employee.offboarding_status,
+                                      ) && (
+                                        <DropdownMenuItem
+                                          onSelect={() => setLinkFor(employee)}
+                                        >
+                                          Document link…
                                         </DropdownMenuItem>
                                       )}
                                   </DropdownMenuContent>
