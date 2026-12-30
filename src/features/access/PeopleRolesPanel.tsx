@@ -15,6 +15,7 @@ import {
 import type { AccessContext, AccessPerson } from "@/lib/access.functions";
 import { ALL_ROLES, hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
 
+import { AdminEmailDialog } from "./AdminEmailDialog";
 import { RoleChangeDialog } from "./RoleChangeDialog";
 import { accessPeopleQuery } from "./useAccess";
 
@@ -37,6 +38,7 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState(ALL);
   const [editing, setEditing] = useState<string | null>(null);
+  const [emailing, setEmailing] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -51,6 +53,11 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
 
   const editingPerson =
     (query.data ?? []).find((p) => p.employeeId === editing) ?? null;
+  const emailingPerson =
+    (query.data ?? []).find((p) => p.employeeId === emailing) ?? null;
+  const actorIsAdmin = !!query.data?.some(
+    (p) => p.userId === context.userId && hasRole(p.roles, "admin"),
+  );
 
   return (
     <div className="space-y-4">
@@ -145,6 +152,16 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
                       >
                         Change roles
                       </Button>
+                      {actorIsAdmin && hasRole(p.roles, "admin") && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Change sign-in email for ${p.name}`}
+                          onClick={() => setEmailing(p.employeeId)}
+                        >
+                          Change sign-in email
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -159,6 +176,10 @@ export function PeopleRolesPanel({ context }: { context: AccessContext }) {
         actorUserId={context.userId}
         actorPermissions={context.permissions}
         onClose={() => setEditing(null)}
+      />
+      <AdminEmailDialog
+        person={emailingPerson}
+        onClose={() => setEmailing(null)}
       />
     </div>
   );

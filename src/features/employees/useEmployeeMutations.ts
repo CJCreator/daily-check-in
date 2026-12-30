@@ -18,6 +18,7 @@ import { reasonRequired } from "@/lib/role-grants";
 import { queryKeys } from "@/lib/queryKeys";
 import { ROLE_LABEL } from "@/lib/roles";
 
+import { announceSignIn } from "./sign-in-toasts";
 import { diffRoles, pendingTeamChange } from "./employee-table-format";
 import type { Draft } from "./types";
 
@@ -185,7 +186,7 @@ export function useEmployeeMutations({
       // Roles are edited in the same dialog and applied on explicit
       // save, after the profile write succeeds.
       const warnings = await applyRoleChanges(d);
-      return { saved, warnings };
+      return { saved: { ...saved, id: d.id }, warnings };
     },
     onSuccess: ({ saved, warnings }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
@@ -196,14 +197,10 @@ export function useEmployeeMutations({
       queryClient.invalidateQueries({ queryKey: ["bank-detail-changes"] });
       queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
       queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+      queryClient.invalidateQueries({ queryKey: ["sign-in-email"] });
       setDraft(null);
       toast.success("Employee saved");
-      if (saved?.invite === "sent")
-        toast.info("The invitation was sent again to the new email.");
-      else if (saved?.invite === "failed")
-        toast.warning(
-          "The email was changed, but the invitation couldn't be sent. Use Resend invite.",
-        );
+      announceSignIn(saved?.signIn, saved?.id ?? "");
       if (saved?.bankChange === "pending") {
         toast.info(
           "New bank details are waiting for approval. Someone else with salary permission must approve them before they apply.",

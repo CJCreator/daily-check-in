@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
@@ -21,6 +22,7 @@ import {
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 import { escapeLike } from "@/lib/audit-log";
+import { isPrivilegedRole } from "@/lib/role-grants";
 import { GENDERS } from "@/lib/bulk-employees";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
 import { dayCount } from "@/lib/payroll";
@@ -372,7 +374,10 @@ export const saveEmployee = createServerFn({ method: "POST" })
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     let bankChange: "none" | "pending" | "unavailable" = "none";
     let ignoredFields: string[] = [];
-    let invite: "sent" | "failed" | "none" = "none";
+    let signIn: {
+      link: "invite" | "reset" | "failed" | "none";
+      signedOut: boolean;
+    } | null = null;
 
     if (data.id) {
       // Which fields changed is recorded by name only: the master record holds bank, PAN and pay
@@ -422,19 +427,28 @@ export const saveEmployee = createServerFn({ method: "POST" })
         if (error) throw dbError(error, "Could not update employee details.");
       };
       const oldEmail = String(previous["email"] ?? "");
-      const emailChanged = oldEmail.toLowerCase() !== data.email;
+      const targetUserId = (previous["user_id"] as string | null) ?? null;
+      const onboarding = await import("@/lib/onboarding.server");
+      const signInEmail = targetUserId
+        ? ((await onboarding.signInEmailOf(db, targetUserId)) ?? oldEmail)
+        : oldEmail;
+      let emailChanged = oldEmail.toLowerCase() !== data.email;
+      // Sign-in can lag behind a record corrected earlier. Saving repairs it, except that an
+      // Admin's sign-in is left for an Admin, so HR can still edit their other details.
+      if (!emailChanged && signInEmail.toLowerCase() !== data.email)
+        emailChanged =
+          (await isAdminAccount(supabase, userId)) ||
+          !(await isAdminAccount(supabase, targetUserId!));
       if (emailChanged) {
-        const { changeSignInEmail } = await import("@/lib/onboarding.server");
-        const { requireTwoStepSession } = await import("@/lib/mfa.server");
         const { sanitizeRedirectUrl } = await import("@/lib/security");
-        ({ invite } = await changeSignInEmail(
+        signIn = await onboarding.changeSignInEmail(
           db,
           {
             employee: {
               id: employeeId,
               name: data.name,
               email: oldEmail,
-              user_id: (previous["user_id"] as string | null) ?? null,
+              user_id: targetUserId,
               status: (previous["status"] as string | null) ?? null,
             },
             newEmail: data.email,
@@ -442,17 +456,9 @@ export const saveEmployee = createServerFn({ method: "POST" })
               ? sanitizeRedirectUrl(data.redirect_to)
               : undefined,
           },
-          {
-            requireRoleChangePermission: () =>
-              requireOrgPermission(
-                supabase,
-                "roles.assign",
-                "Only people who can assign roles may change the email of an Admin or HR user.",
-              ),
-            requireTwoStep: () => requireTwoStepSession(context),
-          },
+          await signInChecks(context),
           writeRecord,
-        ));
+        );
       } else await writeRecord();
       const changedFields = Object.entries(payload)
         .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
@@ -466,7 +472,9 @@ export const saveEmployee = createServerFn({ method: "POST" })
           employeeId: data.id,
           changedFields,
           ...(emailChanged
-            ? { signInEmail: { from: oldEmail, to: data.email, invite } }
+            ? {
+                signInEmail: { from: signInEmail, to: data.email, ...signIn },
+              }
             : {}),
           ...(ignoredFields.length > 0 ? { ignoredFields } : {}),
           ...(bankChange !== "none" ? { bankChange } : {}),
@@ -506,7 +514,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       });
     }
 
-    return { ok: true as const, bankChange, ignoredFields, invite };
+    return { ok: true as const, bankChange, ignoredFields, signIn };
   });
 
 export const listBankDetailChanges = createServerFn({ method: "POST" })
@@ -1107,6 +1115,208 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
 
 /* -------------------------------------------------------- resend invitation */
 
+async function isAdminAccount(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("has_role", {
+    _user_id: userId,
+    _role: "admin",
+  });
+  if (error) throw dbError(error, "Could not check your access.");
+  return data === true;
+}
+
+/** The permission checks a change of someone's sign-in needs, for the signed-in caller. */
+async function signInChecks(context: {
+  supabase: SupabaseClient<Database>;
+  userId: string;
+  claims?: unknown;
+}) {
+  const { requireTwoStepSession } = await import("@/lib/mfa.server");
+  const { ADMIN_EMAIL_MESSAGE } = await import("@/lib/onboarding.server");
+  return {
+    requireRoleChangePermission: () =>
+      requireOrgPermission(
+        context.supabase,
+        "roles.assign",
+        "Only people who can assign roles may change the sign-in of an HR user.",
+      ),
+    requireAdmin: async () => {
+      if (!(await isAdminAccount(context.supabase, context.userId)))
+        throw new Error(ADMIN_EMAIL_MESSAGE);
+    },
+    requireTwoStep: () => requireTwoStepSession(context as never),
+  };
+}
+
+async function loadSignInTarget(employeeId: string) {
+  const db = await admin();
+  const { data, error } = await db
+    .from("employees")
+    .select(
+      "id, name, email, user_id, status, is_archived, deleted_at, offboarding_status",
+    )
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load employee details.");
+  if (!data) throw new Error("Employee not found.");
+  if (isEmployeeArchived(data)) throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
+  return { db, employee: data };
+}
+
+/** The address HR is about to replace, shown before saving. */
+export const getSignInEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ employeeId: fields.id("Employee ID") })))
+  .handler(async ({ data, context }) => {
+    await requirePermission(
+      context.supabase,
+      "people.edit",
+      "Only HR Admins can perform this action.",
+    );
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    const { signInEmailOf } = await import("@/lib/onboarding.server");
+    return {
+      email: employee.user_id
+        ? await signInEmailOf(db, employee.user_id)
+        : null,
+    };
+  });
+
+/** Signs the person out everywhere and sends the link again, when the first try failed. */
+export const sendSignInLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        redirect_to: z.string().optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    if (!employee.user_id)
+      throw new Error("This person has no sign-in yet. Use Resend invite.");
+    const checks = await signInChecks(context);
+    if (await isAdminAccount(supabase, employee.user_id))
+      await checks.requireAdmin();
+    else {
+      await requirePermission(
+        supabase,
+        "people.edit",
+        "Only HR Admins can perform this action.",
+      );
+      const { data: rows, error } = await db
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", employee.user_id);
+      if (error) throw dbError(error, "Could not load user roles.");
+      if ((rows ?? []).some((r) => isPrivilegedRole(r.role as Role)))
+        await checks.requireRoleChangePermission();
+    }
+    await checks.requireTwoStep();
+
+    const onboarding = await import("@/lib/onboarding.server");
+    const { sanitizeRedirectUrl } = await import("@/lib/security");
+    const result = await onboarding.endSessionsAndSendLink(db, {
+      userId: employee.user_id,
+      email:
+        (await onboarding.signInEmailOf(db, employee.user_id)) ??
+        employee.email,
+      name: employee.name,
+      pending: employee.status === "pending",
+      redirectTo: data.redirect_to
+        ? sanitizeRedirectUrl(data.redirect_to)
+        : undefined,
+    });
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "sign_in_link_sent",
+      entityType: "employees",
+      entityId: employee.id,
+      metadata: { employeeId: employee.id, ...result },
+    });
+    return result;
+  });
+
+/** Admins can't open the HR edit form, so this is how an Admin corrects an Admin's address. */
+export const changeAdminSignInEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        email: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .email("A valid email is required."),
+        reason: z
+          .string()
+          .trim()
+          .min(5, "Give a reason of 5 to 500 characters.")
+          .max(500, "Give a reason of 5 to 500 characters."),
+        redirect_to: z.string().optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const checks = await signInChecks(context);
+    await checks.requireAdmin();
+    await checks.requireTwoStep();
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    if (
+      !employee.user_id ||
+      !(await isAdminAccount(supabase, employee.user_id))
+    )
+      throw new Error(
+        "This is for Admin accounts. Change other people's email on the People page.",
+      );
+    if (data.email === employee.email.toLowerCase())
+      throw new Error("That is already their email.");
+
+    const { changeSignInEmail } = await import("@/lib/onboarding.server");
+    const { sanitizeRedirectUrl } = await import("@/lib/security");
+    const signIn = await changeSignInEmail(
+      db,
+      {
+        employee,
+        newEmail: data.email,
+        redirectTo: data.redirect_to
+          ? sanitizeRedirectUrl(data.redirect_to)
+          : undefined,
+      },
+      checks,
+      async () => {
+        const { error } = await db
+          .from("employees")
+          .update({ email: data.email })
+          .eq("id", employee.id);
+        if (error) throw dbError(error, "Could not update the email.");
+      },
+    );
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "admin_sign_in_email_changed",
+      entityType: "employees",
+      entityId: employee.id,
+      metadata: {
+        employeeId: employee.id,
+        from: employee.email,
+        to: data.email,
+        reason: data.reason,
+        ...signIn,
+      },
+    });
+    return { signIn };
+  });
+
 export const resendInvitation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -1185,7 +1395,14 @@ export const resendInvitation = createServerFn({ method: "POST" })
       ...(redirectTo ? { redirectTo } : {}),
     });
 
-    if (invite.error) {
+    // Already registered: they opened an earlier link, so a password link is the way back in.
+    if (invite.error && /already.*registered/i.test(invite.error.message)) {
+      const { error } = await db.auth.resetPasswordForEmail(
+        emp.email,
+        redirectTo ? { redirectTo } : {},
+      );
+      if (error) throw new Error("Could not send the link. Try again.");
+    } else if (invite.error) {
       const msg = authErrorMessage(
         invite.error.message,
         (invite.error as { code?: string | null }).code,

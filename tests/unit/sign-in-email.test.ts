@@ -34,8 +34,20 @@ function setup(
           : (over.roles ?? ["employee"]).map((role) => ({ role })),
       ),
     auth: {
+      resetPasswordForEmail: async (email: string) => (
+        calls.push(["reset", email]),
+        { error: null }
+      ),
       admin: {
-        updateUserById: async (id: string, attrs: unknown) => {
+        getUserById: async () => ({
+          data: { user: { email: "old@example.com" } },
+          error: null,
+        }),
+        updateUserById: async (id: string, attrs: any) => {
+          if (attrs.password) {
+            calls.push("sign-out");
+            return { error: null };
+          }
           updates += 1;
           calls.push(["auth", id, attrs]);
           if (over.authError) return { error: over.authError };
@@ -62,6 +74,7 @@ const person = (status: string) => ({
 });
 const allow = {
   requireRoleChangePermission: async () => {},
+  requireAdmin: async () => {},
   requireTwoStep: async () => {},
 };
 const run = (
@@ -82,20 +95,29 @@ const run = (
 describe("item 47: a corrected email changes sign-in too", () => {
   test("active person: sign-in is changed and confirmed, then the record", async () => {
     const s = setup();
-    await expect(run(s, "active")).resolves.toEqual({ invite: "none" });
+    await expect(run(s, "active")).resolves.toEqual({
+      link: "reset",
+      signedOut: true,
+    });
     expect(s.calls).toEqual([
       ["ilike", "new\\_name@example.com"],
       ["auth", "u1", { email: "new_name@example.com", email_confirm: true }],
       "record",
+      "sign-out",
+      ["reset", "new_name@example.com"],
     ]);
   });
 
   test("pending invite: the invitation goes to the new address", async () => {
     const s = setup();
-    await expect(run(s, "pending")).resolves.toEqual({ invite: "sent" });
+    await expect(run(s, "pending")).resolves.toEqual({
+      link: "invite",
+      signedOut: true,
+    });
     expect(s.calls.slice(1)).toEqual([
       ["auth", "u1", { email: "new_name@example.com" }],
       "record",
+      "sign-out",
       ["invite", "new_name@example.com"],
     ]);
   });
@@ -114,6 +136,24 @@ describe("item 47: a corrected email changes sign-in too", () => {
     expect(s.calls).not.toContain("record");
   });
 
+  test("a plain refusal for an address another sign-in has says so", async () => {
+    const s = setup({
+      authError: { message: "Error updating user", code: "unexpected_failure" },
+    });
+    (s.db.auth.admin as any).listUsers = async ({
+      page,
+    }: {
+      page: number;
+    }) => ({
+      data: {
+        users: page === 1 ? [{ email: "New_Name@example.com" }] : [],
+      },
+      error: null,
+    });
+    await expect(run(s, "active")).rejects.toThrow(EMAIL_IN_USE_MESSAGE);
+    expect(s.calls).not.toContain("record");
+  });
+
   test("if the record fails, sign-in is put back and the user is told", async () => {
     const s = setup();
     await expect(
@@ -128,8 +168,21 @@ describe("item 47: a corrected email changes sign-in too", () => {
     ]);
   });
 
-  test("an Admin's sign-in needs the role-change permission", async () => {
+  test("an Admin's sign-in needs an Admin", async () => {
     const s = setup({ roles: ["employee", "admin"] });
+    await expect(
+      run(s, "active", undefined, {
+        ...allow,
+        requireAdmin: async () => {
+          throw new Error("Only an Admin can.");
+        },
+      }),
+    ).rejects.toThrow("Only an Admin");
+    expect(s.calls).toHaveLength(1);
+  });
+
+  test("an HR person's sign-in needs the role-change permission", async () => {
+    const s = setup({ roles: ["employee", "hr_admin"] });
     await expect(
       run(s, "active", undefined, {
         ...allow,

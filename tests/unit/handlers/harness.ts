@@ -74,6 +74,10 @@ function from(table: string) {
     eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
     neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
+    is: (c: string, v: unknown) => (
+      filters.push((r) => (r[c] ?? null) === v),
+      q
+    ),
     gte: (c: string, v: string) => (filters.push((r) => r[c] >= v), q),
     lte: (c: string, v: string) => (filters.push((r) => r[c] <= v), q),
     ilike: (c: string, v: string) => (

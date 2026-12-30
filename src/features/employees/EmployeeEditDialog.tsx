@@ -19,6 +19,7 @@ import {
   isEmployeeArchived,
   listStatutoryDetails,
   validateStatutoryFields,
+  getSignInEmail,
 } from "@/lib/employee.functions";
 import { GENDERS } from "@/lib/bulk-employees";
 import { holdsAtLeast } from "@/lib/permissions";
@@ -69,6 +70,35 @@ function FormSection({
       {children}
     </section>
   );
+}
+
+/** What saving will do to the person's sign-in, said before they save. */
+function signInChangeNotice({
+  draft,
+  recordEmail,
+  signInEmail,
+  pending,
+  actorIsAdmin,
+}: {
+  draft: Draft;
+  recordEmail: string;
+  signInEmail: string | null;
+  pending: boolean;
+  actorIsAdmin: boolean;
+}): string | null {
+  if (!draft.id || !draft.user_id) return null;
+  const next = draft.email.trim().toLowerCase();
+  const edited = next !== recordEmail.toLowerCase();
+  const behind = !!signInEmail && signInEmail.toLowerCase() !== next;
+  if (!edited && !behind) return null;
+  const name = draft.name.trim() || "this person";
+  if (draft.initial_roles.includes("admin") && !actorIsAdmin)
+    return edited
+      ? "Only an Admin can change an Admin's sign-in email."
+      : `${name} still signs in with ${signInEmail}. Only an Admin can change that.`;
+  const then = pending ? "a new invitation" : "a link to set a new password";
+  const current = behind ? `${name} signs in with ${signInEmail} now. ` : "";
+  return `${current}Saving signs ${name} out everywhere and emails ${then} to ${next}.`;
 }
 
 export function EmployeeEditDialog({
@@ -159,6 +189,22 @@ export function EmployeeEditDialog({
   const archived = isEmployeeArchived(
     stored as Parameters<typeof isEmployeeArchived>[0],
   );
+  // The address they sign in with can lag behind the record; saving brings it into line.
+  const signInQuery = useQuery({
+    queryKey: ["sign-in-email", draftId],
+    enabled: isHr && !!draftId && !!draft?.user_id,
+    queryFn: async () => getSignInEmail({ data: { employeeId: draftId! } }),
+  });
+  const signInNotice = draft
+    ? signInChangeNotice({
+        draft,
+        recordEmail: stored?.email ?? "",
+        signInEmail: signInQuery.data?.email ?? null,
+        pending:
+          (stored as { status?: string } | undefined)?.status === "pending",
+        actorIsAdmin: (me?.roles ?? []).includes("admin"),
+      })
+    : null;
   const errors = draft
     ? validateStatutoryFields({
         pan: draft.pan,
@@ -212,10 +258,22 @@ export function EmployeeEditDialog({
                       type="email"
                       value={draft.email}
                       maxLength={255}
+                      aria-describedby={
+                        signInNotice ? "eemail-signin" : undefined
+                      }
                       onChange={(e) =>
                         setDraft({ ...draft, email: e.target.value })
                       }
                     />
+                    {signInNotice && (
+                      <p
+                        id="eemail-signin"
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {signInNotice}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="ephone">Phone number</Label>

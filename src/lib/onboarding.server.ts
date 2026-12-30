@@ -12,6 +12,7 @@ import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
 import { escapeLike } from "@/lib/audit-log";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isPrivilegedRole } from "@/lib/role-grants";
+import { hasRole } from "@/lib/roles";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 
@@ -682,11 +683,87 @@ export async function rehireFormerEmployee(
 }
 
 export const EMAIL_IN_USE_MESSAGE = "Someone else already uses this email.";
+export const ADMIN_EMAIL_MESSAGE =
+  "Only an Admin can change an Admin's sign-in email.";
+
+/** What happened to sign-in after the address changed, so HR can be told. */
+export type SignInResult = {
+  link: "invite" | "reset" | "failed" | "none";
+  signedOut: boolean;
+};
+
+const alreadyRegistered = (error: { message: string; code?: string }) =>
+  error.code === "email_exists" || /already.*registered/i.test(error.message);
+
+/** The address a person really signs in with, which can differ from their record. */
+export async function signInEmailOf(
+  db: any,
+  userId: string,
+): Promise<string | null> {
+  const { data, error } = await db.auth.admin.getUserById(userId);
+  if (error) throw dbError(error, "Could not check the sign-in email.");
+  return data?.user?.email ?? null;
+}
+
+/**
+ * Ends every session by setting a password nobody knows, then mails a way back in: the invitation
+ * for someone yet to sign in, otherwise a link to set a new password.
+ */
+export async function endSessionsAndSendLink(
+  db: any,
+  person: {
+    userId: string;
+    email: string;
+    name: string;
+    pending: boolean;
+    redirectTo?: string | undefined;
+  },
+): Promise<SignInResult> {
+  const { error: passwordError } = await db.auth.admin.updateUserById(
+    person.userId,
+    { password: `${crypto.randomUUID()}Aa1!` },
+  );
+  if (passwordError)
+    console.error("Could not end the old sign-in", passwordError.message);
+  const signedOut = !passwordError;
+  const redirect = person.redirectTo ? { redirectTo: person.redirectTo } : {};
+
+  if (person.pending) {
+    const { error } = await db.auth.admin.inviteUserByEmail(person.email, {
+      data: { name: person.name },
+      ...redirect,
+    });
+    if (!error) return { link: "invite", signedOut };
+    if (!alreadyRegistered(error)) {
+      console.error("Could not resend the invitation", error.message);
+      return { link: "failed", signedOut };
+    }
+  }
+  const { error } = await db.auth.resetPasswordForEmail(person.email, redirect);
+  if (error) console.error("Could not send the password link", error.message);
+  return { link: error ? "failed" : "reset", signedOut };
+}
+
+/**
+ * Whether another sign-in already has this address. The service answers a clash with a plain
+ * failure, and offers no lookup by email, so the accounts are read a page at a time.
+ */
+async function signInHasEmail(db: any, email: string): Promise<boolean> {
+  for (let page = 1; ; page++) {
+    const { data, error } = await db.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    if (error || !data?.users?.length) return false;
+    if (data.users.some((u: any) => u.email?.toLowerCase() === email))
+      return true;
+  }
+}
 
 /**
  * Changes a person's sign-in email and their record together. Sign-in goes first; if the record
- * then can't be saved, sign-in is put back. A pending invite is sent again to the new address,
- * which also replaces the link sent to the old one.
+ * then can't be saved, sign-in is put back. Once both are saved the account is signed out
+ * everywhere and a link goes to the new address.
  */
 export async function changeSignInEmail(
   db: any,
@@ -702,12 +779,14 @@ export async function changeSignInEmail(
     redirectTo?: string | undefined;
   },
   checks: {
-    /** Throws unless the caller may change roles. Asked only for an Admin or HR target. */
+    /** Throws unless the caller may change roles. Asked only for an HR target. */
     requireRoleChangePermission: () => Promise<void>;
+    /** Throws unless the caller is an Admin. Asked only for an Admin target. */
+    requireAdmin: () => Promise<void>;
     requireTwoStep: () => Promise<unknown>;
   },
   writeRecord: () => Promise<void>,
-): Promise<{ invite: "sent" | "failed" | "none" }> {
+): Promise<SignInResult> {
   const { employee, newEmail } = input;
   const { data: taken, error: takenErr } = await db
     .from("employees")
@@ -721,16 +800,21 @@ export async function changeSignInEmail(
 
   const userId = employee.user_id;
   if (userId) {
-    const { data: roles, error: rolesErr } = await db
+    const { data: rows, error: rolesErr } = await db
       .from("user_roles")
       .select("role")
       .eq("user_id", userId);
     if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
-    if ((roles ?? []).some((r: { role: Role }) => isPrivilegedRole(r.role)))
+    const roles = ((rows ?? []) as { role: Role }[]).map((r) => r.role);
+    if (hasRole(roles, "admin")) await checks.requireAdmin();
+    else if (roles.some(isPrivilegedRole))
       await checks.requireRoleChangePermission();
   }
   await checks.requireTwoStep();
 
+  const previous = userId
+    ? ((await signInEmailOf(db, userId)) ?? employee.email)
+    : employee.email;
   const pending = employee.status === "pending";
   const setSignIn = async (email: string) => {
     if (!userId) return null;
@@ -744,31 +828,33 @@ export async function changeSignInEmail(
   const refused = await setSignIn(newEmail);
   if (refused)
     throw new Error(
-      authErrorMessage(refused.message, refused.code) ??
-        "Could not change the sign-in email, so nothing was saved.",
+      alreadyRegistered(refused) || (await signInHasEmail(db, newEmail))
+        ? EMAIL_IN_USE_MESSAGE
+        : (authErrorMessage(refused.message, refused.code) ??
+            "Could not change the sign-in email, so nothing was saved."),
     );
   try {
     await writeRecord();
   } catch (err) {
-    const undoFailed = await setSignIn(employee.email);
+    const undoFailed = await setSignIn(previous);
     if (undoFailed) {
       console.error("Could not restore the sign-in email", undoFailed.message);
       throw new Error(
-        `The record was not saved, and sign-in now uses ${newEmail} instead of ${employee.email}. Save again to finish the change.`,
+        `The record was not saved, and sign-in now uses ${newEmail} instead of ${previous}. Save again to finish the change.`,
       );
     }
     const why = err instanceof Error ? ` ${err.message}` : "";
     throw new Error(
-      `Nothing was changed; the sign-in email is still ${employee.email}.${why}`,
+      `Nothing was changed; the sign-in email is still ${previous}.${why}`,
     );
   }
 
-  if (!pending || !userId) return { invite: "none" };
-  const invite = await db.auth.admin.inviteUserByEmail(newEmail, {
-    data: { name: employee.name },
-    ...(input.redirectTo ? { redirectTo: input.redirectTo } : {}),
+  if (!userId) return { link: "none", signedOut: true };
+  return endSessionsAndSendLink(db, {
+    userId,
+    email: newEmail,
+    name: employee.name,
+    pending,
+    redirectTo: input.redirectTo,
   });
-  if (invite.error)
-    console.error("Could not resend the invitation", invite.error.message);
-  return { invite: invite.error ? "failed" : "sent" };
 }
