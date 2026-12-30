@@ -1,45 +1,60 @@
-# Statutory Payroll, Timekeeping, and Separation Gap Resolutions
+# 0031: Statutory payroll, timekeeping, and separation gap resolutions
 
-To eliminate discrepancies between operational user interfaces, labor law mandates, and the calculation engines, we established cohesive policies for incomplete punches, overtime allowances, mid-period compensation revisions, separation payslips, cross-midnight shifts, composite half-days, and tax verification.
+Date: 2026-12-01
 
-## Context & Problem
+We aligned operational workflows, labor law requirements, and calculation engines for unclosed sessions, overtime, mid-month salary revisions, separation payslips, half-day slots, sandwich leave, comp-off expiry, and tax proof verification.
 
-Several core subsystems had divergent business logic:
+## Status
 
-1. Auto-closed work sessions were warned in the UI as causing Loss of Pay, but were credited as full paid Present days by the payroll engine.
-2. Overtime and night-shift premium parameters existed in salary rules, but were disconnected from `computePayslip`.
-3. Mid-month salary revisions were recorded in history but could only be evaluated at a single static monthly rate.
-4. Final separation settlements (F&F) risked double payment in active draft monthly payroll runs and omitted exit-month wages from monthly EPF/ESIC statutory return exports.
-5. Cross-midnight shifts and multi-day leaves around weekends lacked deterministic attribution rules (majority hours and sandwich policies).
-6. A single-entry-per-day database constraint blocked employees from recording a half-day working punch alongside a half-day approved leave.
-7. Tax declarations lacked an auditable transition from provisional investment declarations to HR-verified proofs.
+Accepted (section 1 reversed by `0132_unconfirmed_day.sql`)
+
+## Context
+
+Core subsystems had conflicting behavior:
+
+1. Auto-closed work sessions warned about Loss of Pay in the UI while payroll credited them as full Present days.
+2. Overtime parameters existed in `salary_rules` but were disconnected from `computePayslip`.
+3. Mid-month salary revisions could only be evaluated at one monthly rate.
+4. F&F settlements risked duplicating active draft monthly payslips and omitting exit-month wages from statutory returns.
+5. Cross-midnight shifts and multi-day leaves around weekends lacked explicit rules.
+6. One attendance row per day blocked pairing a half-day punch with a half-day leave.
+7. Tax declarations lacked a transition from provisional claims to HR-verified proofs.
 
 ## Decisions
 
-1. **Incomplete Punch Lifecycle & Half-Day Deduction**:
-   - An unclosed work session auto-terminated by the nightly sweep immediately downgrades its `attendance_entries` record to status code `INC` (Incomplete Punch).
-   - If not regularized by the payroll run finalization date, an `INC` entry is docked as a **0.5-day Loss of Pay** (recognizing the morning punch-in while penalizing the unverified departure). Regularization remains unlocked until the payroll batch is finalized.
+1. **Incomplete punch lifecycle (reversed by `0132_unconfirmed_day.sql`).**
+   - Original decision: auto-closed sessions downgraded `attendance_entries` to `INC` and deducted 0.5-day LOP if left unregularized at finalization.
+   - Reversal (`0132_unconfirmed_day.sql`): auto-closed sessions no longer turn into `INC`. They stay open as Unconfirmed Days (`work_sessions.is_missing_punch = true`) until confirmed as `worked` (with actual times) or `absent`. Payroll refuses to finalize while any Unconfirmed Day falls in the period.
 
-2. **Overtime Allowance Calculation & Statutory Asymmetry**:
-   - Overtime wages are computed as `(Base Salary / 208 hours) × Overtime Multiplier × Approved Overtime Hours` and added as an explicit `Overtime Allowance` to Gross Pay.
-   - In accordance with statutory law, Overtime Allowance is subject to Employee State Insurance (ESIC) withholdings, but is statutorily excluded from Basic Wages for Employee Provident Fund (EPF) deductions.
+2. **Overtime allowance and statutory treatment (`0105`, `0124`).**
+   - Overtime pay is `(Base Salary / 208 hours) * Overtime Multiplier * Approved Overtime Hours` and appears as `overtime_allowance` in gross pay (`0105_overtime_allowance_on_payslips.sql`).
+   - Overtime is paid only after manager approval through `overtime_requests` (`0124_overtime_approval.sql`). Sessions closed automatically never generate overtime.
+   - Overtime allowance counts toward ESIC wages and is excluded from EPF basic wages.
 
-3. **Split-Period Weighted Proration**:
-   - Mid-month compensation revisions evaluate attendance and daily rates across distinct sub-periods. Unpaid absences (Loss of Pay) are docked at the exact daily rate active on the calendar date the absence occurred.
+3. **Split-period weighted proration.**
+   - Mid-month salary revisions split the period into sub-periods. Unpaid absences dock at the daily rate active on the date of absence.
 
-4. **F&F Synthesized Separation Payslips & Independent Disbursement**:
-   - Finalizing a Full & Final Settlement synthesizes an immutable `payslips` record, which auto-purges any duplicate draft payslip from active monthly payroll runs while ensuring exit-month wages are captured in monthly statutory returns (EPF ECR, ESIC).
-   - Net settlement funds are disbursed off-cycle via an independent voucher, excluded from the regular month-end bank transfer export.
+4. **F&F synthesized separation payslips (`0108`).**
+   - Finalizing an F&F settlement writes an immutable `payslips` row with `disbursement_channel = 'off_cycle_settlement'` and nullable `payroll_run_id` (`0108_fnf_synthesized_separation_payslip.sql`).
+   - It purges duplicate draft payslips from active monthly runs, keeps exit-month wages in statutory returns (EPF ECR and ESIC), and stays excluded from regular month-end bank exports.
 
-5. **Slot-Based Half-Day Attendance**:
-   - The attendance model incorporates an explicit slot attribute (`full_day`, `first_half`, `second_half`), permitting a morning working punch and an afternoon approved leave to coexist deterministically on the same calendar date.
+5. **Slot-based half-day attendance (`0110`, `0117`, `0135`).**
+   - `attendance_entries` and `leave_requests` include `slot` (`full_day`, `first_half`, or `second_half`), with uniqueness on `(employee_id, date, slot)` (`0110_slot_based_half_day_attendance.sql`).
+   - `transition_request` is slot-aware (`0117_transition_request_slot_conflict.sql`), and half-day leave consumes `0.5` day of leave balance (`0135_half_day_weight.sql`).
 
-6. **Majority Hours Shift Rule & Configurable Sandwich Policy**:
-   - A cross-midnight work session belongs to whichever calendar date contains the majority (>50%) of worked hours for the purpose of week-off, holiday, and comp-off credit determination.
-   - Intervening week-offs and holidays during multi-day leaves are governed by a configurable `sandwich_rule_enabled` policy flag on `leave_rules`.
+6. **Majority-hours shift rule and sandwich policy (`0104`).**
+   - Cross-midnight sessions count toward the calendar date holding more than 50% of worked hours for week-off, holiday, and comp-off credit.
+   - Intervening week-offs and holidays between approved leave dates follow `leave_rules.sandwich_rule_enabled` (`0104_configurable_sandwich_rule.sql`).
 
-7. **Rolling Comp-Off Token Validity**:
-   - Earned Comp-Off credits maintain an individual 90-day validity window from the date worked. They do not carry forward across calendar year-end rollovers and are ineligible for cash encashment in separation settlements.
+7. **Rolling comp-off validity (`0109`, `0144`, `0152`, `0153`).**
+   - Comp-off credits expire after 90 days from the date worked, do not carry across year-end rollover, and are never encashable in F&F settlements.
+   - `comp_off_credits` accepts status `'expired'` (`0109_comp_off_expiry_status.sql`), and `compoff-expiry-daily` runs daily via `pg_cron` (`0144_compoff_expiry_cron.sql`).
+   - `0152_expire_stale_comp_off_credits.sql` (may not be applied in production yet) expires credits and deducts balances atomically.
+   - `0153_rollover_leave_balances.sql` (may not be applied in production yet) runs annual leave rollover in one statement.
 
-8. **Two-Tier Tax Declaration Lifecycle**:
-   - Income tax deductions transition from provisional employee self-declarations (`declared_amount`, April–December) to HR-audited documentary proofs (`verified_amount`, January–March). Unverified claims automatically drop to zero at the verification cutoff, reconciling annual TDS before financial year-end.
+8. **Two-tier tax declaration lifecycle (`0112`).**
+   - Declarations move from employee-entered figures (`declared_amount`) to HR-verified proofs (`verified_amount`, `proof_documents`, `verification_status`) before `company_profile.tax_verification_cutoff_date` (`0112_two_tier_tax_verification.sql`).
+
+## Implementation status
+
+- **Applied in:** migrations `0104`, `0105`, `0108`, `0109`, `0110`, `0112`, `0117`, `0124`, `0132`, `0135`, and `0144`, plus `0152_expire_stale_comp_off_credits.sql` (may not be applied in production yet) and `0153_rollover_leave_balances.sql` (may not be applied in production yet).

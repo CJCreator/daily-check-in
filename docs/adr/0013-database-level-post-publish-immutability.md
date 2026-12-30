@@ -1,6 +1,6 @@
-# 0013: Database-Level Post-Publish Immutability
+# 0013: Database-level post-publish immutability
 
-To guarantee that published payroll runs and employee payslips cannot be tampered with or accidentally deleted, we decided to enforce strict immutability at the PostgreSQL engine level using `BEFORE UPDATE` and `BEFORE DELETE` triggers combined with RLS restrictions, enforcing that corrections are handled solely via adjustments in subsequent payroll periods.
+We enforce payroll immutability in PostgreSQL using `BEFORE UPDATE` and `BEFORE DELETE` triggers plus RLS policies. Published runs stay locked, and corrections belong in subsequent payroll runs.
 
 ## Status
 
@@ -8,16 +8,17 @@ Accepted
 
 ## Context
 
-Prior to this decision, immutability was enforced only by TypeScript conditionals (`if (run.status !== 'draft')`) in server functions. At the PostgreSQL level, any user with the `hr_admin` role possessed unrestricted `ALL` (Insert, Update, Delete) privileges on `payslips` and `payroll_runs` regardless of status. Furthermore, `payslips` defined `ON DELETE CASCADE` from `payroll_runs`, meaning an unconstrained delete on a published run would wipe out historical employee payslips without database-level resistance.
+Previously, immutability relied on TypeScript checks (`if (run.status !== 'draft')`) inside server functions. At the database level, `hr_admin` had full `ALL` privileges on `payroll_runs` and `payslips` regardless of status. Because `payslips` referenced `payroll_runs` with `ON DELETE CASCADE`, deleting a published run wiped out historical payslips with no database guardrail.
 
-## Considered Options
+## Considered options
 
-1. **TypeScript-level validation only (Status Quo)**: Rely on server actions to reject edits. Rejected because direct database updates, migrations, compromised API credentials, or backend bugs could mutate or delete legal tax documents.
-2. **PostgreSQL RLS check only**: Add `NOT public.run_is_published(...)` to the `payslips` RLS policy. Rejected as insufficient on its own because RLS does not prevent cascading deletes or protect against backend service-role operations.
-3. **Database Engine Triggers + RLS Policy + Next-Month Adjustment Policy**: Attach PostgreSQL triggers that raise exceptions on any attempt to update or delete rows linked to published runs, paired with RLS policies, mandating that post-publish errors are corrected as adjustment line items in future payroll runs.
+1. **TypeScript checks only**: Reject mutations in server actions. Rejected because direct SQL, migrations, service-role keys, or backend bugs can bypass server actions.
+2. **RLS policies only**: Add `NOT public.run_is_published(...)` checks to `payslips` policies. Rejected because RLS does not block cascading deletes or service-role writes.
+3. **Database triggers, RLS policies, and forward adjustments**: Block unauthorized updates and deletes in PostgreSQL triggers and RLS, and record post-publish corrections as adjustments in later payroll runs.
 
 ## Consequences
 
-- PostgreSQL trigger functions on `payroll_runs` and `payslips` abort any `UPDATE` or `DELETE` when `status = 'published'` (excepting the initial `pdf_url` attachment during publishing).
-- Cascading deletes from `payroll_runs` to `payslips` are blocked once published.
-- Auditing standards are preserved: historical financial records remain immutable, and corrections are processed via explicit adjustment line items in subsequent runs.
+- PostgreSQL triggers on `payroll_runs` and `payslips` reject any `UPDATE` or `DELETE` when `status = 'published'`, except attaching the initial `pdf_url` during publishing.
+- `guard_payroll_run_transition` (migrations `0082`, `0123`, and `0145`) also protects `finalized` runs. A `finalized` run can return to `draft` only through `reopen_payroll_run()` (migration `0145`). A `published` run stays permanently locked.
+- Cascading deletes from `payroll_runs` to `payslips` are blocked once finalized or published.
+- Historical financial records remain immutable, and post-publish corrections go through adjustment line items in subsequent runs.
