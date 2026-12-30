@@ -2038,7 +2038,17 @@ export async function finalizePayrollRunCore(
   const { error } = await context.supabase.rpc("finalize_payroll_run", {
     _run_id: run.id,
   });
-  if (error) throw dbError(error, "Could not process employee salary history.");
+  if (error) {
+    // The run stopped being a draft (finalized or deleted) after it was read above.
+    if (/only a draft run/i.test(error.message))
+      throw new Error(
+        "This payroll run was changed by someone else. Reload the page and try again.",
+      );
+    throw dbError(
+      error,
+      "Could not finalize the payroll run. Reload the page and try again.",
+    );
+  }
 
   // The finalize above marked the run's claims paid in the same transaction (and wrote
   // their audit rows); only the notifications are sent here.
