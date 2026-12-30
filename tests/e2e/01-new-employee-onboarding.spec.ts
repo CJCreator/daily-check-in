@@ -66,3 +66,14 @@ test.describe("Employee: home and requests", () => {
     );
   });
 });
+
+test("HR's onboarding form asks for no salary effective date", async ({
+  page,
+}) => {
+  await authenticateAs(page, "hr_admin");
+  const screen = await openScreen(page, "/onboard", "Onboard users");
+
+  await expect(page.getByLabel("Monthly base salary (₹)")).toBeVisible();
+  await expect(page.getByLabel("Salary effective date")).toHaveCount(0);
+  screen.assertNoPageErrors();
+});

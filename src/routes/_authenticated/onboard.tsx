@@ -98,7 +98,6 @@ function OnboardPage() {
   const effectiveLocationId =
     locationId || defaultLocation(locations)?.id || "";
   const [baseSalary, setBaseSalary] = useState("");
-  const [salaryEffectiveDate, setSalaryEffectiveDate] = useState("");
   const [taxRegime, setTaxRegime] = useState<"new" | "old">("new");
   const [joinDate, setJoinDate] = useState("");
 
@@ -124,7 +123,6 @@ function OnboardPage() {
                 baseSalary: baseSalary.trim()
                   ? Number(baseSalary.trim())
                   : null,
-                salaryEffectiveDate: salaryEffectiveDate.trim() || null,
                 taxRegime,
               }
             : {}),
@@ -145,7 +143,6 @@ function OnboardPage() {
       setHrContactId("");
       setJoinDate("");
       setBaseSalary("");
-      setSalaryEffectiveDate("");
       setTaxRegime("new");
       toast.success(
         "Invitation sent. They'll set their own password from the email.",
@@ -352,7 +349,7 @@ function OnboardPage() {
               <h3 className="text-xs font-semibold text-foreground">
                 Pay and statutory setup (HR only)
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="on-salary">Monthly base salary (₹)</Label>
                   <Input
@@ -365,19 +362,7 @@ function OnboardPage() {
                     onChange={(e) => setBaseSalary(e.target.value)}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Avoids missing-salary payroll blockers.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="on-eff-date">Salary effective date</Label>
-                  <Input
-                    id="on-eff-date"
-                    type="date"
-                    value={salaryEffectiveDate}
-                    onChange={(e) => setSalaryEffectiveDate(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    When this salary starts. Separate from the join date.
+                    Paid from the join date.
                   </p>
                 </div>
                 <div className="space-y-1.5">
