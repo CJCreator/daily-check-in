@@ -1558,8 +1558,13 @@ export async function setPayslipDeductionCore(
     data.tds === undefined &&
     data.other === undefined
   ) {
-    const standardSum = pf + esi + pt + tds;
-    other = Math.max(0, round2(data.deductions - standardSum));
+    const standardSum = round2(pf + esi + pt + tds);
+    if (data.deductions < standardSum) {
+      throw new Error(
+        `The total cannot be less than the ${standardSum} of PF, ESI, Professional Tax and TDS already on this payslip.`,
+      );
+    }
+    other = round2(data.deductions - standardSum);
   }
 
   const total = round2(pf + esi + pt + tds + other);
@@ -2808,7 +2813,7 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
   for (let from = 0; ids.length > 0; from += PAGE) {
     const { data: page, error: slipErr } = await db
       .from("payslips")
-      .select("id, payroll_run_id, gross_pay, net_pay")
+      .select("id, payroll_run_id, gross_pay, net_pay, total_deductions")
       .in("payroll_run_id", ids)
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
@@ -2857,7 +2862,11 @@ export async function listRunsForConfirmCore(context: PayrollContext) {
         : null,
       employees: t.employees,
       gross: t.gross,
-      deductions: round2(t.gross - t.net),
+      deductions: round2(
+        slips
+          .filter((p) => p.payroll_run_id === r.id)
+          .reduce((sum, p) => sum + Number(p.total_deductions ?? 0), 0),
+      ),
       net: t.net,
     };
   });

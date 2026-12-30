@@ -8,6 +8,7 @@ import { formatMoney, type PayrollRun, type Payslip } from "@/lib/payroll";
 import {
   formatPeriodRange,
   type PayslipTotals,
+  totalDeductions,
   type TeamNameFn,
 } from "../helpers";
 
@@ -31,6 +32,10 @@ export function FinalizeDialog({
   teamName,
   onConfirm,
 }: Props) {
+  // What net pay adds to or takes from gross less deductions.
+  const claimsAndLines =
+    Math.round((totals.net - totals.gross + totalDeductions(totals)) * 100) /
+    100;
   return (
     <ConfirmDialog
       open={open}
@@ -66,9 +71,17 @@ export function FinalizeDialog({
         <div className="flex justify-between">
           <span className="text-muted-foreground">Total deductions</span>
           <span className="font-semibold">
-            {formatMoney(totals.gross - totals.net)}
+            {formatMoney(totalDeductions(totals))}
           </span>
         </div>
+        {claimsAndLines !== 0 && (
+          <div className="flex justify-between">
+            <span className="text-muted-foreground">
+              Claims and one-time lines
+            </span>
+            <span className="font-semibold">{formatMoney(claimsAndLines)}</span>
+          </div>
+        )}
         <div className="flex justify-between border-t pt-1.5 font-bold text-foreground">
           <span>Net pay</span>
           <span>{formatMoney(totals.net)}</span>

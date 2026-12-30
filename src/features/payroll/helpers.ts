@@ -96,6 +96,12 @@ export function computePayslipTotals(payslips: Payslip[]): PayslipTotals {
   return { gross, net, basic, hra, overtime, special, pf, esi, pt, tds, other };
 }
 
+/** The deduction columns added up. Not gross minus net, which claims and one-time lines move. */
+export function totalDeductions(totals: PayslipTotals): number {
+  const { pf, esi, pt, tds, other } = totals;
+  return Math.round((pf + esi + pt + tds + other) * 100) / 100;
+}
+
 /**
  * Builds header and data rows for the payroll register export. `oneTime` holds each employee's
  * One-Time Earning totals for the run (from oneTimeTotalsByEmployee); the three one-time columns

@@ -20,7 +20,7 @@ import {
   type PayrollRun,
   type Payslip,
 } from "@/lib/payroll";
-import type { PayslipTotals } from "../helpers";
+import { totalDeductions, type PayslipTotals } from "../helpers";
 
 /** Shape of the proration and itemised-deduction details kept in `payslips.manual_deductions`. */
 type SubPeriod = {
@@ -556,7 +556,7 @@ export function PayslipTable({
                   </>
                 )}
                 <td className="px-2 py-2 text-right font-medium tabular-nums">
-                  {formatMoney(totals.gross - totals.net)}
+                  {formatMoney(totalDeductions(totals))}
                 </td>
                 <td className="px-2 py-2 text-right font-medium tabular-nums">
                   {formatMoney(totals.net)}
@@ -782,7 +782,7 @@ export function PayslipTable({
                     Total deductions
                   </span>
                   <span className="font-medium tabular-nums">
-                    {formatMoney(totals.gross - totals.net)}
+                    {formatMoney(totalDeductions(totals))}
                   </span>
                 </div>
                 <div>
