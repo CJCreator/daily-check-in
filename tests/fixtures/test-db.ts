@@ -34,6 +34,7 @@ export interface QueryFilter {
     | "neq"
     | "in"
     | "not_in"
+    | "not_null"
     | "gte"
     | "lte"
     | "gt"
@@ -462,8 +463,12 @@ export class MockTableQuery {
     return this;
   }
 
-  /** Only `not(field, "in", "(a,b)")` is simulated: the PostgREST list form. */
+  /** `not(field, "in", "(a,b)")` (the PostgREST list form) and `not(field, "is", null)`. */
   not(field: string, op: string, val: unknown) {
+    if (op === "is" && val === null) {
+      this.filters.push({ field, op: "not_null", val });
+      return this;
+    }
     if (op !== "in")
       throw new Error(`in-memory db: not(${op}) is not simulated`);
     const ids = String(val)
@@ -638,6 +643,7 @@ export class MockTableQuery {
         return false;
       if (f.op === "not_in" && (f.val as string[]).includes(String(val)))
         return false;
+      if (f.op === "not_null" && (val ?? null) === null) return false;
       if (f.op === "gte" && !((val as number) >= (f.val as number)))
         return false;
       if (f.op === "lte" && !((val as number) <= (f.val as number)))

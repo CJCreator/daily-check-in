@@ -1,12 +1,14 @@
 import { inChunks } from "@/lib/in-chunks";
 import { isArchivedStatus } from "@/lib/fnf";
 import { currentServiceStartDate } from "@/lib/onboarding.server";
+import { formatDateIst } from "@/lib/format";
 import type { Tables } from "@/integrations/supabase/types";
 import { dbError } from "@/lib/server-utils.server";
 
 /**
  * One definition of "this payroll run is blocked": leave requests still showing
- * as applied inside the period for the run's employees, minus explicit overrides.
+ * as applied inside the period for the run's employees, minus explicit overrides,
+ * cancellations of approved leave nobody has decided, and missing salaries.
  */
 
 type Db = any;
@@ -102,7 +104,7 @@ export type RunBlocker = {
   employee_name: string;
   date: string;
   code_id: string;
-  kind: "pending_leave" | "missing_salary";
+  kind: "pending_leave" | "pending_cancellation" | "missing_salary";
   reason: string;
   suggestedAction?:
     | "override_and_proceed"
@@ -127,10 +129,61 @@ function nextStepFor(kind: RunBlocker["kind"]): {
       label: "Set the salary or record zero pay before finalizing.",
     };
   }
+  if (kind === "pending_cancellation") {
+    return {
+      action: "must_resolve_first",
+      label: "Approve or reject the cancellation in Approvals.",
+    };
+  }
   return {
     action: "contact_manager",
     label: "Waiting on the approver.",
   };
+}
+
+type WaitingCancellation = {
+  id: string;
+  employee_id: string;
+  date: string;
+  code_id: string;
+};
+
+/**
+ * Approved leave in the period that the employee asked to cancel and nobody has decided. It can't
+ * be approved once payroll is final, so the run waits. There is no override.
+ */
+export async function waitingCancellations(
+  db: Db,
+  employeeIds: string[],
+  periodStart: string,
+  periodEnd: string,
+): Promise<WaitingCancellation[]> {
+  const { data, error } = await inChunks(employeeIds, (chunk) =>
+    db
+      .from("leave_requests")
+      .select("id, employee_id, date, code_id")
+      .in("employee_id", chunk)
+      .eq("status", "approved")
+      .not("cancellation_requested_at", "is", null)
+      .gte("date", periodStart)
+      .lte("date", periodEnd),
+  );
+  if (error) throw dbError(error, "Could not load the leave cancellations.");
+  return ((data ?? []) as WaitingCancellation[]).sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+}
+
+/** Why finalize is refused, naming who and when. Null when nothing is waiting. */
+export function waitingCancellationsError(
+  waiting: WaitingCancellation[],
+  nameById: Map<string, string>,
+): string | null {
+  const [first, ...rest] = waiting;
+  if (!first) return null;
+  const name = nameById.get(first.employee_id) ?? "An employee";
+  const more = rest.length ? ` (and ${rest.length} more)` : "";
+  return `${name} asked to cancel approved leave on ${formatDateIst(first.date)} and it is still waiting${more}. Approve or reject it in Approvals, then finalize.`;
 }
 
 export async function runBlockers(
@@ -181,6 +234,13 @@ export async function runBlockers(
       .filter(Boolean),
   );
 
+  const waiting = await waitingCancellations(
+    db,
+    ids,
+    run.period_start,
+    run.period_end,
+  );
+
   const nameById = new Map(employees.map((e) => [e.id, e.name]));
   const blockers: RunBlocker[] = [];
   const toStep = (kind: RunBlocker["kind"]) => {
@@ -201,6 +261,19 @@ export async function runBlockers(
         ...toStep("pending_leave"),
       });
     }
+  }
+
+  for (const r of waiting) {
+    blockers.push({
+      id: r.id,
+      employee_id: r.employee_id,
+      employee_name: nameById.get(r.employee_id) ?? "—",
+      date: r.date,
+      code_id: r.code_id,
+      kind: "pending_cancellation",
+      reason: `Cancellation of leave on ${formatDateIst(r.date)} is waiting`,
+      ...toStep("pending_cancellation"),
+    });
   }
 
   for (const e of employees) {

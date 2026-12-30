@@ -18,8 +18,8 @@ export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
         {plural(blockers.length, "item")} to sort out before calculation
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Resolve pending leave requests or missing employee salaries, or
-        authorize an override.
+        Resolve pending leave requests, leave cancellations or missing employee
+        salaries. Pending leave and missing salaries can also be overridden.
       </p>
       <ul className="mt-3 space-y-2">
         {blockers.map((blocker) => (
@@ -64,6 +64,13 @@ export function BlockersPanel({ blockers, overrideSalary, forceLop }: Props) {
                   Edit in People
                 </Link>
               </div>
+            ) : blocker.kind === "pending_cancellation" ? (
+              <Link
+                to="/approvals"
+                className="text-xs text-primary underline hover:text-primary/80"
+              >
+                Open Approvals
+              </Link>
             ) : (
               <Button
                 variant="outline"

@@ -15,9 +15,16 @@ export const Route = createFileRoute("/api/public/cron/approval-timeouts")({
           label: "approval timeout",
         },
         handler: async (supabaseAdmin) => {
-          const { sweepApprovalTimeouts } =
+          const { sweepApprovalTimeouts, remindWaitingCancellations } =
             await import("@/lib/chain-flow.server");
-          const advanced = await sweepApprovalTimeouts(supabaseAdmin);
+          // Both always run: a failure in one must not stop the other, and is still raised.
+          const [sweep, reminders] = await Promise.allSettled([
+            sweepApprovalTimeouts(supabaseAdmin),
+            remindWaitingCancellations(supabaseAdmin),
+          ]);
+          if (sweep.status === "rejected") throw sweep.reason;
+          if (reminders.status === "rejected") throw reminders.reason;
+          const advanced = sweep.value;
           return { itemsProcessed: advanced, body: { advanced } };
         },
       }),

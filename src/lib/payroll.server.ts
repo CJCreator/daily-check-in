@@ -587,6 +587,9 @@ async function calculatePayrollRunBody(
     const leaveBlockers = blockers.filter(
       (b: any) => b.kind === "pending_leave",
     );
+    const cancellationBlockers = blockers.filter(
+      (b: any) => b.kind === "pending_cancellation",
+    );
     const salaryBlockers = blockers.filter(
       (b: any) => b.kind === "missing_salary",
     );
@@ -594,6 +597,11 @@ async function calculatePayrollRunBody(
     if (leaveBlockers.length > 0) {
       messages.push(
         `${leaveBlockers.length} leave request(s) awaiting approval.`,
+      );
+    }
+    if (cancellationBlockers.length > 0) {
+      messages.push(
+        `${cancellationBlockers.length} leave cancellation(s) awaiting a decision.`,
       );
     }
     if (salaryBlockers.length > 0) {
@@ -1728,6 +1736,19 @@ export async function finalizePayrollRunCore(
       })),
     );
     if (unconfirmedProblem) throw new Error(unconfirmedProblem);
+
+    const { waitingCancellations, waitingCancellationsError } =
+      await import("@/lib/blockers.server");
+    const cancellationProblem = waitingCancellationsError(
+      await waitingCancellations(
+        db,
+        employees.map((e) => e.id),
+        run.period_start,
+        run.period_end,
+      ),
+      nameById,
+    );
+    if (cancellationProblem) throw new Error(cancellationProblem);
 
     const { data: modifiedAttendance, error: modifiedErr } = await inChunks(
       employees.map((e) => e.id),

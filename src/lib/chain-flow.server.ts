@@ -703,6 +703,91 @@ async function handleStalledStage(
 }
 
 /**
+ * A cancellation of approved leave that nobody has decided holds payroll for that month, so its
+ * approvers are told again every FINAL_STAGE_ESCALATION_DAYS days until it is decided. The notice
+ * is the one sent when the cancellation was asked for, which also serves as the record of the last
+ * time they were told. Throws after trying every one of them when any could not be handled.
+ */
+export async function remindWaitingCancellations(db: Db): Promise<void> {
+  let failed = 0;
+  let firstError: unknown = null;
+  try {
+    const waiting = await fetchAll<any>((from, to) =>
+      db
+        .from("leave_requests")
+        .select("id, employee_id, date, chain_id")
+        .eq("status", "approved")
+        .not("cancellation_requested_at", "is", null)
+        .order("id")
+        .range(from, to),
+    );
+    const since = new Date(
+      Date.now() - FINAL_STAGE_ESCALATION_DAYS * DAY_MS,
+    ).toISOString();
+    const { notify, stageApproverUserIds, usersWithRole } =
+      await import("@/lib/notify.server");
+
+    for (const request of waiting) {
+      try {
+        const { data: told, error } = await db
+          .from("notifications")
+          .select("id")
+          .eq("type", "cancellation_requested")
+          .eq("related_entity_id", request.id)
+          .gte("created_at", since)
+          .limit(1);
+        if (error) throw dbError(error, "Could not load notifications.");
+        if (told && told.length > 0) continue;
+
+        // Anyone who could act on a stage of the request's chain may decide the cancellation.
+        const stages = request.chain_id
+          ? await loadStages(db, request.chain_id)
+          : [];
+        const userIds = new Set<string>(
+          stages.length === 0 ? await usersWithRole(db, "hr_admin") : [],
+        );
+        for (const stage of stages) {
+          for (const id of await stageApproverUserIds(
+            db,
+            stage,
+            request.employee_id,
+          )) {
+            userIds.add(id);
+          }
+        }
+        const sent = await notify(
+          db,
+          [...userIds].map((userId) => ({
+            userId,
+            type: "cancellation_requested",
+            entityType: "leave_request",
+            entityId: request.id,
+            message: `A cancellation of the approved leave on ${request.date} is still waiting. Review it in Approvals. Payroll for that month can't be finalized until it is decided.`,
+          })),
+        );
+        if (!sent) throw new Error("A cancellation reminder was not saved.");
+      } catch (err) {
+        failed += 1;
+        firstError ??= err;
+        console.error(
+          `Failed to remind about cancellation ${request.id}:`,
+          err,
+        );
+      }
+    }
+  } catch (err) {
+    failed += 1;
+    firstError ??= err;
+    console.error("Failed to load waiting leave cancellations:", err);
+  }
+  if (failed > 0) {
+    const detail =
+      firstError instanceof Error ? firstError.message : String(firstError);
+    throw new Error(`Cancellation reminders: ${failed} failed. ${detail}`);
+  }
+}
+
+/**
  * The Approval Sweep. Each timeout step is one call to transition_request,
  * which only moves a stage that is overdue, has a timeout and is not the final
  * stage. Before calling it, the sweep escalates to HR Admin anything that
