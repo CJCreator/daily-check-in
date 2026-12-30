@@ -2,7 +2,8 @@
  * Issues 27, 28, 31 and 32: the nightly leave credit and the year-end carry, run
  * night after night on a real Postgres through the real app code. Every case rolls back.
  */
-import { describe, expect, setSystemTime, test } from "bun:test";
+import * as bunTest from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type postgres from "postgres";
 import { testDbUrl } from "../fixtures/real-db";
 import {
@@ -12,6 +13,11 @@ import {
   rolloverAnnualBalances,
 } from "@/lib/leave-balance.server";
 import { skipWithoutDb } from "./skip-guard";
+
+// The local bun:test declarations omit setSystemTime, which Bun exports at runtime.
+const { setSystemTime } = bunTest as typeof bunTest & {
+  setSystemTime: (now?: Date | number) => void;
+};
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Tx = postgres.TransactionSql;

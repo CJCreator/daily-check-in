@@ -1125,7 +1125,16 @@ async function markMonthsCredited(
   db: Db,
   typed: TypedBalance[],
 ): Promise<void> {
-  const rows = new Map<string, Record<string, unknown>>();
+  const rows = new Map<
+    string,
+    {
+      employee_id: string;
+      code_id: string;
+      year: number;
+      month: number;
+      amount: number;
+    }
+  >();
   for (const t of typed) {
     const ist = new Date(t.at.getTime() + 330 * 60_000);
     const [year, month] = [ist.getUTCFullYear(), ist.getUTCMonth() + 1];
