@@ -50,6 +50,7 @@ export const NOTIFICATION_LINK: Record<string, string> = {
   onboarding_task_overdue_own: "/profile",
   retention_report: "/data-retention",
   announcement: "/notifications",
+  tax_proof_checked: "/tax-declaration",
   leave_carry_forward_changed: "/policies",
   fnf_overdue: "/employees/offboarding",
 };
@@ -61,7 +62,7 @@ interface NotificationDestination {
 }
 
 /**
- * Maps every notification type to its exact entity destination.
+ * Maps every notification type to its destination. An id is added only where the page reads it.
  * Safely falls back if entity id is stale, deleted, or missing,
  * and ensures employee identifiers are not mixed into leave request/run fields.
  */
@@ -73,21 +74,6 @@ export function getNotificationDestination(
   const hasId = Boolean(entityId && entityId.length > 0);
 
   switch (item.type) {
-    case "request_stage":
-    case "request_approved":
-    case "request_rejected":
-    case "cancellation_approved":
-    case "cancellation_rejected": {
-      if (hasId && entityType === "leave_request") {
-        return {
-          to: "/requests",
-          search: { id: entityId! },
-          href: `/requests?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/requests", href: "/requests" };
-    }
-
     case "approval_waiting":
     case "approval_escalated":
     case "cancellation_requested":
@@ -102,41 +88,19 @@ export function getNotificationDestination(
       ) {
         return {
           to: "/approvals",
-          search: { id: entityId! },
-          href: `/approvals?id=${encodeURIComponent(entityId!)}`,
+          search: { request: entityId! },
+          href: `/approvals?request=${encodeURIComponent(entityId!)}`,
         };
       }
       return { to: "/approvals", href: "/approvals" };
-    }
-
-    case "payslip_published": {
-      if (hasId && (entityType === "payslip" || entityType === "payroll_run")) {
-        return {
-          to: "/my-payslips",
-          search: { id: entityId! },
-          href: `/my-payslips?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/my-payslips", href: "/my-payslips" };
-    }
-
-    case "payroll_ready": {
-      if (hasId && entityType === "payroll_run") {
-        return {
-          to: "/payroll-runs",
-          search: { id: entityId! },
-          href: `/payroll-runs?id=${encodeURIComponent(entityId!)}`,
-        };
-      }
-      return { to: "/payroll-runs", href: "/payroll-runs" };
     }
 
     case "account_first_login": {
       if (hasId && entityType === "employee") {
         return {
           to: "/employees",
-          search: { id: entityId! },
-          href: `/employees?id=${encodeURIComponent(entityId!)}`,
+          search: { employee: entityId! },
+          href: `/employees?employee=${encodeURIComponent(entityId!)}`,
         };
       }
       return { to: "/employees", href: "/employees" };
