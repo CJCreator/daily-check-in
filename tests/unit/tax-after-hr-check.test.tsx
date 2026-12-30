@@ -13,6 +13,7 @@ import {
 } from "@/lib/tax-declarations";
 import {
   handleSaveTaxDeclaration,
+  handleUploadTaxProof,
   handleVerifyTaxDeclaration,
   rowToDeclaration,
   verifyInput,
@@ -191,5 +192,29 @@ describe("HR saving from an older copy of the form", () => {
     await save(client, claims({ section_80c: 150000 }));
     await seen(client, row().updated_at as string);
     expect(read().verification_status).toBe("verified");
+  });
+});
+
+describe("a new proof on a checked form", () => {
+  it("shows HR that it changed, and leaves approvals and pay alone", async () => {
+    const { client, row, read } = await world();
+    await check(client);
+    const before = april(read());
+    await handleUploadTaxProof(
+      client,
+      "emp-1",
+      {
+        financialYear: FY,
+        section: "section_80c",
+        fileName: "lic.pdf",
+        fileUrl: "emp-1/lic.pdf",
+        amount: 150000,
+      },
+      "2026-12-30",
+    );
+    expect(read().changed_after_check).toBe(true);
+    expect(row().verification_status).toBe("verified");
+    expect(read().annual_rent_paid_verified).toBe(480000);
+    expect(april(read())).toEqual(before);
   });
 });

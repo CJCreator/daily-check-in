@@ -572,6 +572,9 @@ export async function handleUploadTaxProof(
       .from("employee_tax_declarations")
       .update({
         proof_documents: updatedDocs,
+        // A proof HR has not seen: a checked form shows as changed until they check again.
+        verified_by: null,
+        verified_at: null,
         updated_at: new Date().toISOString(),
       })
       .eq("id", decl.id);
