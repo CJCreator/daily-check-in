@@ -1202,6 +1202,11 @@ export function computePayslip(input: {
    * at least one and no day is worked or paid leave, the salary is 0 (ADR 0031).
    */
   workingDates?: readonly string[];
+  /**
+   * For someone employed for part of an "actual working days" period: pay only the working days,
+   * because the day rate is salary over working days and paid week offs would be on top of that.
+   */
+  payWorkingDaysOnly?: boolean | undefined;
   /** Work sessions in the period from which approved overtime hours are calculated. */
   workSessions?: WorkSession[];
   /** Directly passed overtime hours (overrides workSessions computation if provided). */
@@ -1274,6 +1279,17 @@ export function computePayslip(input: {
     rule.standard_days_per_period === 30 &&
     rule.pay_divisor_strategy !== "actual_calendar_days" &&
     rule.pay_divisor_strategy !== "actual_working_days";
+  const byWorkingDays =
+    !isFullPeriod &&
+    rule.pay_divisor_strategy === "actual_working_days" &&
+    input.payWorkingDaysOnly === true &&
+    input.workingDates !== undefined;
+  /** The days paid for between `from` and `to`: all payable ones, or just the working days. */
+  const paidDays = (payableDays: number, lost: number, from = "", to = "9") => {
+    if (!byWorkingDays) return payableDays;
+    const working = input.workingDates!.filter((d) => d >= from && d <= to);
+    return Math.max(0, Math.min(payableDays, round2(working.length - lost)));
+  };
   let earnedBaseSalary: number;
   let baseSalary: number;
   let lossOfPay: number;
@@ -1436,7 +1452,12 @@ export function computePayslip(input: {
         spLopDays = round2(Number(input.subPeriodLop[i]));
       }
 
-      const spPayable = Math.max(0, round2(subScopedDays - spLopDays));
+      const spPayable = paidDays(
+        Math.max(0, round2(subScopedDays - spLopDays)),
+        spLopDays,
+        sp.startDate,
+        sp.endDate,
+      );
       const dailyRate = round2(sp.baseSalary / Math.max(1, divisor));
       const lopDeduction = round2(spLopDays * dailyRate);
 
@@ -1562,7 +1583,10 @@ export function computePayslip(input: {
     );
 
     lossOfPay = round2(absentDays + casualExcess + lateLop);
-    payable = Math.max(0, round2(input.scopedDays - lossOfPay));
+    payable = paidDays(
+      Math.max(0, round2(input.scopedDays - lossOfPay)),
+      lossOfPay,
+    );
 
     baseSalary = round2(input.baseSalary || 0);
     const perDay = baseSalary / Math.max(1, divisor);
