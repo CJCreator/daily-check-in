@@ -33,6 +33,9 @@ AS $$
           AND ur.user_id <> o.user_id
           AND e.active
           AND e.status = 'active'
+          -- Someone past their last working day has left, even while the settlement is open.
+          AND COALESCE(e.last_working_day, e.exit_date, 'infinity'::date)
+              >= (now() AT TIME ZONE 'Asia/Kolkata')::date
           AND public.has_role(ur.user_id, 'hr_admin')
       )
   );
