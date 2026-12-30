@@ -310,6 +310,18 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       });
     });
 
+    test("the failed notice log is trimmed after 90 days (item 64)", async () => {
+      const left = await asRole("service_role", async (tx, f) => {
+        await tx`INSERT INTO public.system_events (kind, detail, created_at) VALUES
+                 ('cliq_not_sent', 'old', now() - interval '100 days'),
+                 ('cliq_not_sent', 'recent', now() - interval '10 days')`;
+        await tx`SELECT public.retention_run('dry_run', ${f.userId})`;
+        await tx`SELECT public.retention_run('execute', ${f.userId})`;
+        return tx`SELECT detail FROM public.system_events`;
+      });
+      expect(left.map((r: { detail: string }) => r.detail)).toEqual(["recent"]);
+    });
+
     describe("dry run then purge", () => {
       test("a purge is refused without a fresh dry run", async () => {
         await expect(
