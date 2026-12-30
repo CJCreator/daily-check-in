@@ -213,6 +213,8 @@ type SnapshotCompanyProfile = {
   signatory_name: string | null;
   signatory_designation: string | null;
   payslip_disclaimer: string | null;
+  logo_url: string | null;
+  logo_pdf_url: string | null;
 };
 
 export type RuleSnapshot = {
@@ -445,6 +447,25 @@ export function buildCompanyProfileSnapshot(
     signatory_name: cp.signatory_name ?? null,
     signatory_designation: cp.signatory_designation ?? null,
     payslip_disclaimer: cp.payslip_disclaimer ?? null,
+    logo_url: cp.logo_url ?? null,
+    logo_pdf_url: cp.logo_pdf_url ?? null,
+  };
+}
+
+/**
+ * The company profile a run's payslips are printed with: what the run froze, or today's profile
+ * for a run that froze none. Runs frozen before the logo was kept take today's logo.
+ */
+export function payslipProfile<T extends Record<string, unknown>>(
+  frozen: T | null | undefined,
+  live: T | null | undefined,
+): T | null | undefined {
+  if (frozen === undefined) return live;
+  if (frozen === null || "logo_url" in frozen) return frozen;
+  return {
+    ...frozen,
+    logo_url: live?.logo_url ?? null,
+    logo_pdf_url: live?.logo_pdf_url ?? null,
   };
 }
 

@@ -13,6 +13,7 @@ import {
 import {
   buildCodeTreatmentsSnapshot,
   buildCompanyProfileSnapshot,
+  payslipProfile,
   buildLeaveRulesSnapshot,
   buildSnapshot,
   computePeriodForMonth,
@@ -2918,7 +2919,7 @@ export async function publishPayrollRunCore(
   // never changes an already-created run's payslip PDFs. Runs created
   // before this snapshot field existed fall back to the live profile.
   const snapshotProfile = (run.rule_snapshot as any)?.companyProfile;
-  const profile = snapshotProfile !== undefined ? snapshotProfile : liveProfile;
+  const profile = payslipProfile(snapshotProfile, liveProfile);
   const teamById = new Map(
     ((teams ?? []) as any[]).map((t) => [t.id as string, t.name as string]),
   );
