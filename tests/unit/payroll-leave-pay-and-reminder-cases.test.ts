@@ -316,3 +316,28 @@ describe("item 58: a waiting cancellation on a route with no steps", () => {
     ]);
   });
 });
+
+describe("leave asked for on a day HR then marked worked", () => {
+  // One day earned, one Casual Leave marked on 30 April, an approved request on a day now Present.
+  const world = (requested: string) => {
+    const db = payrollWorld({ from: "2026-04-01", to: "2026-04-30" });
+    markDays(db, "2026-04-01", "2026-04-29");
+    entry(db, "2026-04-30", "c-cl");
+    balance(db, 2026, 1, []);
+    request(db, requested);
+    return db;
+  };
+
+  it("does not dock the leave taken later in the same month", async () => {
+    expect(await pay(world("2026-04-10"))).toMatchObject({
+      unpaid: 0,
+      gross: 60000,
+    });
+  });
+
+  it("does not dock the next month's leave", async () => {
+    const db = world("2026-03-10");
+    entry(db, "2026-03-10", "c-p");
+    expect(await pay(db)).toMatchObject({ unpaid: 0, gross: 60000 });
+  });
+});

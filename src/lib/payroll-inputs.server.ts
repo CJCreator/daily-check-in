@@ -37,6 +37,7 @@ type LeavePools = Map<
  * Each leave code's pool for the year as it stood on `asOf`. Days used are counted from approved
  * leave requests and from leave marked straight onto attendance, dated on or before `asOf` (not
  * leave_balances.used_days, a whole-year total that also holds leave approved for later months).
+ * A requested day (or half) that attendance says was worked uses nothing.
  * Days earned leave out monthly and comp-off credits for later dates; a balance HR typed in has no
  * date and always counts. Before `from`, the period's first day, leave counts as used only up to
  * what had been earned by then: a day already taken as Loss of Pay does not use up later credits. Codes are the ones that draw on casual-leave-category days.
@@ -160,10 +161,24 @@ export async function loadLeavePools(
       return weight;
     };
 
+    const requests = await readDatedLeave("leave_requests");
+    const workedOn = await loadWorkedSlots(db, {
+      codes,
+      codeTreatmentMap,
+      dates: [...new Set(requests.map((r) => r.date))],
+      employeeIds,
+    });
     const requested = new Map<string, { slot: string; weight: number }[]>();
-    for (const row of await readDatedLeave("leave_requests")) {
+    for (const row of requests) {
       const weight = weightOf(row);
-      countUse(row, weight);
+      const worked = workedOn.get(`${row.employee_id}|${row.date}`);
+      let free = 1;
+      if (worked) {
+        free -= worked.reduce((sum, w) => sum + w.weight, 0);
+        const half = row.slot && row.slot !== "full_day" ? row.slot : null;
+        if (half && worked.some((w) => w.slot === half)) free = 0;
+      }
+      countUse(row, Math.max(0, Math.min(weight, free)));
       const day = `${row.employee_id}|${row.date}`;
       const slots = requested.get(day) ?? [];
       slots.push({ slot: row.slot ?? "full_day", weight });
@@ -221,6 +236,55 @@ export async function loadLeavePools(
   }
 
   return { pools, shortCodeById };
+}
+
+/** Per employee and date, the approved attendance that says they worked, and how much of the day. */
+async function loadWorkedSlots(
+  db: AdminClient,
+  args: {
+    codes: readonly CodeRow[];
+    codeTreatmentMap: CodeTreatmentMap;
+    dates: readonly string[];
+    employeeIds?: readonly string[] | undefined;
+  },
+) {
+  const { codes, codeTreatmentMap, dates, employeeIds } = args;
+  const weightById = new Map(
+    codes
+      .filter(
+        (c) => codeTreatmentMap[c.short_code]?.treatment === "paid_working",
+      )
+      .map((c) => [c.id, Number(c.day_weight ?? 1)]),
+  );
+  const out = new Map<string, { slot: string; weight: number }[]>();
+  if (weightById.size === 0 || dates.length === 0) return out;
+  const rows = await fetchAll<{
+    employee_id: string;
+    date: string;
+    code_id: string;
+    slot?: string | null;
+  }>((rangeFrom, rangeTo) => {
+    let q = db
+      .from("attendance_entries")
+      .select("employee_id, date, code_id, slot")
+      .in("code_id", [...weightById.keys()])
+      .in("date", [...dates])
+      .eq("approval_state", "approved");
+    if (employeeIds) q = q.in("employee_id", [...employeeIds]);
+    return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
+  });
+  for (const row of rows) {
+    const key = `${row.employee_id}|${row.date}`;
+    const list = out.get(key) ?? [];
+    const slot = row.slot ?? "full_day";
+    const weight = weightById.get(row.code_id) ?? 1;
+    list.push({
+      slot,
+      weight: slot === "full_day" ? weight : Math.min(0.5, weight),
+    });
+    out.set(key, list);
+  }
+  return out;
 }
 
 /** The last day of each pay month of the year before the period that starts on `from`. */

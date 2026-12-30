@@ -12,8 +12,15 @@ import {
 } from "@/lib/payroll-inputs.server";
 
 const CL = "code-cl";
-const CODES = [{ id: CL, short_code: "CL", day_weight: 1 }];
-const TREATMENTS = { CL: { treatment: "leave_deduction" as const } };
+const P = "code-p";
+const CODES = [
+  { id: CL, short_code: "CL", day_weight: 1 },
+  { id: P, short_code: "P", day_weight: 1 },
+];
+const TREATMENTS = {
+  CL: { treatment: "leave_deduction" as const },
+  P: { treatment: "paid_working" as const },
+};
 
 let db: InMemoryTestDatabase;
 let nextId = 0;
@@ -272,5 +279,47 @@ describe("a credit the yearly limit may have swallowed", () => {
     });
 
     expect((await pool("2026-11-30"))?.totalEarned).toBe(12);
+  });
+});
+
+const worked = (date: string, slot = "full_day") => {
+  marked(date, slot);
+  db.tables.attendance_entries.at(-1).code_id = P;
+};
+
+describe("a requested day that attendance says was worked", () => {
+  it("uses no leave, whether the whole day or the requested half", async () => {
+    balance(10);
+    request("2026-02-02");
+    worked("2026-02-02");
+    request("2026-02-03", "first_half");
+    worked("2026-02-03", "first_half");
+    request("2026-03-04", "second_half");
+    worked("2026-03-04");
+
+    expect((await pool("2026-03-31"))?.used).toBe(0);
+  });
+
+  it("uses half a day when half was worked and half was leave", async () => {
+    balance(10);
+    request("2026-02-02");
+    worked("2026-02-02", "first_half");
+    request("2026-02-03");
+    worked("2026-02-03", "first_half");
+    marked("2026-02-03", "second_half");
+    request("2026-02-04", "first_half");
+    worked("2026-02-04", "second_half");
+
+    expect((await pool("2026-02-28"))?.used).toBe(1.5);
+  });
+
+  it("still counts a request with no attendance, or unapproved attendance", async () => {
+    balance(10);
+    request("2026-02-02");
+    request("2026-02-03");
+    worked("2026-02-03");
+    db.tables.attendance_entries.at(-1).approval_state = "applied";
+
+    expect((await pool("2026-02-28"))?.used).toBe(2);
   });
 });
