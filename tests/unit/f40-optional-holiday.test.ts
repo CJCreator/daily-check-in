@@ -224,3 +224,47 @@ describe("F40: optional holiday claims go through approval and a configurable qu
     ).rejects.toThrow(/payslip has already been generated/i);
   });
 });
+
+describe("a cancelled optional holiday gives the quota back (issue 35)", () => {
+  afterEach(() => setSystemTime());
+
+  it("is counted neither when listing claims nor when claiming again", async () => {
+    setSystemTime(new Date("2026-10-01T06:00:00.000Z"));
+    const db = new InMemoryTestDatabase();
+    await seedDatabase(db);
+    const context = {
+      supabase: db.createClient() as any,
+      userId: TEST_IDS.users.employee,
+    };
+    db.tables.company_holidays = [
+      {
+        id: OPT_HOLIDAY_ID,
+        name: "Floating Festival",
+        date: OPT_HOLIDAY_DATE,
+        is_optional: true,
+        year: 2026,
+      },
+    ];
+    db.tables.app_config = [
+      {
+        key: "optional_holiday_leave_code_id",
+        value: TEST_IDS.codes.requiresApproval,
+      },
+    ];
+    await claimOptionalHolidayCore({ holidayId: OPT_HOLIDAY_ID, context });
+    db.tables.leave_requests[db.tables.leave_requests.length - 1]!.status =
+      "cancelled";
+    db.tables.attendance_entries = [];
+
+    const claims = await getMyOptionalHolidayClaimsCore({
+      year: 2026,
+      context,
+    });
+    expect(claims.claimedDates).toEqual([]);
+    const again = await claimOptionalHolidayCore({
+      holidayId: OPT_HOLIDAY_ID,
+      context,
+    });
+    expect(again.ok).toBe(true);
+  });
+});

@@ -576,7 +576,8 @@ export async function claimOptionalHolidayCore({
     (r) =>
       isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
-      r.status !== "withdrawn",
+      r.status !== "withdrawn" &&
+      r.status !== "cancelled",
   );
 
   if (claims.some((r) => r.date === holiday.date)) {
@@ -650,7 +651,8 @@ export async function getMyOptionalHolidayClaimsCore({
     (r) =>
       isOptionalHolidayClaimNote(r.note) &&
       r.status !== "rejected" &&
-      r.status !== "withdrawn",
+      r.status !== "withdrawn" &&
+      r.status !== "cancelled",
   );
   const claimedDates = active.map((r) => r.date);
   const remainingQuota = Math.max(0, quota - claimedDates.length);
