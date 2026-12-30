@@ -2,6 +2,7 @@ import { StatusChip, type StatusTone } from "@/components/StatusChip";
 import { scopeLeaveBalancesToEmployee } from "@/lib/data";
 import { formatDateIst } from "@/lib/format";
 import {
+  compOffLastDay,
   summarizeLeaveBalances,
   type LeaveBalanceLine,
 } from "@/lib/leave-balance-summary";
@@ -91,42 +92,47 @@ export function LeaveBalanceSummary({
           <div className="flex items-center justify-between text-xs font-semibold text-foreground">
             <span>Expiring comp-off tokens</span>
             <span className="text-xs font-normal text-muted-foreground">
-              90-day rolling validity
+              Up to 90 days, ends 31 December
             </span>
           </div>
           <ul className="mt-1.5 space-y-1 text-xs">
-            {tokens.map((token) => (
-              <li
-                key={token.id}
-                className="flex items-center justify-between rounded bg-muted/40 px-2 py-1 text-xs"
-              >
-                <span>
-                  Worked:{" "}
-                  <strong className="text-foreground">
-                    {formatDateIst(token.date)}
-                  </strong>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  {token.status === "expired" ? (
-                    <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive-text">
-                      Expired {formatDateIst(token.expires_on)}
-                    </span>
-                  ) : token.status === "pending" ? (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                      Pending (expires{" "}
-                      {token.expires_on
-                        ? formatDateIst(token.expires_on)
-                        : "in 90 days"}
-                      )
-                    </span>
-                  ) : (
-                    <span className="rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
-                      Expires {formatDateIst(token.expires_on)}
-                    </span>
-                  )}
-                </span>
-              </li>
-            ))}
+            {tokens
+              .map((t) => ({
+                ...t,
+                expires_on: compOffLastDay(t.date, t.expires_on),
+              }))
+              .map((token) => (
+                <li
+                  key={token.id}
+                  className="flex items-center justify-between rounded bg-muted/40 px-2 py-1 text-xs"
+                >
+                  <span>
+                    Worked:{" "}
+                    <strong className="text-foreground">
+                      {formatDateIst(token.date)}
+                    </strong>
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    {token.status === "expired" ? (
+                      <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive-text">
+                        Expired {formatDateIst(token.expires_on)}
+                      </span>
+                    ) : token.status === "pending" ? (
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                        Pending (expires{" "}
+                        {token.expires_on
+                          ? formatDateIst(token.expires_on)
+                          : "in 90 days"}
+                        )
+                      </span>
+                    ) : (
+                      <span className="rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning-text">
+                        Expires {formatDateIst(token.expires_on)}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
           </ul>
         </div>
       )}

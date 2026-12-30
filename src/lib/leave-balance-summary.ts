@@ -70,3 +70,13 @@ export function ownLeaveBalanceDays(
     Number(row.used_days ?? 0)
   );
 }
+
+/** Comp-off lapses with the leave year, so its last day is never later than 31 December. */
+export function compOffLastDay(
+  workedOn: string,
+  expiresOn: string | null,
+): string | null {
+  if (!expiresOn) return null;
+  const yearEnd = `${workedOn.slice(0, 4)}-12-31`;
+  return expiresOn < yearEnd ? expiresOn : yearEnd;
+}

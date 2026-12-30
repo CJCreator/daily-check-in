@@ -3,6 +3,7 @@ import { Inbox } from "lucide-react";
 
 import { QueryState } from "@/components/QueryState";
 import { Button } from "@/components/ui/button";
+import { compOffLastDay } from "@/lib/leave-balance-summary";
 
 import type { ApprovalsActions } from "../hooks/useApprovalsActions";
 import type { ApprovalsData } from "../hooks/useApprovalsData";
@@ -62,7 +63,9 @@ export function CompOffCreditsSection({
                       {credit.worked_minutes ?? 0} min worked
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      Expires {credit.expires_on ?? "not set"}
+                      Expires{" "}
+                      {compOffLastDay(credit.date, credit.expires_on) ??
+                        "not set"}
                       {expired ? " (expired)" : ""}
                     </span>
                     <div className="ml-auto flex gap-1.5">

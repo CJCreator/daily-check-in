@@ -416,7 +416,8 @@ describe("Ticket 09: Rolling 90-Day Comp-Off Token Validity & Encashment Ineligi
       expect(html).toContain("10 Apr 2026");
       expect(html).toContain("9 Jul 2026");
       expect(html).toContain("1 Nov 2025");
-      expect(html).toContain("30 Jan 2026");
+      // Comp-off ends with the leave year (issue 36), not on the 90th day.
+      expect(html).toContain("31 Dec 2025");
     });
   });
 });
