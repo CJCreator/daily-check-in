@@ -375,6 +375,46 @@ describe("a salary editor's bank change waits for a second approver", () => {
     expect(tables.bank_detail_changes[0].status).toBe("pending");
   });
 
+  test("details that cannot be put back leave a trace, without bank numbers (item 117)", async () => {
+    const { db, tables } = seed();
+    await saveAsha(db, tables, savePayload(NEW_BANK), true, HR_A);
+    const changeId = String(tables.bank_detail_changes[0].id);
+    let broken = false;
+    const down = { data: null, error: { code: "08006", message: "db down" } };
+    const flaky = {
+      from: (table: string) =>
+        broken && table === "employees"
+          ? { update: () => ({ eq: async () => down }) }
+          : db.from(table),
+    };
+    const written: { action: string; metadata?: unknown }[] = [];
+    const failingOnce = async (
+      _db: unknown,
+      entry: { action: string; metadata?: unknown },
+    ) => {
+      if (!broken) {
+        broken = true;
+        throw new Error("audit refused");
+      }
+      written.push(entry);
+    };
+
+    await expect(
+      approveBankDetailChange(
+        flaky,
+        { changeId, approverUserId: HR_B },
+        failingOnce,
+      ),
+    ).rejects.toThrow("audit refused");
+
+    expect(written.map((e) => e.action)).toEqual([
+      "bank_detail_change_undo_failed",
+    ]);
+    expect(JSON.stringify(written)).not.toContain(NEW_BANK.bank_account_number);
+    // The new details are still on the employee, so the request must not reopen as pending.
+    expect(tables.bank_detail_changes[0].status).toBe("approved");
+  });
+
   test("a rejected change never applies", async () => {
     audits.length = 0;
     const { db, tables } = seed();

@@ -15,6 +15,7 @@
  */
 import {
   recordCriticalAudit,
+  undoStep,
   type AuditWriter,
 } from "@/lib/audit-events.server";
 import { recordAuditLog } from "@/lib/security";
@@ -209,7 +210,12 @@ export async function requestBankDetailChange(
     );
   } catch (err) {
     // No audit row, no pending change.
-    await db.from(BANK_CHANGE_TABLE).delete().eq("id", data.id);
+    await undoStep(
+      db,
+      undoTrace(input.requestedBy, input.employeeId, data.id, "remove_request"),
+      () => db.from(BANK_CHANGE_TABLE).delete().eq("id", data.id),
+      write,
+    );
     throw err;
   }
   return { id: data.id };
@@ -265,17 +271,43 @@ async function claim(
   return Array.isArray(data) && data.length > 0;
 }
 
-async function unclaim(db: Db, changeId: string): Promise<void> {
-  await db
-    .from(BANK_CHANGE_TABLE)
-    .update({
-      status: "pending",
-      decided_by: null,
-      decided_at: null,
-      decision_note: null,
-    })
-    .eq("id", changeId)
-    .eq("status", "approved");
+function undoTrace(
+  actorUserId: string,
+  employeeId: string,
+  changeId: string,
+  step: "remove_request" | "reopen_request" | "restore_details",
+) {
+  return {
+    actorUserId,
+    action: "bank_detail_change_undo_failed",
+    entityType: "employees",
+    entityId: employeeId,
+    metadata: { employeeId, changeId, step },
+  };
+}
+
+async function unclaim(
+  db: Db,
+  change: { id: string; employee_id: string },
+  actorUserId: string,
+  write: AuditWriter,
+): Promise<void> {
+  await undoStep(
+    db,
+    undoTrace(actorUserId, change.employee_id, change.id, "reopen_request"),
+    () =>
+      db
+        .from(BANK_CHANGE_TABLE)
+        .update({
+          status: "pending",
+          decided_by: null,
+          decided_at: null,
+          decision_note: null,
+        })
+        .eq("id", change.id)
+        .eq("status", "approved"),
+    write,
+  );
 }
 
 /**
@@ -316,7 +348,7 @@ export async function approveBankDetailChange(
     .update(next)
     .eq("id", change.employee_id);
   if (applyError) {
-    await unclaim(db, change.id);
+    await unclaim(db, change, input.approverUserId, write);
     throw dbError(applyError, "Could not apply the new bank details.");
   }
 
@@ -339,8 +371,19 @@ export async function approveBankDetailChange(
     );
   } catch (err) {
     // No audit row, no change: put the old details back and reopen the request.
-    await db.from("employees").update(previous).eq("id", change.employee_id);
-    await unclaim(db, change.id);
+    const restored = await undoStep(
+      db,
+      undoTrace(
+        input.approverUserId,
+        change.employee_id,
+        change.id,
+        "restore_details",
+      ),
+      () => db.from("employees").update(previous).eq("id", change.employee_id),
+      write,
+    );
+    // With the new details still in place, the request stays approved.
+    if (restored) await unclaim(db, change, input.approverUserId, write);
     throw err;
   }
   return { employeeId: change.employee_id };
