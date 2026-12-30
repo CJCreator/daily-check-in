@@ -82,8 +82,14 @@ Known simplifications that remain: senior-citizen and very-senior-citizen exempt
 
 ## Addendum (2026-12-30): a table for each tax year
 
-`src/lib/tax.ts` keeps one table per tax year instead of a single set pinned to FY 2025-26. FY 2025-26 and tax year 2026-27 have the same figures: the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025. A year with no table is worked out on the latest one, and the declaration screen and Form 16 say so. Add the next year's table from an official source.
+`src/lib/tax.ts` keeps one table per tax year instead of a single set pinned to FY 2025-26. FY 2025-26 and tax year 2026-27 have the same rates, slabs, deductions and surcharge (only the HRA cities differ, below): the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025. A year with no table is worked out on the latest one, and the declaration screen and Form 16 say so. Add the next year's table from an official source.
 
 ## Addendum (2026-12-30): HRA cities follow the tax year
 
 Rule 279 of the Income-tax Rules, 2026 adds Bengaluru, Hyderabad, Pune and Ahmedabad to Delhi, Mumbai, Kolkata and Chennai as cities with the 50% of basic HRA limit, from tax year 2026-27. The city list sits with each year's table in `src/lib/tax.ts`, and the declaration screen words the tick-box from it. The stored value stays a yes/no tick that only the employee sets; a 2026-27 declaration with rent and no tick shows a hint naming the four new cities.
+
+## Addendum (2026-12-30): changed after HR's check
+
+When an employee changes a claimed figure or choice after HR's check, HR's approved amounts and the pay calculation stay as they are. The employee, the open declaration and HR's employee list say "changed after HR's check", and HR sees which claims are more than was approved.
+
+No new column is needed: HR's check stamps `verified_at`, and only an employee's change clears it, so a checked declaration (verification status other than pending) with no stamp has changed. Saving without a change keeps the stamp. This also covers declarations saved before this rule. Changing figures back still shows the mark until HR checks again.

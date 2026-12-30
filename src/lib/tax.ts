@@ -76,6 +76,8 @@ export type TaxDeclarations = {
     "pending" | "verified" | "rejected" | "partially_verified";
   /** HR's reason from the last proof check (update 0179). */
   verification_note?: string | null;
+  /** The employee changed a claimed figure or choice after HR checked it. */
+  changed_after_check?: boolean;
 };
 
 export type TaxComputationResult = {

@@ -207,6 +207,7 @@ export function DeclarationForm({
     isDeclarationLocked(financialYear as string, getTodayInIst(), cutoff);
   const frozen = readOnly || locked;
   const checked = (initial.verification_status ?? "pending") !== "pending";
+  const changed = Boolean(initial.changed_after_check);
   const dirty = JSON.stringify(cleanForm(form)) !== baseline;
   const fieldErrors: Record<string, string | null> = {};
   for (const k of MONEY_KEYS) fieldErrors[k] = amountProblem(form[k] ?? 0);
@@ -401,6 +402,18 @@ export function DeclarationForm({
     }
   }
 
+  /** After a change, tells HR which claims their earlier approval does not cover. */
+  function overApproved(key: AmountKey | "annual_rent_paid") {
+    const claimed = amountOf(form[key]);
+    if (!changed || claimed <= Number(initial[`${key}_verified`] ?? 0))
+      return null;
+    return (
+      <p className="text-xs text-warning-text">
+        {`Claimed ₹${formatNumberIn(claimed)}, more than approved`}
+      </p>
+    );
+  }
+
   const salaryProblem = amountProblem(simulatedSalary);
   const annualGross = salaryProblem ? 0 : parseAmountText(simulatedSalary);
   const monthlyGross = Math.round(annualGross / 12);
@@ -481,7 +494,9 @@ export function DeclarationForm({
           </span>
           <p className="text-xs text-foreground font-medium">
             {initial.verification_status === "verified"
-              ? "All investment proofs have been checked and approved by HR."
+              ? changed
+                ? null
+                : "All investment proofs have been checked and approved by HR."
               : initial.verification_status === "partially_verified"
                 ? "HR has checked some of your proofs. See approved amounts below."
                 : initial.verification_status === "rejected"
@@ -494,9 +509,19 @@ export function DeclarationForm({
               {initial.verification_note}
             </p>
           )}
+          {changed && (
+            <p className="text-xs font-semibold text-warning-text">
+              Changed after HR&apos;s check. The approved amounts are from that
+              check.
+            </p>
+          )}
         </div>
         <div className="self-start sm:self-auto shrink-0">
-          {initial.verification_status === "verified" ? (
+          {changed ? (
+            <Badge className="border-warning/40 bg-warning/10 text-warning-text gap-1 font-medium">
+              <Clock className="h-3 w-3" /> Changed after HR&apos;s check
+            </Badge>
+          ) : initial.verification_status === "verified" ? (
             <Badge className="border-success/40 bg-success/10 text-success-text gap-1 font-medium">
               <CheckCircle2 className="h-3 w-3" /> Verified by HR
             </Badge>
@@ -781,11 +806,12 @@ export function DeclarationForm({
                 <div key={key} className="space-y-1">
                   <div className="flex items-center justify-between">
                     <Label htmlFor={key}>{label}</Label>
-                    {checked && (verifiedAmount > 0 || initial[key] > 0) && (
-                      <span className="text-xs font-semibold text-success-text">
-                        Verified by HR: ₹{formatNumberIn(verifiedAmount)}
-                      </span>
-                    )}
+                    {(verifiedAmount > 0 || (!changed && initial[key] > 0)) &&
+                      checked && (
+                        <span className="text-xs font-semibold text-success-text">
+                          Verified by HR: ₹{formatNumberIn(verifiedAmount)}
+                        </span>
+                      )}
                   </div>
                   <Input
                     id={key}
@@ -814,14 +840,17 @@ export function DeclarationForm({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label htmlFor="annual_rent_paid">Annual rent paid</Label>
-                {checked && initial.annual_rent_paid > 0 && (
-                  <span className="text-xs font-semibold text-success-text">
-                    Verified by HR: ₹
-                    {formatNumberIn(
-                      Number(initial.annual_rent_paid_verified ?? 0),
-                    )}
-                  </span>
-                )}
+                {checked &&
+                  (changed
+                    ? Number(initial.annual_rent_paid_verified ?? 0) > 0
+                    : initial.annual_rent_paid > 0) && (
+                    <span className="text-xs font-semibold text-success-text">
+                      Verified by HR: ₹
+                      {formatNumberIn(
+                        Number(initial.annual_rent_paid_verified ?? 0),
+                      )}
+                    </span>
+                  )}
               </div>
               <Input
                 id="annual_rent_paid"
@@ -1084,6 +1113,7 @@ export function DeclarationForm({
                 <FieldError id={`hr-${key}-err`}>
                   {amountProblem(hrVerified[key] ?? 0)}
                 </FieldError>
+                {overApproved(key)}
               </div>
             ))}
             <div className="space-y-1">
@@ -1112,6 +1142,7 @@ export function DeclarationForm({
               <FieldError id="hr-rent-err">
                 {amountProblem(hrVerified["annual_rent_paid"] ?? 0)}
               </FieldError>
+              {overApproved("annual_rent_paid")}
             </div>
           </div>
 

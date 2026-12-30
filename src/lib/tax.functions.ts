@@ -15,6 +15,7 @@ import {
   type DeclarationFields,
 } from "@/lib/tax-declarations";
 import type { TaxProofDocument } from "@/lib/tax";
+import { fetchAll } from "@/lib/fetch-all";
 import { dbError } from "@/lib/user-message";
 
 type AdminClient = Awaited<
@@ -39,7 +40,7 @@ type TaxDeclarationView = {
   declaration: DeclarationFields;
 };
 
-function rowToDeclaration(
+export function rowToDeclaration(
   row: Tables<"employee_tax_declarations">,
 ): DeclarationFields {
   return {
@@ -73,6 +74,9 @@ function rowToDeclaration(
     // Not in the generated types until update 0179 is applied.
     verification_note:
       (row as { verification_note?: string | null }).verification_note ?? null,
+    // HR's check stamps verified_at; only a later change by the employee clears it.
+    changed_after_check:
+      (row.verification_status ?? "pending") !== "pending" && !row.verified_at,
   };
 }
 
@@ -294,6 +298,100 @@ export const getTaxDeclaration = createServerFn({ method: "POST" })
     };
   });
 
+/** Employees whose declaration for the year differs from what HR checked. */
+export async function handleListChangedDeclarations(
+  dbInput: unknown,
+  financialYear: string,
+): Promise<string[]> {
+  const db = dbInput as AdminClient;
+  const rows = await fetchAll<{ employee_id: string }>(async (from, to) => {
+    const result = await db
+      .from("employee_tax_declarations")
+      .select("employee_id")
+      .eq("financial_year", financialYear)
+      .neq("verification_status", "pending")
+      .is("verified_at", null)
+      .order("employee_id")
+      .range(from, to);
+    if (result.error) throw dbError(result.error, "Could not load this list.");
+    return result;
+  });
+  return rows.map((row) => row.employee_id);
+}
+
+export const listChangedDeclarations = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: { financialYear: string }) => ({
+    financialYear: validateYear(input),
+  }))
+  .handler(async ({ data, context }) => {
+    await requireOrgPermission(
+      context.supabase,
+      "salary.view",
+      "Only HR can see who changed a declaration.",
+    );
+    return handleListChangedDeclarations(await admin(), data.financialYear);
+  });
+
+/** The boxes and choices an employee fills in. */
+const CLAIMED_KEYS = [
+  "regime",
+  "section_80c",
+  "section_80d",
+  "section_80ccd_1b",
+  "section_80e",
+  "section_80g",
+  "section_80tta",
+  "section_24b",
+  "annual_rent_paid",
+  "landlord_pan",
+  "metro_city",
+  "other_exemptions",
+] as const;
+
+export async function handleSaveTaxDeclaration(
+  dbInput: unknown,
+  employeeId: string,
+  data: { financialYear: string; declaration: DeclarationFields },
+  todayIst?: string,
+) {
+  const db = dbInput as AdminClient;
+  const today = todayIst ?? (await import("@/lib/timezone")).getTodayInIst();
+  assertDeclarationEditable(data.financialYear, today, await loadTaxCutoff(db));
+
+  const { data: row, error: readError } = await db
+    .from("employee_tax_declarations")
+    .select("*")
+    .eq("employee_id", employeeId)
+    .eq("financial_year", data.financialYear)
+    .maybeSingle();
+  if (readError)
+    throw dbError(readError, "Could not save employee tax declarations.");
+
+  const d = data.declaration;
+  const before = row ? rowToDeclaration(row) : null;
+  const unchanged =
+    before !== null && CLAIMED_KEYS.every((key) => before[key] === d[key]);
+  const { error } = await db.from("employee_tax_declarations").upsert(
+    {
+      employee_id: employeeId,
+      financial_year: data.financialYear,
+      ...(Object.fromEntries(CLAIMED_KEYS.map((key) => [key, d[key]])) as Pick<
+        DeclarationFields,
+        (typeof CLAIMED_KEYS)[number]
+      >),
+      status: "submitted",
+      // A real change clears HR's check stamp, which the screens read as "changed after HR's check".
+      ...(unchanged ? {} : { verified_by: null, verified_at: null }),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "employee_id,financial_year" },
+  );
+  if (error) throw dbError(error, "Could not save employee tax declarations.");
+
+  return { ok: true as const };
+}
+
 /** Employees save only their own declaration. HR cannot write one on someone's behalf. */
 export const saveTaxDeclaration = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -303,40 +401,8 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
-    const { getTodayInIst } = await import("@/lib/timezone");
     const db = await admin();
-    assertDeclarationEditable(
-      data.financialYear,
-      getTodayInIst(),
-      await loadTaxCutoff(db),
-    );
-
-    const d = data.declaration;
-    const { error } = await db.from("employee_tax_declarations").upsert(
-      {
-        employee_id: me.id,
-        financial_year: data.financialYear,
-        regime: d.regime,
-        section_80c: d.section_80c,
-        section_80d: d.section_80d,
-        section_80ccd_1b: d.section_80ccd_1b,
-        section_80e: d.section_80e,
-        section_80g: d.section_80g,
-        section_80tta: d.section_80tta,
-        section_24b: d.section_24b,
-        annual_rent_paid: d.annual_rent_paid,
-        landlord_pan: d.landlord_pan,
-        metro_city: d.metro_city,
-        other_exemptions: d.other_exemptions,
-        status: "submitted",
-        verified_by: null,
-        verified_at: null,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "employee_id,financial_year" },
-    );
-    if (error)
-      throw dbError(error, "Could not save employee tax declarations.");
+    await handleSaveTaxDeclaration(db, me.id, data);
 
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(
@@ -349,7 +415,7 @@ export const saveTaxDeclaration = createServerFn({ method: "POST" })
         metadata: {
           employeeId: me.id,
           financialYear: data.financialYear,
-          regime: d.regime,
+          regime: data.declaration.regime,
         },
       },
       { critical: true },

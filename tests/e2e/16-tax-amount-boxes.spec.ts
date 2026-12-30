@@ -1,3 +1,4 @@
+import { AUTH_FIXTURES } from "../fixtures/auth-fixtures";
 import {
   authenticateAs,
   expect,
@@ -84,4 +85,19 @@ test("HR's approval boxes read grouped amounts and refuse text", async ({
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toContain("120000");
+});
+
+test("HR's employee list marks who changed after the check", async ({
+  page,
+}) => {
+  await authenticateAs(page, "hrAdmin");
+  await mockServerFunctions(page, {
+    getTaxDeclaration: view(),
+    listChangedDeclarations: [AUTH_FIXTURES.hrAdmin.employeeId],
+  });
+  await page.goto("/tax-declaration");
+  await page.getByLabel("Employee (view only)").click();
+  await expect(
+    page.getByRole("option", { name: /changed after HR's check/ }),
+  ).toHaveCount(1);
 });
