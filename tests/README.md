@@ -91,11 +91,12 @@ bun run test:integration
 
 ## Continuous integration (`.github/workflows/ci.yml`)
 
-| Job              | Steps and configuration                                                                                                                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`          | `bun install --frozen-lockfile`, `bun audit` (fails on high and critical notices), `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets` |
-| `database-tests` | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                                |
-| `browser-tests`  | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure          |
-| `ci-passed`      | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                            |
+| Job                  | Steps and configuration                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check`              | `bun install --frozen-lockfile`, `bun run lint`, `bun run typecheck`, `bun run typecheck:tests`, `bun run test:unit`, `bun run build`, `bun run test:budgets`                                          |
+| `dependency-notices` | Runs `bun audit`; fails on high and critical notices. Not needed by `ci-passed`, so it turns red on its own                                                                                            |
+| `database-tests`     | Starts `supabase/postgres:17.6.1.178` service container; runs `bun run test:integration` and `bun run test:perf`                                                                                       |
+| `browser-tests`      | Installs Chromium and runs `bunx playwright test --project=e2e-chromium --project=mobile` against `bun run dev` with mock env vars from `playwright.config.ts`; uploads `playwright-report` on failure |
+| `ci-passed`          | Verifies `check`, `database-tests`, and `browser-tests` all succeeded (single required status check)                                                                                                   |
 
 CI does **not** run `test:coverage`, `test:visual`, or the `quarantine` project.
