@@ -13,8 +13,10 @@ import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LoadingState } from "@/components/ui/loading-state";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSignedIn } from "@/integrations/supabase/auth-middleware";
 import { supabase } from "@/integrations/supabase/client";
+import { clearActivity } from "@/lib/idle";
+import { endSessionIfIdle } from "@/lib/idle-session";
 import {
   MIN_PASSWORD_LENGTH,
   recordAuditLog,
@@ -101,7 +103,7 @@ export function checkPasswordRules(
  * audit_logs directly (only the server can), so this runs on the server.
  */
 const reportFirstLoginFailure = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSignedIn])
   .validator((input: { message: string }) => ({
     message: String(input?.message ?? "").slice(0, 300),
   }))
@@ -140,8 +142,12 @@ const PASSWORD_ERROR_ID = "new-password-error";
 const CONFIRM_STATUS_ID = "confirm-password-status";
 const FORM_ERROR_ID = "set-password-error";
 const RESEND_ERROR_ID = "resend-email-error";
+const CODE_ERROR_ID = "set-password-code-error";
 
-type SubmitError = { field: "password" | "confirm" | "form"; message: string };
+type SubmitError = {
+  field: "password" | "confirm" | "code" | "form";
+  message: string;
+};
 
 function SetPasswordPage() {
   const [password, setPassword] = useState("");
@@ -158,6 +164,13 @@ function SetPasswordPage() {
   const [resendBusy, setResendBusy] = useState(false);
   const [resendError, setResendError] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
+  // Set when the account has two-step sign-in and this link's session has not passed it:
+  // the auth service refuses a new password until it has.
+  const [factorId, setFactorId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [userId, setUserId] = useState<string | null>(null);
+  const [lookupFailed, setLookupFailed] = useState(false);
+  const [lookup, setLookup] = useState(0);
   const navigate = useNavigate();
   const { data: profile } = useQuery(companyProfileQuery);
 
@@ -168,21 +181,59 @@ function SetPasswordPage() {
     setLinkError(params.linkError);
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      setReady(!!data.session);
-      setChecked(true);
+      if (data.session) setUserId(data.session.user.id);
+      else setChecked(true);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") setKind("recovery");
-      if (session) {
-        setReady(true);
-        setChecked(true);
-      }
+      if (session) setUserId(session.user.id);
     });
     return () => {
       active = false;
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // The form opens only for a session that has not sat idle past its limit.
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    void endSessionIfIdle(userId).then((ended) => {
+      if (!active) return;
+      if (ended) {
+        void navigate({ to: "/auth", replace: true });
+        return;
+      }
+      setReady(true);
+      setChecked(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId, navigate]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    setLookupFailed(false);
+    void (async () => {
+      const { data: level, error } =
+        await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (!active) return;
+      if (error) return setLookupFailed(true);
+      if (level.nextLevel !== "aal2" || level.currentLevel === "aal2") return;
+      const { data: factors, error: listError } =
+        await supabase.auth.mfa.listFactors();
+      if (!active) return;
+      if (listError) return setLookupFailed(true);
+      const verified = factors.totp.find((f) => f.status === "verified");
+      if (!verified) return;
+      setFactorId(verified.id);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [ready, lookup]);
 
   const isReset = kind === "recovery";
   // No session once the check has finished: the link is missing, used or
@@ -212,10 +263,43 @@ function SetPasswordPage() {
       });
       return;
     }
+    if (factorId && code.length !== 6) {
+      setSubmitError({
+        field: "code",
+        message: "Enter the 6-digit code from your authenticator app.",
+      });
+      return;
+    }
     setBusy(true);
     try {
+      if (factorId) {
+        const { error: codeError } = await supabase.auth.mfa.challengeAndVerify(
+          { factorId, code },
+        );
+        if (codeError) {
+          setSubmitError({
+            field: "code",
+            message: toUserMessage(
+              codeError,
+              "That code did not work. Try the newest code in your app.",
+            ),
+          });
+          return;
+        }
+        setFactorId(null);
+      }
       const { error } = await supabase.auth.updateUser({ password });
+      if (error?.code === "insufficient_aal") {
+        setLookup((n) => n + 1);
+        setSubmitError({
+          field: "form",
+          message:
+            "Enter the 6-digit code from your authenticator app to set a new password.",
+        });
+        return;
+      }
       if (error) throw error;
+      clearActivity();
       // Non-fatal to the password change itself (which already succeeded), so
       // surface it rather than block.
       const { error: markError } = await supabase.rpc("mark_first_login");
@@ -278,6 +362,8 @@ function SetPasswordPage() {
   const confirmError =
     submitError?.field === "confirm" ? submitError.message : null;
   const formError = submitError?.field === "form" ? submitError.message : null;
+  const codeFieldError =
+    submitError?.field === "code" ? submitError.message : null;
 
   const backToSignIn = (
     <Link
@@ -477,6 +563,54 @@ function SetPasswordPage() {
                 </p>
               ) : null}
             </div>
+            {factorId && (
+              <div className="space-y-1.5">
+                <Label htmlFor="reset-code">
+                  6-digit code from your authenticator app
+                </Label>
+                <Input
+                  id="reset-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={code}
+                  aria-invalid={codeFieldError ? true : undefined}
+                  aria-describedby={codeFieldError ? CODE_ERROR_ID : undefined}
+                  onChange={(e) => {
+                    setCode(e.target.value.replace(/\D/g, ""));
+                    setSubmitError(null);
+                  }}
+                />
+                <FieldError id={CODE_ERROR_ID}>{codeFieldError}</FieldError>
+                <p className="text-xs text-muted-foreground">
+                  Lost your authenticator app? Ask your HR admin to reset your
+                  two-step sign-in, or use a backup code.
+                </p>
+                <Link
+                  to="/mfa"
+                  search={{ reset: true }}
+                  className="flex min-h-[44px] items-center text-xs text-muted-foreground underline underline-offset-2"
+                >
+                  Use a backup code
+                </Link>
+              </div>
+            )}
+            {lookupFailed && (
+              <div className="space-y-2" role="alert">
+                <p className="text-sm text-destructive-text">
+                  We could not check two-step sign-in for your account.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setLookup((n) => n + 1)}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
             <FieldError id={FORM_ERROR_ID}>{formError}</FieldError>
             <Button
               type="submit"

@@ -15,6 +15,7 @@ import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { clearActivity } from "@/lib/idle";
 import { safeReturnPath } from "@/lib/session-return";
 import { toUserMessage } from "@/lib/user-message";
 
@@ -126,6 +127,7 @@ function AuthPage() {
         password,
       });
       if (error) throw error;
+      clearActivity();
       // Back to the page they were trying to open; anything not a same-site path means Home.
       const back = safeReturnPath(returnTo);
       if (back) router.history.replace(back);

@@ -67,20 +67,13 @@ import {
   getPageTitle,
   getPrimaryNav,
 } from "@/lib/nav";
-import {
-  HR_ADMIN_IDLE_TIMEOUT_MS,
-  MANAGER_IDLE_TIMEOUT_MS,
-} from "@/lib/security";
-import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
-import { hasRole } from "@/lib/roles";
+import { clearActivity, readActivity, writeActivity } from "@/lib/idle";
+import { idleTimeoutMs } from "@/lib/idle-session";
 import { getTodayInIst } from "@/lib/timezone";
 import { currentMonthKey } from "@/lib/month";
 import { myWorkSessionQuery } from "@/lib/worktime";
 import { cn } from "@/lib/utils";
 import { ShiftStatusBadge } from "@/components/ui/shift-status-badge";
-
-/** Employees are signed out after 8 idle hours (HR and managers have shorter timeouts in security.ts). */
-const EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 
 const TAB =
   "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-center text-meta text-muted-foreground transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
@@ -226,19 +219,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const roleNames =
     roles.map((r) => resolveRoleLabel(r, aliases)).join(", ") || "—";
 
-  const isHr = holdsAtLeast(roles, "people.edit", "org");
-  const isManagerOrLead =
-    roleGrantsAtLeast(roles, "manager", "request.approve", "managed") ||
-    roleGrantsAtLeast(roles, "team_lead", "request.approve", "team");
-  // HR and Admin share the HR timeout (owner decision); managers keep theirs; everyone else
-  // (employees) is signed out after 8 idle hours.
-  const isAdmin = hasRole(roles, "admin");
-  const timeoutMs =
-    isHr || isAdmin
-      ? HR_ADMIN_IDLE_TIMEOUT_MS
-      : isManagerOrLead
-        ? MANAGER_IDLE_TIMEOUT_MS
-        : EMPLOYEE_IDLE_TIMEOUT_MS;
+  const timeoutMs = idleTimeoutMs(roles);
   const today = getTodayInIst();
   const currentMonth = currentMonthKey();
   const employeeId = me?.employee?.id;
@@ -283,6 +264,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // "Sign out everywhere" was pressed and is waiting on the same confirmation.
+  const everywhereRef = useRef(false);
   // Set when a manual sign-out is waiting on the "not uploaded yet" confirmation.
   const [pendingSignOutCount, setPendingSignOutCount] = useState<number | null>(
     null,
@@ -334,13 +317,26 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     }
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
+    clearActivity();
+    // "local" ends this device's session before asking the server, so it works offline and
+    // leaves the person's other devices signed in.
+    await supabase.auth.signOut({ scope: "local" });
     navigate({ to: "/auth", replace: true });
   }
 
   // Manual sign-out button: warn first if a leave withdrawal (still in its undo window or
   // in flight) hasn't finished sending; signing out clears it.
   function requestSignOut() {
+    everywhereRef.current = false;
+    signOutAfterCheck();
+  }
+
+  function requestSignOutEverywhere() {
+    everywhereRef.current = true;
+    signOutAfterCheck();
+  }
+
+  function signOutAfterCheck() {
     const count = countPendingRecords(
       queryClient.getQueryData(meQuery.queryKey)?.userId,
     );
@@ -348,38 +344,58 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       setPendingSignOutCount(count);
       return;
     }
-    void signOut();
+    finishSignOut();
+  }
+
+  function finishSignOut() {
+    if (everywhereRef.current) void signOutEverywhere();
+    else void signOut();
+  }
+
+  async function signOutEverywhere() {
+    const { error } = await supabase.auth.signOut({ scope: "others" });
+    if (error) {
+      toast.error(
+        "Signed out on this device only. We could not reach your other devices. Sign in and try again when you are online.",
+      );
+    } else {
+      toast.success("Signed out. Other devices stop within about an hour.");
+    }
+    await signOut();
   }
 
   const signOutRef = useRef(signOut);
   signOutRef.current = signOut;
 
+  const userId = me?.userId;
+
+  function stampActivity(at: number) {
+    lastActivityRef.current = at;
+    if (userId) writeActivity(userId, at);
+  }
+
   useEffect(() => {
-    if (!timeoutMs) return;
+    if (!timeoutMs || !userId) return;
 
     const WARNING_WINDOW_MS = 60000;
-    const ACTIVITY_KEY = "app:last-activity-at";
+    // Carries the limit across a closed browser: the stamp, not the page load, starts the clock.
+    lastActivityRef.current = readActivity(userId) ?? Date.now();
+    writeActivity(userId, lastActivityRef.current);
+    const latest = () =>
+      Math.max(lastActivityRef.current, readActivity(userId) ?? 0);
     const channel =
       typeof BroadcastChannel !== "undefined"
         ? new BroadcastChannel("app-idle-activity")
         : null;
 
-    const recordActivity = (broadcast: boolean) => {
+    const resetTimer = () => {
+      // Input after the limit (a laptop waking from sleep) must not revive the session.
+      if (Date.now() - latest() >= timeoutMs) return;
       lastActivityRef.current = Date.now();
       setCountdownSeconds(null);
-      if (!broadcast) return;
-      try {
-        window.localStorage.setItem(
-          ACTIVITY_KEY,
-          String(lastActivityRef.current),
-        );
-      } catch {
-        // localStorage unavailable (private mode, quota)
-      }
+      writeActivity(userId, lastActivityRef.current);
       channel?.postMessage(lastActivityRef.current);
     };
-
-    const resetTimer = () => recordActivity(true);
 
     const onChannelMessage = (e: MessageEvent<number>) => {
       if (typeof e.data === "number" && e.data > lastActivityRef.current) {
@@ -387,25 +403,16 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         setCountdownSeconds(null);
       }
     };
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== ACTIVITY_KEY || !e.newValue) return;
-      const ts = Number(e.newValue);
-      if (Number.isFinite(ts) && ts > lastActivityRef.current) {
-        lastActivityRef.current = ts;
-        setCountdownSeconds(null);
-      }
-    };
 
     channel?.addEventListener("message", onChannelMessage);
-    window.addEventListener("storage", onStorage);
 
     const events = ["mousedown", "keydown", "scroll", "touchstart"];
     events.forEach((evt) =>
       window.addEventListener(evt, resetTimer, { passive: true }),
     );
 
-    const checkInterval = setInterval(() => {
-      const elapsed = Date.now() - lastActivityRef.current;
+    const check = () => {
+      const elapsed = Date.now() - latest();
       const remainingMs = timeoutMs - elapsed;
 
       if (remainingMs <= 0) {
@@ -435,16 +442,17 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         announcedRef.current = { minute: false, final: false };
         setCountdownSeconds((prev) => (prev !== null ? null : prev));
       }
-    }, 1000);
+    };
+    const checkInterval = setInterval(check, 1000);
+    check();
 
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
       channel?.removeEventListener("message", onChannelMessage);
       channel?.close();
-      window.removeEventListener("storage", onStorage);
       clearInterval(checkInterval);
     };
-  }, [timeoutMs]);
+  }, [timeoutMs, userId]);
 
   const brand = (
     <Link
@@ -477,7 +485,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   // Theme and sign-out are rare, so they sit at the foot of the menu instead of the top bar.
   const menuFooter = (
-    <div className="flex items-center justify-between gap-1 border-t border-sidebar-border p-3">
+    <div className="flex flex-wrap items-center justify-between gap-1 border-t border-sidebar-border p-3">
       <ThemeToggle />
       <Button
         variant="ghost"
@@ -488,6 +496,14 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         className="text-muted-foreground hover:text-foreground"
       >
         <LogOut className="size-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={requestSignOutEverywhere}
+        className="w-full justify-start text-xs text-muted-foreground hover:text-foreground"
+      >
+        Sign out everywhere
       </Button>
     </div>
   );
@@ -702,7 +718,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
               className={buttonVariants({ variant: "destructive" })}
               onClick={() => {
                 setPendingSignOutCount(null);
-                void signOut();
+                finishSignOut();
               }}
             >
               Sign out anyway
@@ -715,7 +731,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         open={countdownSeconds !== null}
         onOpenChange={(open) => {
           if (!open) {
-            lastActivityRef.current = Date.now();
+            stampActivity(Date.now());
             setCountdownSeconds(null);
           }
         }}
@@ -750,7 +766,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             <Button
               size="sm"
               onClick={() => {
-                lastActivityRef.current = Date.now();
+                stampActivity(Date.now());
                 setCountdownSeconds(null);
               }}
             >

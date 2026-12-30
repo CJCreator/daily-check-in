@@ -12,7 +12,8 @@
  *   codes. Never their own.
  *
  * Unverified: whether Supabase's admin factor removal also ends that person's other open
- * sessions. Using a backup code signs out this browser; an HR reset does not end sessions itself.
+ * sessions. Using a backup code signs them out everywhere from the browser (mfa.tsx); an HR
+ * reset does not end sessions itself.
  * Before 0146 is applied, every action throws a message starting with "FEATURE_NOT_READY:"
  * and changes nothing.
  */
@@ -323,7 +324,7 @@ export async function backupCodesRemainingCore(
 /**
  * For a person signed in with their password only (aal1) who lost their authenticator app.
  * Spends one backup code and removes their authenticator app, so they can set it up again.
- * The screen then signs this browser out and sends them to sign in again.
+ * The screen then signs them out everywhere and sends them to sign in again.
  */
 export async function redeemBackupCodeCore(
   input: { userId: string; claims: unknown; code: string },

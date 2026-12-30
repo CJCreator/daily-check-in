@@ -62,7 +62,9 @@ describe("W7.1 app shell and menus", () => {
     expect(shell).toContain("getMobileBarNav");
     expect(shell).toContain("getLauncherLabel");
     expect(shell).toContain("getContentLayout");
-    expect(shell).toContain("EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000");
+    expect(read("src/lib/security.ts")).toContain(
+      "EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000",
+    );
   });
 
   it("System Health uses the menu permission and the standard header", () => {

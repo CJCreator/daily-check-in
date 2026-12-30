@@ -149,7 +149,7 @@ describe("the /mfa page", () => {
 
   it("sends anyone without a session to /auth and offers sign-out", () => {
     expect(src).toContain('throw redirect({ to: "/auth" })');
-    expect(src).toContain("supabase.auth.signOut()");
+    expect(src).toContain('supabase.auth.signOut({ scope: "local" })');
   });
 
   it("is registered in the route tree", () => {

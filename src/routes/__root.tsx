@@ -80,7 +80,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Something went wrong on our end. Try again, or go back to Home.
+          {error instanceof Error && error.name === "ConnectionError"
+            ? "We could not reach CheckInDaily. Check your internet connection, then try again. You are still signed in."
+            : "Something went wrong on our end. Try again, or go back to Home."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button
@@ -160,11 +162,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 );
 
 function RootShell({ children }: { children: ReactNode }) {
+  const nonce = useRouter().options.ssr?.nonce;
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
         <script
+          nonce={nonce}
+          // The browser hides a nonce from the page once it has checked it.
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{
             __html: `(function() {
               try {
@@ -193,6 +199,8 @@ function RootComponent() {
     const isRealChange = createAuthChangeFilter();
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isRealChange(event, session?.user.id ?? null)) return;
+      // Cleared first, so a tab left open on another screen drops what it was showing.
+      if (event === "SIGNED_OUT") queryClient.clear();
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });

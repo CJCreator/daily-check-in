@@ -62,3 +62,17 @@ export function assertTwoStepSession(
   if (!requiresTwoStep(roles)) return;
   if (claims?.aal !== "aal2") throw new Error(TWO_STEP_REQUIRED_MESSAGE);
 }
+
+type SessionEnder = {
+  signOut(options: { scope: "others" | "local" }): Promise<{ error: unknown }>;
+};
+
+/**
+ * Ends the person's sessions on other devices, then on this one, which is signed out even if
+ * the others could not be reached. False when they could not.
+ */
+export async function endEverySession(auth: SessionEnder): Promise<boolean> {
+  const { error } = await auth.signOut({ scope: "others" });
+  await auth.signOut({ scope: "local" });
+  return !error;
+}

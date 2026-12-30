@@ -4,13 +4,16 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { AppFrame } from "@/components/AppShell";
 import { HealthGate } from "@/components/HealthGate";
 import { supabase } from "@/integrations/supabase/client";
 import { isArchivedStatus } from "@/lib/fnf";
 import { isSkipLevelOverriderQuery, meQuery } from "@/lib/data";
-import { decideTwoStep } from "@/lib/mfa";
+import { endSessionIfIdle } from "@/lib/idle-session";
+import { decideTwoStep, requiresTwoStep } from "@/lib/mfa";
+import { dbError } from "@/lib/user-message";
 import {
   findNavRoute,
   getContentLayout,
@@ -25,10 +28,35 @@ import {
   takeReturnPath,
 } from "@/lib/session-return";
 
+const ROLE_RECHECK_MS = 60_000;
+
 /** A blocked page sends the person Home and leaves a one-time notice for the layout to show. */
 function redirectBlocked(to: NavPath, pathname: string) {
   if (to === "/home" && pathname !== "/home") flagAccessDenied();
   return redirect({ to });
+}
+
+async function gainedTwoStepRole(queryClient: QueryClient, userId: string) {
+  const loaded = queryClient.getQueryState(meQuery.queryKey)?.dataUpdatedAt;
+  if (loaded && Date.now() - loaded < ROLE_RECHECK_MS) return false;
+  try {
+    return await queryClient.fetchQuery({
+      queryKey: ["two-step-role", userId],
+      staleTime: ROLE_RECHECK_MS,
+      retry: false,
+      queryFn: async () => {
+        const { data, error } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", userId);
+        if (error) throw dbError(error, "Could not load user roles.");
+        return requiresTwoStep(data.map((row) => row.role));
+      },
+    });
+  } catch {
+    // Unreadable right now: the roles already loaded stand, and the database still refuses.
+    return false;
+  }
 }
 
 // Note on ssr: false:
@@ -62,6 +90,11 @@ export const Route = createFileRoute("/_authenticated")({
       });
     }
 
+    if (await endSessionIfIdle(me.userId)) {
+      const back = safeReturnPath(location.href);
+      throw redirect({ to: "/auth", search: back ? { redirect: back } : {} });
+    }
+
     const roles = me.roles;
     const employee = me.employee;
 
@@ -81,6 +114,16 @@ export const Route = createFileRoute("/_authenticated")({
     // picked up below.
     if (twoStep !== "allow") rememberReturnPath(location.href);
     if (twoStep !== "allow") throw redirect({ to: "/mfa" });
+    // HR or Admin given while signed in: the database already hides rows from this session, so
+    // look at the roles again, at most once a minute, before opening a page.
+    if (
+      aal?.currentLevel !== "aal2" &&
+      (await gainedTwoStepRole(context.queryClient, me.userId))
+    ) {
+      context.queryClient.removeQueries({ queryKey: meQuery.queryKey });
+      rememberReturnPath(location.href);
+      throw redirect({ to: "/mfa" });
+    }
     if (location.pathname === "/home") {
       // The stored path was checked by safeReturnPath (same-origin only) when it was saved.
       const back = takeReturnPath() as NavPath | null;
