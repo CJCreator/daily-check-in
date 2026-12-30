@@ -853,29 +853,33 @@ export const verifyTaxDeclaration = createServerFn({ method: "POST" })
     return handleVerifyTaxDeclaration(db, me.id, context.userId, data);
   });
 
+export function proofFileInput(input: {
+  financialYear: string;
+  fileName: string;
+  contentType: string;
+  base64: string;
+}) {
+  if (!PROOF_TYPES[String(input?.contentType)])
+    throw new Error("Upload a PDF, PNG or JPG file.");
+  const base64 = String(input?.base64 ?? "");
+  if (!base64) throw new Error("Proof document file is required.");
+  // Refused before decoding when the text alone is already too long.
+  if (base64.length > Math.ceil((TAX_PROOF_MAX_BYTES * 4) / 3) + 8)
+    throw new Error(proofSizeProblem(Infinity)!);
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const tooLarge = proofSizeProblem(bytes.byteLength);
+  if (tooLarge) throw new Error(tooLarge);
+  return {
+    financialYear: validateYear(input),
+    fileName: String(input.fileName ?? "proof").slice(0, 120),
+    contentType: String(input.contentType),
+    bytes,
+  };
+}
+
 export const storeTaxProofFile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(
-    (input: {
-      financialYear: string;
-      fileName: string;
-      contentType: string;
-      base64: string;
-    }) => {
-      if (!PROOF_TYPES[String(input?.contentType)])
-        throw new Error("Upload a PDF, PNG or JPG file.");
-      const base64 = String(input?.base64 ?? "");
-      if (!base64) throw new Error("Proof document file is required.");
-      if (base64.length > Math.ceil((TAX_PROOF_MAX_BYTES * 4) / 3) + 8)
-        throw new Error(proofSizeProblem(Infinity)!);
-      return {
-        financialYear: validateYear(input),
-        fileName: String(input.fileName ?? "proof").slice(0, 120),
-        contentType: String(input.contentType),
-        base64,
-      };
-    },
-  )
+  .validator(proofFileInput)
   .handler(async ({ data, context }) => {
     const me = await myEmployee(context.supabase, context.userId);
     const { getTodayInIst } = await import("@/lib/timezone");
@@ -885,9 +889,6 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
       getTodayInIst(),
       await loadTaxCutoff(db),
     );
-    const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
-    const tooLarge = proofSizeProblem(bytes.byteLength);
-    if (tooLarge) throw new Error(tooLarge);
     const ext = PROOF_TYPES[data.contentType];
     const safeName =
       data.fileName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_") ||
@@ -895,7 +896,10 @@ export const storeTaxProofFile = createServerFn({ method: "POST" })
     const path = `${me.id}/tax-proof-${crypto.randomUUID()}-${safeName}${ext}`;
     const { error } = await db.storage
       .from("employee-documents")
-      .upload(path, bytes, { contentType: data.contentType, upsert: false });
+      .upload(path, data.bytes, {
+        contentType: data.contentType,
+        upsert: false,
+      });
     if (error) throw new Error("Could not store the file. Please try again.");
     return { path };
   });
