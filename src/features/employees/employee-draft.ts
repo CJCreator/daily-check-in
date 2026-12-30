@@ -34,6 +34,7 @@ export function statutoryLockReason({
 
 function statutoryFields(statutory: StatutoryRow | undefined) {
   return {
+    gender: statutory?.gender ?? "",
     pan: statutory?.pan ?? "",
     uan: statutory?.uan ?? "",
     esi_number: statutory?.esi_number ?? "",

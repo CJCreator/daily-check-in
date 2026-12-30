@@ -48,6 +48,7 @@ import {
   formatTeamName,
 } from "./employee-table-format";
 import { buildEmployeeDraft } from "./employee-draft";
+import { SecureLinkDialog } from "./SecureLinkDialog";
 import type { Draft } from "./types";
 
 type StatutoryRow = Awaited<ReturnType<typeof listStatutoryDetails>>[number];
@@ -85,6 +86,7 @@ export function EmployeesTable({
   statutoryById,
   setViewingEmployeeId,
   setDraft,
+  onReviseSalary,
 }: {
   employees: Employee[];
   filteredEmployees: Employee[];
@@ -103,6 +105,8 @@ export function EmployeesTable({
   statutoryById: Map<string, StatutoryRow>;
   setViewingEmployeeId: (id: string | null) => void;
   setDraft: (d: Draft | null) => void;
+  /** Left out for someone without salary permission. */
+  onReviseSalary?: ((employee: Employee) => void) | undefined;
 }) {
   const queryClient = useQueryClient();
   const resendFn = useServerFn(resendInvitation);
@@ -112,6 +116,7 @@ export function EmployeesTable({
     kind: "withdraw" | "rehire";
     employee: Employee;
   } | null>(null);
+  const [linkFor, setLinkFor] = useState<Employee | null>(null);
   const [actionReason, setActionReason] = useState("");
   const [serviceStart, setServiceStart] = useState("");
 
@@ -202,6 +207,7 @@ export function EmployeesTable({
 
   return (
     <>
+      <SecureLinkDialog employee={linkFor} onClose={() => setLinkFor(null)} />
       <Dialog
         open={exitAction !== null}
         onOpenChange={(open) => {
@@ -526,6 +532,15 @@ export function EmployeesTable({
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
+                                    {employee.active && onReviseSalary && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onReviseSalary(employee)
+                                        }
+                                      >
+                                        Revise salary…
+                                      </DropdownMenuItem>
+                                    )}
                                     {/* L11: one offboarding path, the settlement flow. */}
                                     {employee.active && (
                                       <DropdownMenuItem
@@ -564,6 +579,16 @@ export function EmployeesTable({
                                           }
                                         >
                                           Rehire…
+                                        </DropdownMenuItem>
+                                      )}
+                                    {!employee.active &&
+                                      isArchivedStatus(
+                                        employee.offboarding_status,
+                                      ) && (
+                                        <DropdownMenuItem
+                                          onSelect={() => setLinkFor(employee)}
+                                        >
+                                          Document link…
                                         </DropdownMenuItem>
                                       )}
                                   </DropdownMenuContent>

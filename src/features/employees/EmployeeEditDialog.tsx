@@ -19,9 +19,11 @@ import {
   isEmployeeArchived,
   listStatutoryDetails,
   validateStatutoryFields,
+  getSignInEmail,
 } from "@/lib/employee.functions";
+import { GENDERS } from "@/lib/bulk-employees";
 import { holdsAtLeast } from "@/lib/permissions";
-import { ROLE_LABEL } from "@/lib/roles";
+import { hasRole, ROLE_LABEL } from "@/lib/roles";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
@@ -68,6 +70,35 @@ function FormSection({
       {children}
     </section>
   );
+}
+
+/** What saving will do to the person's sign-in, said before they save. */
+function signInChangeNotice({
+  draft,
+  recordEmail,
+  signInEmail,
+  pending,
+  actorIsAdmin,
+}: {
+  draft: Draft;
+  recordEmail: string;
+  signInEmail: string | null;
+  pending: boolean;
+  actorIsAdmin: boolean;
+}): string | null {
+  if (!draft.id || !draft.user_id) return null;
+  const next = draft.email.trim().toLowerCase();
+  const edited = next !== recordEmail.toLowerCase();
+  const behind = !!signInEmail && signInEmail.toLowerCase() !== next;
+  if (!edited && !behind) return null;
+  const name = draft.name.trim() || "this person";
+  if (hasRole(draft.initial_roles, "admin") && !actorIsAdmin)
+    return edited
+      ? "Only an Admin can change an Admin's sign-in email."
+      : `${name} still signs in with ${signInEmail}. Only an Admin can change that.`;
+  const then = pending ? "a new invitation" : "a link to set a new password";
+  const current = behind ? `${name} signs in with ${signInEmail} now. ` : "";
+  return `${current}Saving signs ${name} out everywhere and emails ${then} to ${next}.`;
 }
 
 export function EmployeeEditDialog({
@@ -158,6 +189,27 @@ export function EmployeeEditDialog({
   const archived = isEmployeeArchived(
     stored as Parameters<typeof isEmployeeArchived>[0],
   );
+  // The address they sign in with can lag behind the record; saving brings it into line.
+  const signInQuery = useQuery({
+    queryKey: ["sign-in-email", draftId],
+    enabled: isHr && !!draftId && !!draft?.user_id,
+    queryFn: async () => getSignInEmail({ data: { employeeId: draftId! } }),
+  });
+  const signInNotice = draft
+    ? signInChangeNotice({
+        draft,
+        recordEmail: stored?.email ?? "",
+        signInEmail: signInQuery.data?.email ?? null,
+        pending:
+          (stored as { status?: string } | undefined)?.status === "pending",
+        actorIsAdmin: hasRole(me?.roles, "admin"),
+      })
+    : null;
+  // Someone changing their own sign-in address types it twice: a typo would lock them out.
+  const askTwice = !!signInNotice && !!draft && draft.id === me?.employee?.id;
+  const retyped = draft?.confirm_email?.trim().toLowerCase() ?? "";
+  const emailsMatch =
+    !askTwice || retyped === draft?.email.trim().toLowerCase();
   const errors = draft
     ? validateStatutoryFields({
         pan: draft.pan,
@@ -211,11 +263,44 @@ export function EmployeeEditDialog({
                       type="email"
                       value={draft.email}
                       maxLength={255}
+                      aria-describedby={
+                        signInNotice ? "eemail-signin" : undefined
+                      }
                       onChange={(e) =>
                         setDraft({ ...draft, email: e.target.value })
                       }
                     />
+                    {signInNotice && (
+                      <p
+                        id="eemail-signin"
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {signInNotice}
+                      </p>
+                    )}
                   </div>
+                  {askTwice && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="eemail-again">New email again</Label>
+                      <Input
+                        id="eemail-again"
+                        type="email"
+                        value={draft.confirm_email ?? ""}
+                        maxLength={255}
+                        aria-invalid={!emailsMatch && retyped !== ""}
+                        aria-describedby="eemail-again-error"
+                        onChange={(e) =>
+                          setDraft({ ...draft, confirm_email: e.target.value })
+                        }
+                      />
+                      <FieldError id="eemail-again-error">
+                        {!emailsMatch && retyped !== ""
+                          ? "The two email addresses don't match."
+                          : undefined}
+                      </FieldError>
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="ephone">Phone number</Label>
                     <Input
@@ -226,6 +311,27 @@ export function EmployeeEditDialog({
                         setDraft({ ...draft, phone_number: e.target.value })
                       }
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="egender">Gender (optional)</Label>
+                    <select
+                      id="egender"
+                      value={draft.gender}
+                      disabled={!!draft.id && !draft.statutory_loaded}
+                      onChange={(e) =>
+                        setDraft({ ...draft, gender: e.target.value })
+                      }
+                      className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
+                    >
+                      <option value="">Not recorded</option>
+                      {[
+                        ...new Set([...GENDERS, draft.gender].filter(Boolean)),
+                      ].map((g) => (
+                        <option key={g} value={g}>
+                          {g.charAt(0).toUpperCase() + g.slice(1)}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="ecode">Employee ID</Label>
@@ -400,7 +506,7 @@ export function EmployeeEditDialog({
                     <p className="text-xs text-muted-foreground">
                       {!draft.user_id
                         ? "Roles can be set once this person has signed in."
-                        : "Applied when you save. Everyone holds Employee; Admin is granted from Roles & access, not here."}
+                        : "Applied when you save. Everyone holds Employee. Only an Admin can give or remove Admin, from Roles & access."}
                     </p>
                     {draft.user_id && isSoleActiveAdmin(draft.id) && (
                       <p className="text-xs text-muted-foreground">
@@ -636,7 +742,9 @@ export function EmployeeEditDialog({
             <Button
               loading={saveEmployee.isPending}
               onClick={() => draft && saveEmployee.mutate(draft)}
-              disabled={saveEmployee.isPending || archived || hasErrors}
+              disabled={
+                saveEmployee.isPending || archived || hasErrors || !emailsMatch
+              }
             >
               Save
             </Button>

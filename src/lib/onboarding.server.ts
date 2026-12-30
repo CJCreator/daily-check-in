@@ -9,7 +9,9 @@ import type { Database } from "@/integrations/supabase/types";
 import type { ChecklistResult } from "@/lib/onboarding-checklist.server";
 import type { Role } from "@/lib/roles";
 import { hasOrgPermission, hasPermission } from "@/lib/authz.server";
+import { escapeLike } from "@/lib/audit-log";
 import { isArchivedStatus } from "@/lib/fnf";
+import { hasRole } from "@/lib/roles";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 
@@ -37,6 +39,7 @@ export type NewAccount = {
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
+  gender?: string | null;
   /** Employment start date. Never derived from salaryEffectiveDate. */
   joinDate: string;
   reportingManagerId?: string | null;
@@ -242,7 +245,7 @@ export async function createPendingAccount(
   const { data: existing, error: existingErr } = await admin
     .from("employees")
     .select("id, offboarding_status")
-    .ilike("email", input.email)
+    .ilike("email", escapeLike(input.email))
     .maybeSingle();
   if (existingErr)
     throw dbError(existingErr, "Could not check for an existing employee.");
@@ -256,7 +259,7 @@ export async function createPendingAccount(
     const { data: dupCode, error: dupErr } = await admin
       .from("employees")
       .select("id")
-      .ilike("employee_code", input.employeeCode)
+      .ilike("employee_code", escapeLike(input.employeeCode))
       .maybeSingle();
     if (dupErr) throw dbError(dupErr, "Could not check the employee ID.");
     if (dupCode) throw new Error("That employee ID is already used.");
@@ -275,6 +278,7 @@ export async function createPendingAccount(
   };
   row["join_date"] = joinDate;
   if (input.locationId) row["location_id"] = input.locationId;
+  if (input.gender) row["gender"] = input.gender;
   if (input.baseSalary !== null && input.baseSalary !== undefined)
     row["base_salary"] = input.baseSalary;
   if (input.taxRegime) {
@@ -675,4 +679,181 @@ export async function rehireFormerEmployee(
     serviceStartDate,
     needsInvite: !userId || employee.status === "pending",
   };
+}
+
+export const EMAIL_IN_USE_MESSAGE = "Someone else already uses this email.";
+export const ADMIN_EMAIL_MESSAGE =
+  "Only an Admin can change an Admin's sign-in email.";
+
+/** What happened to sign-in after the address changed, so HR can be told. */
+export type SignInResult = {
+  link: "invite" | "reset" | "failed" | "none";
+  signedOut: boolean;
+};
+
+const alreadyRegistered = (error: { message: string; code?: string }) =>
+  error.code === "email_exists" || /already.*registered/i.test(error.message);
+
+/** The address a person really signs in with, which can differ from their record. */
+export async function signInEmailOf(
+  db: any,
+  userId: string,
+): Promise<string | null> {
+  const { data, error } = await db.auth.admin.getUserById(userId);
+  if (error) throw dbError(error, "Could not check the sign-in email.");
+  return data?.user?.email ?? null;
+}
+
+/**
+ * Ends every session by setting a password nobody knows, then mails a way back in: the invitation
+ * for someone yet to sign in, otherwise a link to set a new password.
+ */
+export async function endSessionsAndSendLink(
+  db: any,
+  person: {
+    userId: string;
+    email: string;
+    name: string;
+    pending: boolean;
+    redirectTo?: string | undefined;
+  },
+): Promise<SignInResult> {
+  const { error: passwordError } = await db.auth.admin.updateUserById(
+    person.userId,
+    { password: `${crypto.randomUUID()}Aa1!` },
+  );
+  if (passwordError)
+    console.error("Could not end the old sign-in", passwordError.message);
+  const signedOut = !passwordError;
+  const redirect = person.redirectTo ? { redirectTo: person.redirectTo } : {};
+
+  if (person.pending) {
+    const { error } = await db.auth.admin.inviteUserByEmail(person.email, {
+      data: { name: person.name },
+      ...redirect,
+    });
+    if (!error) return { link: "invite", signedOut };
+    if (!alreadyRegistered(error)) {
+      console.error("Could not resend the invitation", error.message);
+      return { link: "failed", signedOut };
+    }
+  }
+  const { error } = await db.auth.resetPasswordForEmail(person.email, redirect);
+  if (error) console.error("Could not send the password link", error.message);
+  return { link: error ? "failed" : "reset", signedOut };
+}
+
+/**
+ * Whether another sign-in already has this address. The service answers a clash with a plain
+ * failure, and offers no lookup by email, so the accounts are read a page at a time.
+ */
+async function signInHasEmail(db: any, email: string): Promise<boolean> {
+  for (let page = 1; ; page++) {
+    const { data, error } = await db.auth.admin.listUsers({
+      page,
+      perPage: 1000,
+    });
+    if (error || !data?.users?.length) return false;
+    if (data.users.some((u: any) => u.email?.toLowerCase() === email))
+      return true;
+  }
+}
+
+/**
+ * Changes a person's sign-in email and their record together. Sign-in goes first; if the record
+ * then can't be saved, sign-in is put back. Once both are saved the account is signed out
+ * everywhere and a link goes to the new address.
+ */
+export async function changeSignInEmail(
+  db: any,
+  input: {
+    employee: {
+      id: string;
+      name: string;
+      email: string;
+      user_id: string | null;
+      status: string | null;
+    };
+    newEmail: string;
+    redirectTo?: string | undefined;
+  },
+  checks: {
+    /** Throws unless the caller may change roles. Asked only for an HR target. */
+    requireRoleChangePermission: () => Promise<void>;
+    /** Throws unless the caller is an Admin. Asked only for an Admin target. */
+    requireAdmin: () => Promise<void>;
+    requireTwoStep: () => Promise<unknown>;
+  },
+  writeRecord: () => Promise<void>,
+): Promise<SignInResult> {
+  const { employee, newEmail } = input;
+  const { data: taken, error: takenErr } = await db
+    .from("employees")
+    .select("id")
+    .ilike("email", escapeLike(newEmail))
+    .neq("id", employee.id)
+    .limit(1);
+  if (takenErr)
+    throw dbError(takenErr, "Could not check for an existing employee.");
+  if (taken?.length) throw new Error(EMAIL_IN_USE_MESSAGE);
+
+  const userId = employee.user_id;
+  if (userId) {
+    const { data: rows, error: rolesErr } = await db
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", userId);
+    if (rolesErr) throw dbError(rolesErr, "Could not load user roles.");
+    const roles = ((rows ?? []) as { role: Role }[]).map((r) => r.role);
+    if (hasRole(roles, "admin")) await checks.requireAdmin();
+    else if (hasRole(roles, "hr_admin"))
+      await checks.requireRoleChangePermission();
+  }
+  await checks.requireTwoStep();
+
+  const previous = userId
+    ? ((await signInEmailOf(db, userId)) ?? employee.email)
+    : employee.email;
+  const pending = employee.status === "pending";
+  const setSignIn = async (email: string) => {
+    if (!userId) return null;
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      email,
+      ...(pending ? {} : { email_confirm: true }),
+    });
+    return error;
+  };
+
+  const refused = await setSignIn(newEmail);
+  if (refused)
+    throw new Error(
+      alreadyRegistered(refused) || (await signInHasEmail(db, newEmail))
+        ? EMAIL_IN_USE_MESSAGE
+        : (authErrorMessage(refused.message, refused.code) ??
+            "Could not change the sign-in email, so nothing was saved."),
+    );
+  try {
+    await writeRecord();
+  } catch (err) {
+    const undoFailed = await setSignIn(previous);
+    if (undoFailed) {
+      console.error("Could not restore the sign-in email", undoFailed.message);
+      throw new Error(
+        `The record was not saved, and sign-in now uses ${newEmail} instead of ${previous}. Save again to finish the change.`,
+      );
+    }
+    const why = err instanceof Error ? ` ${err.message}` : "";
+    throw new Error(
+      `Nothing was changed; the sign-in email is still ${previous}.${why}`,
+    );
+  }
+
+  if (!userId) return { link: "none", signedOut: true };
+  return endSessionsAndSendLink(db, {
+    userId,
+    email: newEmail,
+    name: employee.name,
+    pending,
+    redirectTo: input.redirectTo,
+  });
 }

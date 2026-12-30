@@ -18,6 +18,7 @@ import { reasonRequired } from "@/lib/role-grants";
 import { queryKeys } from "@/lib/queryKeys";
 import { ROLE_LABEL } from "@/lib/roles";
 
+import { announceSignIn } from "./sign-in-toasts";
 import { diffRoles, pendingTeamChange } from "./employee-table-format";
 import type { Draft } from "./types";
 
@@ -86,10 +87,11 @@ export function useEmployeeMutations({
           : "Salary revision saved with a future effective date.",
       );
       for (const line of result.arrears) {
+        const month = line.overtime ? `overtime in ${line.month}` : line.month;
         toast.info(
           line.direction === "credit"
-            ? `Arrears of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be paid in the next draft payroll run.`
-            : `A recovery of ${formatInr(line.amount, { decimals: "auto" })} for ${line.month} will be taken in the next draft payroll run.`,
+            ? `Arrears of ${formatInr(line.amount, { decimals: "auto" })} for ${month} will be paid in the next draft payroll run.`
+            : `A recovery of ${formatInr(line.amount, { decimals: "auto" })} for ${month} will be taken in the next draft payroll run.`,
         );
       }
     },
@@ -149,6 +151,7 @@ export function useEmployeeMutations({
         d.id && !d.statutory_loaded
           ? {}
           : {
+              gender: d.gender || null,
               pan: d.pan.trim() || null,
               uan: d.uan.trim() || null,
               esi_number: d.esi_number.trim() || null,
@@ -165,6 +168,8 @@ export function useEmployeeMutations({
         ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
         email: d.email.trim(),
+        confirm_email: d.confirm_email?.trim(),
+        redirect_to: `${window.location.origin}/set-password`,
         team_id: (teamChange ? d.initial_team_id : d.team_id) || null,
         join_date: d.join_date,
         phone_number: d.phone_number.trim() || null,
@@ -183,7 +188,7 @@ export function useEmployeeMutations({
       // Roles are edited in the same dialog and applied on explicit
       // save, after the profile write succeeds.
       const warnings = await applyRoleChanges(d);
-      return { saved, warnings };
+      return { saved: { ...saved, id: d.id }, warnings };
     },
     onSuccess: ({ saved, warnings }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.employees() });
@@ -194,8 +199,10 @@ export function useEmployeeMutations({
       queryClient.invalidateQueries({ queryKey: ["bank-detail-changes"] });
       queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
       queryClient.invalidateQueries({ queryKey: queryKeys.me() });
+      queryClient.invalidateQueries({ queryKey: ["sign-in-email"] });
       setDraft(null);
       toast.success("Employee saved");
+      announceSignIn(saved?.signIn, saved?.id ?? "");
       if (saved?.bankChange === "pending") {
         toast.info(
           "New bank details are waiting for approval. Someone else with salary permission must approve them before they apply.",

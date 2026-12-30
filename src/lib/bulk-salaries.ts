@@ -24,5 +24,6 @@ export const SALARY_TEMPLATE_NOTES = [
   "Excel (.xlsx) and CSV files both work.",
   "Each new amount is saved as a dated salary revision from the Effective From date (today if left blank; the joining date for someone with no salary yet). A date inside a month already paid adds arrears to the next payroll run.",
   "Only HR / Admin can see or change base salary.",
+  "Effective From can be typed as DD/MM/YYYY (day first) or YYYY-MM-DD. Two-digit years are not accepted.",
   "Delete the example row before uploading.",
 ];

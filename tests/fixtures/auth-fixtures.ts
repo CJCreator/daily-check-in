@@ -57,7 +57,8 @@ export const AUTH_FIXTURES: Record<
   | "manager"
   | "skipLevelManager"
   | "hrAdmin"
-  | "dualRole",
+  | "dualRole"
+  | "admin",
   TestUserSession
 > = {
   employee: {
@@ -122,6 +123,20 @@ export const AUTH_FIXTURES: Record<
     token: createMockJwt(
       TEST_IDS.users.hrAdmin,
       "hr_admin",
+      "kiran.hr@company.test",
+      "aal2",
+    ),
+  },
+  admin: {
+    userId: TEST_IDS.users.hrAdmin,
+    employeeId: TEST_IDS.employees.hrAdmin,
+    role: "admin",
+    name: "Kiran Deshmukh",
+    email: "kiran.hr@company.test",
+    teamId: null,
+    token: createMockJwt(
+      TEST_IDS.users.hrAdmin,
+      "admin",
       "kiran.hr@company.test",
       "aal2",
     ),

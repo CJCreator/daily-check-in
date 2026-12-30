@@ -87,13 +87,13 @@ describe("bulk salary rows: effective date", () => {
     expect(res.resolved?.effectiveFrom).toBe(TODAY);
   });
 
-  it("refuses a date that is not a real YYYY-MM-DD", () => {
+  it("refuses a date that is not a real date", () => {
     expect(
       check(row({ effective_from: "2026-13-45" })).errors["effective_from"],
-    ).toBe("Use the format YYYY-MM-DD");
+    ).toBe("Effective From must be a real date, DD/MM/YYYY or YYYY-MM-DD");
     expect(
-      check(row({ effective_from: "01/10/2026" })).errors["effective_from"],
-    ).toBe("Use the format YYYY-MM-DD");
+      check(row({ effective_from: "01/10/2026" })).resolved?.effectiveFrom,
+    ).toBe("2026-10-01");
   });
 
   it("refuses a date before the joining date", () => {

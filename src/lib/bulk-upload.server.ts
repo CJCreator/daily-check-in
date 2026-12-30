@@ -21,12 +21,14 @@ import {
   BULK_UPLOAD_MAX_ROWS,
   BulkUploadError,
   DEFAULT_LIMITS,
+  dropExampleRow,
   gridToRows,
   readUploadRequest,
   type BulkSpec,
   type BulkUploadLimits,
   type UploadRequest,
 } from "@/lib/bulk-upload";
+import { requirePermission, type UserClient } from "@/lib/authz.server";
 
 export {
   BULK_UPLOAD_MAX_BYTES,
@@ -56,6 +58,29 @@ const SPECS = new Map<string, BulkSpec>(
     s,
   ]),
 );
+
+/** The permission each upload screen needs, asked before any of the file is decoded. */
+export async function assertMayUpload(
+  supabase: UserClient,
+  userId: string,
+  kind: string,
+): Promise<void> {
+  if (kind === "holidays") {
+    await requirePermission(
+      supabase,
+      "policies.manage",
+      "Only HR Admins can perform this action.",
+    );
+    return;
+  }
+  if (specForKey(kind).key === SALARY_BULK_SPEC.key) {
+    const { salaryScope } = await import("@/lib/bulk-salaries.functions");
+    await salaryScope(supabase, userId);
+    return;
+  }
+  const { loadScope } = await import("@/lib/onboarding.server");
+  await loadScope(supabase, userId);
+}
 
 export function specForKey(key: string): BulkSpec {
   const spec = SPECS.get(key);
@@ -439,7 +464,8 @@ export async function parseBulkWorkbook(
     );
   }
 
-  if (rows.length > limits.maxRows) throw rowCapError(limits);
+  if (dropExampleRow(spec, rows).length > limits.maxRows)
+    throw rowCapError(limits);
   return rows;
 }
 
@@ -451,13 +477,14 @@ export async function parseBulkWorkbook(
 export async function parseHeaderedWorkbook(
   bytes: Uint8Array,
   limits: BulkUploadLimits = DEFAULT_LIMITS,
+  rowNumberKey?: string,
 ): Promise<Record<string, string>[]> {
   const grid = await readGrid(bytes, limits);
   const [headerRow = [], ...body] = grid;
   const headers = headerRow.map((h) => h.trim());
 
   const rows: Record<string, string>[] = [];
-  for (const raw of body) {
+  for (const [index, raw] of body.entries()) {
     const row: Record<string, string> = {};
     headers.forEach((heading, i) => {
       if (!heading || heading === "__proto__") return;
@@ -465,6 +492,8 @@ export async function parseHeaderedWorkbook(
       row[heading] = (raw[i] ?? "").trim();
     });
     if (Object.values(row).every((v) => v === "")) continue;
+    // Row 1 is the heading row.
+    if (rowNumberKey) row[rowNumberKey] = String(index + 2);
     rows.push(row);
   }
 

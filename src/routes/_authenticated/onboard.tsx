@@ -1,3 +1,4 @@
+import { GENDERS } from "@/lib/bulk-employees";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -98,9 +99,9 @@ function OnboardPage() {
   const effectiveLocationId =
     locationId || defaultLocation(locations)?.id || "";
   const [baseSalary, setBaseSalary] = useState("");
-  const [salaryEffectiveDate, setSalaryEffectiveDate] = useState("");
   const [taxRegime, setTaxRegime] = useState<"new" | "old">("new");
   const [joinDate, setJoinDate] = useState("");
+  const [gender, setGender] = useState("");
 
   const pending = employees.filter((e) => e.status === "pending");
 
@@ -119,12 +120,12 @@ function OnboardPage() {
           hrContactId: hrContactId || null,
           locationId: isHr ? effectiveLocationId || null : null,
           joinDate,
+          gender: gender || null,
           ...(isHr
             ? {
                 baseSalary: baseSalary.trim()
                   ? Number(baseSalary.trim())
                   : null,
-                salaryEffectiveDate: salaryEffectiveDate.trim() || null,
                 taxRegime,
               }
             : {}),
@@ -144,8 +145,8 @@ function OnboardPage() {
       setSkipLevelManagerId("");
       setHrContactId("");
       setJoinDate("");
+      setGender("");
       setBaseSalary("");
-      setSalaryEffectiveDate("");
       setTaxRegime("new");
       toast.success(
         "Invitation sent. They'll set their own password from the email.",
@@ -240,6 +241,22 @@ function OnboardPage() {
               onChange={(e) => setJoinDate(e.target.value)}
               required
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="on-gender">Gender (optional)</Label>
+            <select
+              id="on-gender"
+              value={gender}
+              onChange={(e) => setGender(e.target.value)}
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm max-md:h-11"
+            >
+              <option value="">Not recorded</option>
+              {GENDERS.map((g) => (
+                <option key={g} value={g}>
+                  {g.charAt(0).toUpperCase() + g.slice(1)}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="on-role">Role</Label>
@@ -352,7 +369,7 @@ function OnboardPage() {
               <h3 className="text-xs font-semibold text-foreground">
                 Pay and statutory setup (HR only)
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="on-salary">Monthly base salary (₹)</Label>
                   <Input
@@ -365,19 +382,7 @@ function OnboardPage() {
                     onChange={(e) => setBaseSalary(e.target.value)}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Avoids missing-salary payroll blockers.
-                  </p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="on-eff-date">Salary effective date</Label>
-                  <Input
-                    id="on-eff-date"
-                    type="date"
-                    value={salaryEffectiveDate}
-                    onChange={(e) => setSalaryEffectiveDate(e.target.value)}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    When this salary starts. Separate from the join date.
+                    Paid from the join date.
                   </p>
                 </div>
                 <div className="space-y-1.5">

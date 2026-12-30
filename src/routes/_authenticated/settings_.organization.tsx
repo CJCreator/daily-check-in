@@ -27,7 +27,8 @@ import {
 } from "@/lib/company.functions";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
 import { toastError } from "@/lib/friendly-error";
-import { isHrAdmin, meQuery } from "@/lib/data";
+import { meQuery } from "@/lib/data";
+import { holdsAtLeast } from "@/lib/permissions";
 import { queryKeys } from "@/lib/queryKeys";
 
 export const Route = createFileRoute("/_authenticated/settings_/organization")({
@@ -47,7 +48,7 @@ export const Route = createFileRoute("/_authenticated/settings_/organization")({
 function OrganizationSettingsPage() {
   const queryClient = useQueryClient();
   const { data: me, isPending: meLoading } = useQuery(meQuery);
-  const isHr = isHrAdmin(me?.roles ?? []);
+  const canManage = holdsAtLeast(me?.roles ?? [], "settings.manage", "org");
 
   const fetchProfile = useServerFn(getCompanyProfile);
   const mutateProfile = useServerFn(saveCompanyProfile);
@@ -120,7 +121,7 @@ function OrganizationSettingsPage() {
     );
   }
 
-  if (!isHr) {
+  if (!canManage) {
     return (
       <AppShell title="Organization settings">
         <p className="text-sm text-muted-foreground">
@@ -190,7 +191,7 @@ function OrganizationSettingsPage() {
                   <CompanyProfileTab
                     profileDraft={profileDraft}
                     setProfileDraft={setProfileDraft}
-                    isHr={isHr}
+                    isHr={canManage}
                     logo={logo}
                   />
                   {tabSaveBar("profile")}

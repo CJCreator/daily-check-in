@@ -24,6 +24,7 @@ export type CompanyProfile = {
   cin: string | null;
   gstin: string | null;
   pan: string | null;
+  tan: string | null;
   signatory_name: string | null;
   signatory_designation: string | null;
   logo_url: string | null;
@@ -68,6 +69,7 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
         cin: null,
         gstin: null,
         pan: null,
+        tan: null,
         signatory_name: null,
         signatory_designation: null,
         logo_url: null,
@@ -93,6 +95,19 @@ export const getCompanyProfile = createServerFn({ method: "GET" })
     } as CompanyProfile;
   });
 
+export const TAN_MESSAGE =
+  "TAN must be 4 letters, 5 digits and 1 letter, like BLRA12345B.";
+
+/** Blank is allowed; a filled one is stored in capitals, as the database requires. */
+export function readTan(value: unknown): string | null {
+  const tan = String(value ?? "")
+    .trim()
+    .toUpperCase();
+  if (!tan) return null;
+  if (!/^[A-Z]{4}\d{5}[A-Z]$/.test(tan)) throw new Error(TAN_MESSAGE);
+  return tan;
+}
+
 export const saveCompanyProfile = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: Partial<CompanyProfile>) => {
@@ -113,6 +128,7 @@ export const saveCompanyProfile = createServerFn({ method: "POST" })
       cin: input.cin ? String(input.cin).trim() : null,
       gstin: input.gstin ? String(input.gstin).trim() : null,
       pan: input.pan ? String(input.pan).trim() : null,
+      tan: readTan(input.tan),
       signatory_name: input.signatory_name
         ? String(input.signatory_name).trim()
         : null,

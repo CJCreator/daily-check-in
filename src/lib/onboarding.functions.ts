@@ -1,3 +1,4 @@
+import { GENDERS } from "@/lib/bulk-employees";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -22,6 +23,7 @@ type OnboardInput = {
   baseSalary?: number | null;
   salaryEffectiveDate?: string | null;
   taxRegime?: "new" | "old" | null;
+  gender?: string | null;
 };
 
 function validate(input: OnboardInput): OnboardInput {
@@ -81,7 +83,12 @@ function validate(input: OnboardInput): OnboardInput {
     taxRegime = tr as "new" | "old";
   }
 
+  const gender = String(input?.gender ?? "").toLowerCase() || null;
+  if (gender && !(GENDERS as readonly string[]).includes(gender))
+    throw new Error("Pick a gender from the list, or leave it blank.");
+
   return {
+    gender,
     name,
     email,
     role,

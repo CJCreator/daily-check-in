@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 
 import ExcelJS from "exceljs";
 
-import { parseHolidayImportRow } from "../../src/lib/holidays-import";
+import {
+  parseHolidayImportRow,
+  readHolidayImport,
+} from "../../src/lib/holidays-import";
 import { parseHeaderedWorkbook } from "../../src/lib/bulk-upload.server";
 
 test("REM-017: an uploaded holiday workbook maps to the same calendar dates under any TZ", async () => {
@@ -82,4 +85,32 @@ test("F20: flexible column names and optional-flag parsing", () => {
 test("F20: a row missing a date or name is skipped", () => {
   assert.equal(parseHolidayImportRow({ Name: "No Date" }), null);
   assert.equal(parseHolidayImportRow({ Date: "2026-01-01" }), null);
+});
+
+test("item 74: slashed holiday dates are read day first", () => {
+  assert.equal(
+    parseHolidayImportRow({ Date: "05/01/2027", Name: "A" })?.holiday_date,
+    "2027-01-05",
+  );
+  assert.equal(
+    parseHolidayImportRow({ Date: "26/01/2027", Name: "B" })?.holiday_date,
+    "2027-01-26",
+  );
+});
+
+test("item 74: refused rows are listed with their sheet row and column", async () => {
+  const bytes = new TextEncoder().encode(
+    "Date,Name\n26/01/2027,Republic Day\n\n31/02/2027,Bad\n01/05/27,Short year\n,No date\n2027-08-15,\n",
+  );
+  const rows = await parseHeaderedWorkbook(bytes, undefined, "__row");
+  const { holidays, refused } = readHolidayImport(rows);
+
+  assert.deepEqual(
+    holidays.map((h) => h.holiday_date),
+    ["2027-01-26"],
+  );
+  assert.deepEqual(
+    refused.map((r) => r.split(":")[0]),
+    ["Row 4, Date", "Row 5, Date", "Row 6, Date", "Row 7, Name"],
+  );
 });

@@ -7,6 +7,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   buildTemplateCsv,
+  normalizeHeader,
   chunkRows,
   COMMIT_CHUNK_SIZE,
   DEFAULT_REASON,
@@ -328,8 +329,12 @@ describe("template and chunking", () => {
     );
     const lines = csv.replace("\uFEFF", "").trim().split("\r\n");
     expect(lines[0]).toBe(
-      "employee_code,email,employee_name,leave_code,year,opening_days,carried_forward_days,reason",
+      'employee_code,email,employee_name,leave_code,year,"opening_days (balance today, including this month)",carried_forward_days,reason',
     );
+    // The heading with its hint is read as the same column as before.
+    expect(
+      normalizeHeader("opening_days (balance today, including this month)"),
+    ).toBe("opening_days");
     expect(lines).toHaveLength(3);
     expect(lines[1]).toBe(`EMP-1,asha@x.test,Asha,CL,${YEAR},,,`);
   });

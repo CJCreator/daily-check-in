@@ -16,6 +16,7 @@ import {
 import { parseBulkUploadFile } from "@/lib/bulk-upload.functions";
 import { plural } from "@/lib/format";
 import { toastError } from "@/lib/friendly-error";
+import { dateAsRead } from "@/lib/bulk-dates";
 import { toUserMessage } from "@/lib/user-message";
 import { cn } from "@/lib/utils";
 import { StatusChip } from "@/components/StatusChip";
@@ -357,6 +358,10 @@ export function BulkUploadFlow({
                       {spec.columns.map((column) => {
                         const error = row.errors[column.key];
                         const errorId = `bulk-err-${row.row_number}-${column.key}`;
+                        const readAs = dateAsRead(
+                          column.key,
+                          row.data[column.key] ?? "",
+                        );
                         return (
                           <td
                             key={column.key}
@@ -381,6 +386,11 @@ export function BulkUploadFlow({
                                   "bg-destructive/10 text-destructive-text",
                               )}
                             />
+                            {readAs && (
+                              <div className="whitespace-nowrap px-2.5 pb-1 text-xs text-muted-foreground">
+                                Read as {readAs}
+                              </div>
+                            )}
                             {error && (
                               <div
                                 id={errorId}

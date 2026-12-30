@@ -180,6 +180,7 @@ function fakeDb(
 const ACTOR = {
   userId: "u-actor",
   permissions: ["roles.assign", "teams.manage"],
+  isAdmin: true,
 } as const;
 const person = (n: string, extra: Row = {}) => ({
   id: `e-${n}`,
@@ -371,7 +372,7 @@ describe("revokeRole", () => {
     await expect(
       revokeRole(
         db.client,
-        { userId: "u-ana", permissions: ["roles.assign"] },
+        { userId: "u-ana", permissions: ["roles.assign"], isAdmin: true },
         target("ana"),
         "admin",
         "Stepping down",

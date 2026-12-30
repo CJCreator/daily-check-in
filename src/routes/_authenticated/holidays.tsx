@@ -39,10 +39,7 @@ import { formatDayShortIst } from "@/lib/format";
 import { toastError } from "@/lib/friendly-error";
 import { holidaysForEmployee } from "@/lib/holidays";
 import { locationsQuery } from "@/lib/locations.queries";
-import {
-  parseHolidayImportRow,
-  type ParsedHolidayRow,
-} from "@/lib/holidays-import";
+import { readHolidayImport } from "@/lib/holidays-import";
 import { getCurrentYearInIst } from "@/lib/timezone";
 import {
   listCompanyHolidays,
@@ -87,6 +84,7 @@ function HolidaysPage() {
     name: string;
     is_optional: boolean;
   }> | null>(null);
+  const [importRefused, setImportRefused] = useState<string[]>([]);
   const [holidayToDelete, setHolidayToDelete] = useState<CompanyHoliday | null>(
     null,
   );
@@ -235,19 +233,16 @@ function HolidaysPage() {
           return;
         }
 
-        const parsed: ParsedHolidayRow[] = [];
-        for (const row of rawJson) {
-          const holiday = parseHolidayImportRow(row);
-          if (holiday) parsed.push(holiday);
-        }
+        const { holidays: parsed, refused } = readHolidayImport(rawJson);
 
-        if (parsed.length === 0) {
+        if (parsed.length === 0 && refused.length === 0) {
           toast.error(
             "No valid holidays found. The sheet needs Date and Name columns.",
           );
           return;
         }
 
+        setImportRefused(refused);
         setImportPreview(parsed);
       } catch (err) {
         toastError(err, "We could not read that file.");
@@ -529,6 +524,7 @@ function HolidaysPage() {
         setDraft={setDraft}
         saveMutation={saveMutation}
         importPreview={importPreview}
+        importRefused={importRefused}
         setImportPreview={setImportPreview}
         bulkMutation={bulkMutation}
         holidayToDelete={holidayToDelete}

@@ -9,6 +9,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { BULK_UPLOAD_MAX_ROWS } from "@/lib/bulk-upload";
+import { readSheetDate, SHEET_DATE_FORMATS } from "@/lib/bulk-dates";
 import { SALARY_BULK_SPEC } from "@/lib/bulk-salaries";
 import type { BulkRowResult } from "@/lib/bulk-upload";
 import { fetchAll } from "@/lib/fetch-all";
@@ -25,8 +27,10 @@ type ValidateInput = {
 function cleanRows(input: ValidateInput): ValidateInput {
   const rows = Array.isArray(input?.rows) ? input.rows : [];
   if (!rows.length) throw new Error("There are no rows to check.");
-  if (rows.length > 500)
-    throw new Error("Please upload at most 500 rows at a time.");
+  if (rows.length > BULK_UPLOAD_MAX_ROWS)
+    throw new Error(
+      `Please upload at most ${BULK_UPLOAD_MAX_ROWS} rows at a time.`,
+    );
   const clean = rows.map((row) => {
     const out: Record<string, string> = {};
     for (const column of SALARY_BULK_SPEC.columns) {
@@ -117,7 +121,7 @@ export async function loadPeople(
 
 type Scope = { all: boolean; teamIds: string[] };
 
-async function salaryScope(
+export async function salaryScope(
   supabase: SupabaseClient<Database>,
   userId: string,
 ): Promise<Scope> {
@@ -142,12 +146,6 @@ type BulkRow = Pick<
   Tables<"bulk_upload_rows">,
   "id" | "row_number" | "raw_data"
 >;
-
-function isRealDate(iso: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  const d = new Date(`${iso}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
-}
 
 export function checkRow(
   row: Record<string, string>,
@@ -223,10 +221,12 @@ export function checkRow(
       person?.joinDate && (noSalaryOnFile || person.joinDate > today)
         ? person.joinDate
         : today;
-  } else if (!isRealDate(rawDate)) {
-    errors["effective_from"] = "Use the format YYYY-MM-DD";
   } else {
-    effectiveFrom = rawDate;
+    const parsed = readSheetDate(rawDate);
+    if (parsed) effectiveFrom = parsed;
+    else
+      errors["effective_from"] =
+        `Effective From must be a real date, ${SHEET_DATE_FORMATS}`;
   }
   if (person && effectiveFrom && !errors["effective_from"]) {
     const latestDate = person.latestRevision?.effectiveFrom;
@@ -468,12 +468,17 @@ export const commitSalaryBatch = createServerFn({ method: "POST" })
           },
         ),
       setBaseSalary: async (employeeId, baseSalary) => {
+        const tellAdmins = await revisionDeps.guardOwnSalary?.(
+          employeeId,
+          userId,
+        );
         const { error: updateError } = await supabaseAdmin
           .from("employees")
           .update({ base_salary: baseSalary })
           .eq("id", employeeId);
         if (updateError)
           throw dbError(updateError, "Could not update this salary.");
+        await tellAdmins?.();
       },
     };
 

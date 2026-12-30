@@ -98,10 +98,10 @@ function BalancesImportPage() {
           <h2 className="text-sm font-semibold">1. Template</h2>
           <p className="text-sm text-muted-foreground">
             One row per active employee and leave type that keeps a balance.
-            Type the opening_days (and carried_forward_days if needed). Rows
-            with no days typed are ignored. Columns: employee_code or email,
-            leave_code, year, opening_days, optional carried_forward_days,
-            optional reason.
+            Type the balance as it stands today, including this month, in
+            opening_days (and carried_forward_days if needed). Rows with no days
+            typed are ignored. Columns: employee_code or email, leave_code,
+            year, opening_days, optional carried_forward_days, optional reason.
           </p>
           <QueryState
             query={templateQ}

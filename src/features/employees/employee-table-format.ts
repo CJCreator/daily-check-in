@@ -132,7 +132,8 @@ export function roleToggleDisabledReason({
   hasUser: boolean;
   soleHrAdmin: boolean;
 }): string | null {
-  if (role === "admin") return "Admin is granted from Roles & access.";
+  if (role === "admin")
+    return "Only an Admin can give or remove the Admin role, from Roles & access.";
   if (role === "employee") return "Everyone holds the base Employee role.";
   if (!hasUser)
     return "This person hasn't signed in yet, so no role can be set.";

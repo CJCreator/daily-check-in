@@ -44,6 +44,8 @@ const HISTORY_DENIED = "Only people who can assign roles can read the history.";
 export type AccessContext = {
   userId: string;
   permissions: PermissionKey[];
+  /** Only an Admin gives or removes the Admin role. */
+  isAdmin: boolean;
 };
 
 async function orgPermissions(supabase: UserClient): Promise<PermissionKey[]> {
@@ -64,7 +66,13 @@ export const getAccessContext = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<AccessContext> => {
     const permissions = await requireAccess(context.supabase);
-    return { userId: context.userId, permissions };
+    const { loadRoleActor } = await import("@/lib/role-grants.server");
+    const actor = await loadRoleActor(context.supabase, context.userId);
+    return {
+      userId: context.userId,
+      permissions,
+      isAdmin: actor.isAdmin === true,
+    };
   });
 
 export type AccessPerson = {
@@ -159,7 +167,7 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
     ),
   )
   .handler(async ({ data, context }): Promise<ChangeRoleResult> => {
-    const permissions = await requireAccess(context.supabase);
+    await requireAccess(context.supabase);
     await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
     const { data: employee, error } = await db
@@ -170,8 +178,9 @@ export const changeEmployeeRole = createServerFn({ method: "POST" })
     if (error) throw dbError(error, "Could not load employee details.");
     if (!employee?.user_id) throw new Error("That employee was not found.");
 
-    const { grantRole, revokeRole } = await import("@/lib/role-grants.server");
-    const actor = { userId: context.userId, permissions };
+    const { grantRole, loadRoleActor, revokeRole } =
+      await import("@/lib/role-grants.server");
+    const actor = await loadRoleActor(context.supabase, context.userId);
     const target = { userId: employee.user_id, employeeId: employee.id };
     const result =
       data.action === "grant"

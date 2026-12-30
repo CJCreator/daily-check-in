@@ -1,8 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { fields, parseInput } from "@/lib/validation";
 import type { Role } from "@/lib/roles";
+import type { Database } from "@/integrations/supabase/types";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -13,11 +15,26 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-import { hasPermission, requirePermission } from "@/lib/authz.server";
+import {
+  hasPermission,
+  requireOrgPermission,
+  requirePermission,
+} from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
+import { escapeLike } from "@/lib/audit-log";
+import {
+  ADMIN_ONLY_REASON,
+  canChangeRole,
+  isPrivilegedRole,
+} from "@/lib/role-grants";
+import { GENDERS } from "@/lib/bulk-employees";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
-import { dayCount } from "@/lib/payroll";
+import {
+  computePayslip,
+  dayCount,
+  resolveSalarySubPeriods,
+} from "@/lib/payroll";
 
 // Same PAN shape tax-declarations.ts checks for a landlord PAN (it is written inline there and
 // not exported, so it is repeated here).
@@ -129,7 +146,16 @@ export type SaveEmployeeInput = {
   classification?: string;
   pay_frequency?: string;
   tax_regime?: string;
+  /** Where a re-sent invitation lands. Used only when a pending person's email changes. */
+  redirect_to?: string | undefined;
+  /** The new address typed again, asked of someone changing their own sign-in email. */
+  confirm_email?: string | undefined;
 };
+
+/** A typo in your own address, or an Admin's, can leave nobody able to put it right. */
+const EMAIL_MISMATCH_MESSAGE = "The two email addresses don't match.";
+const typedTwice = (email: string, again: string | undefined) =>
+  again?.trim().toLowerCase() === email;
 
 /** Undefined when not sent; a blank or null value is written as null. */
 function optionalText(
@@ -164,6 +190,12 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
   });
   const firstStatutoryError = Object.values(statutoryErrors)[0];
   if (firstStatutoryError) throw new Error(firstStatutoryError);
+
+  const gender = String(input?.gender ?? "")
+    .trim()
+    .toLowerCase();
+  if (gender && !(GENDERS as readonly string[]).includes(gender))
+    throw new Error("Pick a gender from the list, or leave it blank.");
 
   const allowedClassifications = [
     "full_time",
@@ -232,7 +264,7 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
     bank_ifsc: optionalText(input.bank_ifsc, (s) => s.trim().toUpperCase()),
     bank_account_holder_name: optionalText(input.bank_account_holder_name),
     dob: optionalText(input.dob),
-    gender: optionalText(input.gender),
+    gender: optionalText(input.gender, (s) => s.trim().toLowerCase()),
     emergency_contact_name: optionalText(input.emergency_contact_name),
     emergency_contact_phone: optionalText(input.emergency_contact_phone),
     current_address: optionalText(input.current_address),
@@ -240,6 +272,10 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
     classification,
     pay_frequency: payFrequency,
     tax_regime: taxRegime,
+    redirect_to: input.redirect_to ? String(input.redirect_to) : undefined,
+    confirm_email: input.confirm_email
+      ? String(input.confirm_email)
+      : undefined,
   };
 }
 
@@ -357,6 +393,10 @@ export const saveEmployee = createServerFn({ method: "POST" })
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
     let bankChange: "none" | "pending" | "unavailable" = "none";
     let ignoredFields: string[] = [];
+    let signIn: {
+      link: "invite" | "reset" | "failed" | "none";
+      signedOut: boolean;
+    } | null = null;
 
     if (data.id) {
       // Which fields changed is recorded by name only: the master record holds bank, PAN and pay
@@ -366,6 +406,8 @@ export const saveEmployee = createServerFn({ method: "POST" })
         .select(
           [
             ...Object.keys(fullPayload),
+            "user_id",
+            "status",
             "is_archived",
             "deleted_at",
             "offboarding_status",
@@ -395,11 +437,60 @@ export const saveEmployee = createServerFn({ method: "POST" })
       }
 
       const payload = plan.payload;
-      const { error } = await db
-        .from("employees")
-        .update(payload)
-        .eq("id", data.id);
-      if (error) throw dbError(error, "Could not update employee details.");
+      const employeeId = data.id;
+      const writeRecord = async () => {
+        const { error } = await db
+          .from("employees")
+          .update(payload)
+          .eq("id", employeeId);
+        if (error) throw dbError(error, "Could not update employee details.");
+      };
+      const oldEmail = String(previous["email"] ?? "");
+      const targetUserId = (previous["user_id"] as string | null) ?? null;
+      const onboarding = await import("@/lib/onboarding.server");
+      let emailChanged = oldEmail.toLowerCase() !== data.email;
+      let signInEmail = oldEmail;
+      if (targetUserId)
+        try {
+          signInEmail =
+            (await onboarding.signInEmailOf(db, targetUserId)) ?? oldEmail;
+        } catch (unreadable) {
+          // With the address left as it was, the other details can still be saved.
+          if (emailChanged) throw unreadable;
+        }
+      // Sign-in can lag behind a record corrected earlier. Saving repairs it, except that an
+      // Admin's sign-in is left for an Admin, so HR can still edit their other details.
+      if (!emailChanged && signInEmail.toLowerCase() !== data.email)
+        emailChanged =
+          (await isAdminAccount(supabase, userId)) ||
+          !(await isAdminAccount(supabase, targetUserId!));
+      if (
+        emailChanged &&
+        targetUserId === userId &&
+        !typedTwice(data.email, data.confirm_email)
+      )
+        throw new Error(EMAIL_MISMATCH_MESSAGE);
+      if (emailChanged) {
+        const { sanitizeRedirectUrl } = await import("@/lib/security");
+        signIn = await onboarding.changeSignInEmail(
+          db,
+          {
+            employee: {
+              id: employeeId,
+              name: data.name,
+              email: oldEmail,
+              user_id: targetUserId,
+              status: (previous["status"] as string | null) ?? null,
+            },
+            newEmail: data.email,
+            redirectTo: data.redirect_to
+              ? sanitizeRedirectUrl(data.redirect_to)
+              : undefined,
+          },
+          await signInChecks(context),
+          writeRecord,
+        );
+      } else await writeRecord();
       const changedFields = Object.entries(payload)
         .filter(([key, value]) => (previous[key] ?? null) !== (value ?? null))
         .map(([key]) => key);
@@ -411,6 +502,11 @@ export const saveEmployee = createServerFn({ method: "POST" })
         metadata: {
           employeeId: data.id,
           changedFields,
+          ...(emailChanged
+            ? {
+                signInEmail: { from: signInEmail, to: data.email, ...signIn },
+              }
+            : {}),
           ...(ignoredFields.length > 0 ? { ignoredFields } : {}),
           ...(bankChange !== "none" ? { bankChange } : {}),
         },
@@ -449,7 +545,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
       });
     }
 
-    return { ok: true as const, bankChange, ignoredFields };
+    return { ok: true as const, bankChange, ignoredFields, signIn };
   });
 
 export const listBankDetailChanges = createServerFn({ method: "POST" })
@@ -520,8 +616,8 @@ export const rejectBankDetailChange = createServerFn({ method: "POST" })
 /**
  * Role changes from the People screen and onboarding follow-ups. Every one goes through the audited
  * core in role-grants.server.ts (`grantRole`, `revokeRole`), the same code the Roles & access screen
- * uses, so the rules are the same everywhere: changing HR or Admin needs `roles.assign` and a written
- * reason, nobody revokes their own Admin role, the last active Admin stays, and each change writes a
+ * uses, so the rules are the same everywhere: only an Admin gives or removes Admin, changing HR or
+ * Admin needs `roles.assign` and a written reason, nobody revokes their own Admin role, the last active Admin stays, and each change writes a
  * critical `role_granted` / `role_revoked` audit row. HR (holding `teams.manage`) can still grant and
  * revoke Team Lead and Manager.
  */
@@ -559,6 +655,17 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
     const others = ((held ?? []) as { role: Role }[])
       .map((r) => r.role)
       .filter((r) => r !== data.role && r !== "employee");
+
+    // Checked before the grant, so a refusal leaves every role as it was.
+    if (
+      others.includes("admin") &&
+      !canChangeRole({
+        actorPermissions: actor.permissions,
+        actorIsAdmin: actor.isAdmin,
+        targetRole: "admin",
+      })
+    )
+      throw new core.RoleChangeError(ADMIN_ONLY_REASON, "forbidden");
 
     const granted = await core.grantRole(
       db,
@@ -902,7 +1009,7 @@ export const createTeam = createServerFn({ method: "POST" })
     const { data: existing, error: existingErr } = await db
       .from("teams")
       .select("id")
-      .ilike("name", trimmedName)
+      .ilike("name", escapeLike(trimmedName))
       .maybeSingle();
     if (existingErr) throw dbError(existingErr, "Could not load teams.");
 
@@ -1007,7 +1114,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
     const { data, error } = await db
       .from("employees")
       .select(
-        "id, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
+        "id, gender, pan, uan, esi_number, monthly_tds, bank_name, bank_account_number, bank_ifsc, bank_account_holder_name",
       )
       .order("name");
     if (error) throw dbError(error, "Could not load employee details.");
@@ -1020,6 +1127,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
       entityId: null,
       metadata: {
         fields: [
+          "gender",
           "pan",
           "uan",
           "esi_number",
@@ -1035,6 +1143,7 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
 
     return (data ?? []) as {
       id: string;
+      gender: string | null;
       pan: string | null;
       uan: string | null;
       esi_number: string | null;
@@ -1047,6 +1156,211 @@ export const listStatutoryDetails = createServerFn({ method: "POST" })
   });
 
 /* -------------------------------------------------------- resend invitation */
+
+async function isAdminAccount(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("has_role", {
+    _user_id: userId,
+    _role: "admin",
+  });
+  if (error) throw dbError(error, "Could not check your access.");
+  return data === true;
+}
+
+/** The permission checks a change of someone's sign-in needs, for the signed-in caller. */
+async function signInChecks(context: {
+  supabase: SupabaseClient<Database>;
+  userId: string;
+  claims?: unknown;
+}) {
+  const { requireTwoStepSession } = await import("@/lib/mfa.server");
+  const { ADMIN_EMAIL_MESSAGE } = await import("@/lib/onboarding.server");
+  return {
+    requireRoleChangePermission: () =>
+      requireOrgPermission(
+        context.supabase,
+        "roles.assign",
+        "Only people who can assign roles may change the sign-in of an HR user.",
+      ),
+    requireAdmin: async () => {
+      if (!(await isAdminAccount(context.supabase, context.userId)))
+        throw new Error(ADMIN_EMAIL_MESSAGE);
+    },
+    requireTwoStep: () => requireTwoStepSession(context as never),
+  };
+}
+
+async function loadSignInTarget(employeeId: string) {
+  const db = await admin();
+  const { data, error } = await db
+    .from("employees")
+    .select(
+      "id, name, email, user_id, status, is_archived, deleted_at, offboarding_status",
+    )
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (error) throw dbError(error, "Could not load employee details.");
+  if (!data) throw new Error("Employee not found.");
+  if (isEmployeeArchived(data)) throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
+  return { db, employee: data };
+}
+
+/** The address HR is about to replace, shown before saving. */
+export const getSignInEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(parseInput(z.object({ employeeId: fields.id("Employee ID") })))
+  .handler(async ({ data, context }) => {
+    await requirePermission(
+      context.supabase,
+      "people.edit",
+      "Only HR Admins can perform this action.",
+    );
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    const { signInEmailOf } = await import("@/lib/onboarding.server");
+    return {
+      email: employee.user_id
+        ? await signInEmailOf(db, employee.user_id)
+        : null,
+    };
+  });
+
+/** Signs the person out everywhere and sends the link again, when the first try failed. */
+export const sendSignInLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        redirect_to: z.string().optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    if (!employee.user_id)
+      throw new Error("This person has no sign-in yet. Use Resend invite.");
+    const checks = await signInChecks(context);
+    if (await isAdminAccount(supabase, employee.user_id))
+      await checks.requireAdmin();
+    else {
+      await requirePermission(
+        supabase,
+        "people.edit",
+        "Only HR Admins can perform this action.",
+      );
+      const { data: rows, error } = await db
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", employee.user_id);
+      if (error) throw dbError(error, "Could not load user roles.");
+      if ((rows ?? []).some((r) => isPrivilegedRole(r.role as Role)))
+        await checks.requireRoleChangePermission();
+    }
+    await checks.requireTwoStep();
+
+    const onboarding = await import("@/lib/onboarding.server");
+    const { sanitizeRedirectUrl } = await import("@/lib/security");
+    const result = await onboarding.endSessionsAndSendLink(db, {
+      userId: employee.user_id,
+      email:
+        (await onboarding.signInEmailOf(db, employee.user_id)) ??
+        employee.email,
+      name: employee.name,
+      pending: employee.status === "pending",
+      redirectTo: data.redirect_to
+        ? sanitizeRedirectUrl(data.redirect_to)
+        : undefined,
+    });
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "sign_in_link_sent",
+      entityType: "employees",
+      entityId: employee.id,
+      metadata: { employeeId: employee.id, ...result },
+    });
+    return result;
+  });
+
+/** Admins can't open the HR edit form, so this is how an Admin corrects an Admin's address. */
+export const changeAdminSignInEmail = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        email: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .email("A valid email is required."),
+        confirm_email: z.string().optional(),
+        reason: z
+          .string()
+          .trim()
+          .min(5, "Give a reason of 5 to 500 characters.")
+          .max(500, "Give a reason of 5 to 500 characters."),
+        redirect_to: z.string().optional(),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const checks = await signInChecks(context);
+    await checks.requireAdmin();
+    await checks.requireTwoStep();
+    if (!typedTwice(data.email, data.confirm_email))
+      throw new Error(EMAIL_MISMATCH_MESSAGE);
+    const { db, employee } = await loadSignInTarget(data.employeeId);
+    if (
+      !employee.user_id ||
+      !(await isAdminAccount(supabase, employee.user_id))
+    )
+      throw new Error(
+        "This is for Admin accounts. Change other people's email on the People page.",
+      );
+    if (data.email === employee.email.toLowerCase())
+      throw new Error("That is already their email.");
+
+    const { changeSignInEmail } = await import("@/lib/onboarding.server");
+    const { sanitizeRedirectUrl } = await import("@/lib/security");
+    const signIn = await changeSignInEmail(
+      db,
+      {
+        employee,
+        newEmail: data.email,
+        redirectTo: data.redirect_to
+          ? sanitizeRedirectUrl(data.redirect_to)
+          : undefined,
+      },
+      checks,
+      async () => {
+        const { error } = await db
+          .from("employees")
+          .update({ email: data.email })
+          .eq("id", employee.id);
+        if (error) throw dbError(error, "Could not update the email.");
+      },
+    );
+    const { recordCriticalAudit } = await import("@/lib/audit-events.server");
+    await recordCriticalAudit(db, {
+      actorUserId: userId,
+      action: "admin_sign_in_email_changed",
+      entityType: "employees",
+      entityId: employee.id,
+      metadata: {
+        employeeId: employee.id,
+        from: employee.email,
+        to: data.email,
+        reason: data.reason,
+        ...signIn,
+      },
+    });
+    return { signIn };
+  });
 
 export const resendInvitation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1126,7 +1440,14 @@ export const resendInvitation = createServerFn({ method: "POST" })
       ...(redirectTo ? { redirectTo } : {}),
     });
 
-    if (invite.error) {
+    // Already registered: they opened an earlier link, so a password link is the way back in.
+    if (invite.error && /already.*registered/i.test(invite.error.message)) {
+      const { error } = await db.auth.resetPasswordForEmail(
+        emp.email,
+        redirectTo ? { redirectTo } : {},
+      );
+      if (error) throw new Error("Could not send the link. Try again.");
+    } else if (invite.error) {
       const msg = authErrorMessage(
         invite.error.message,
         (invite.error as { code?: string | null }).code,
@@ -1286,7 +1607,27 @@ export type SalaryRevisionPaidRun = {
   status: string;
   period_start: string;
   period_end: string;
+  /** The engine's inputs for that month, to price it again with the new salary. */
+  engine?: ArrearsEngineInput | undefined;
+  /** What that run's payslip recorded. */
+  paid?:
+    | {
+        lossOfPayDays: number;
+        payableDays: number;
+        baseSalary: number;
+        overtime: number;
+      }
+    | undefined;
+  /** Overtime Allowance paid for that month, with any overtime arrears raised since. */
+  paidOvertime?: number | undefined;
 };
+
+const OVERTIME_ARREARS = "Salary arrears on overtime";
+
+export type ArrearsEngineInput = Omit<
+  Parameters<typeof computePayslip>[0],
+  "baseSalary" | "salarySubPeriods"
+> & { periodStart: string; periodEnd: string };
 
 type SalaryArrearsLine = {
   sourceRunId: string;
@@ -1295,6 +1636,8 @@ type SalaryArrearsLine = {
   days: number;
   periodDays: number;
   reason: string;
+  /** The part that tops up overtime already paid. */
+  overtime: boolean;
 };
 
 type SalaryRevisionPlan = {
@@ -1320,12 +1663,89 @@ type SalaryRevisionPlan = {
  * `paidRuns` are the finalized or published runs that paid this employee a payslip for a period
  * ending on or after the effective date.
  */
+function subPeriodsFor(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+) {
+  return resolveSalarySubPeriods({
+    periodStart: engine.periodStart,
+    periodEnd: engine.periodEnd,
+    defaultBaseSalary: Number(history[0]?.base_salary ?? previousSalary),
+    salaryHistory: history.map((h) => ({
+      effective_from: h.effective_from,
+      base_salary: Number(h.base_salary),
+    })),
+  });
+}
+
+/** One month's salary and overtime pay, as a payroll run would work them out from this history. */
+function priceMonth(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+) {
+  const subPeriods = subPeriodsFor(engine, history, previousSalary);
+  const slip = computePayslip({
+    ...engine,
+    salarySubPeriods: subPeriods,
+    baseSalary:
+      subPeriods.length === 1 && subPeriods[0]
+        ? subPeriods[0].baseSalary
+        : Number(history.at(-1)?.base_salary ?? previousSalary),
+  });
+  return {
+    salary: round2(slip.gross_pay - slip.overtime_allowance),
+    overtime: slip.overtime_allowance,
+    lossOfPayDays: slip.loss_of_pay_days,
+    payableDays: slip.payable_days,
+  };
+}
+
+type Days = { lossOfPayDays: number; payableDays: number };
+const sameDays = (a: Days, b: Days) =>
+  Math.abs(a.lossOfPayDays - b.lossOfPayDays) < 0.005 &&
+  Math.abs(a.payableDays - b.payableDays) < 0.005;
+
+/** The share of a month's salary these day counts paid, under the run's day rate. */
+function paidShare(engine: ArrearsEngineInput, paid: Days): number {
+  const { rule, calendarDaysInPeriod, workingDaysInPeriod } = engine;
+  const divisor =
+    (rule.pay_divisor_strategy === "actual_calendar_days"
+      ? calendarDaysInPeriod
+      : rule.pay_divisor_strategy === "actual_working_days"
+        ? workingDaysInPeriod
+        : rule.standard_days_per_period) || 30;
+  const fullMonth =
+    paid.lossOfPayDays + paid.payableDays >= (calendarDaysInPeriod ?? divisor);
+  const share =
+    fullMonth && paid.lossOfPayDays <= paid.payableDays
+      ? 1 - paid.lossOfPayDays / divisor
+      : paid.payableDays / divisor;
+  return Math.min(1, Math.max(0, share));
+}
+
+/** The month's salary rate, weighted by the calendar days each salary was in force. */
+function monthlyRate(
+  engine: ArrearsEngineInput,
+  history: readonly { effective_from: string; base_salary: number }[],
+  previousSalary: number,
+): number {
+  const parts = subPeriodsFor(engine, history, previousSalary);
+  const total = dayCount(engine.periodStart, engine.periodEnd);
+  return parts.reduce(
+    (sum, p) => sum + (p.baseSalary * dayCount(p.startDate, p.endDate)) / total,
+    0,
+  );
+}
+
 export function planSalaryRevision(input: {
   employee: {
     name: string;
     joinDate: string | null;
     baseSalary: number | null;
     archived: boolean;
+    exitDate?: string | null | undefined;
   };
   history: readonly { effective_from: string; base_salary: number }[];
   newBaseSalary: number;
@@ -1407,27 +1827,92 @@ export function planSalaryRevision(input: {
     if (previousSalary === null) return refuse(SALARY_NO_PREVIOUS_MESSAGE);
 
     const diff = round2(newSalary - previousSalary);
+    // Both sides are priced from the history about to be saved. Someone never revised gets a
+    // starting row, without which the new salary would count for the days before the change too.
+    const oldHistory = startingRow ? [startingRow] : history;
+    const newHistory = [
+      ...oldHistory,
+      { effective_from: effectiveFrom, base_salary: newSalary },
+    ];
     for (const run of affected) {
-      const from =
-        effectiveFrom > run.period_start ? effectiveFrom : run.period_start;
-      const days = dayCount(from, run.period_end);
-      const periodDays = dayCount(run.period_start, run.period_end);
+      // The part of the run's period the person was employed for.
+      const start =
+        joinDate && joinDate > run.period_start ? joinDate : run.period_start;
+      const exitDate = input.employee.exitDate;
+      const end =
+        exitDate && exitDate < run.period_end ? exitDate : run.period_end;
+      const from = effectiveFrom > start ? effectiveFrom : start;
+      const days = dayCount(from, end);
+      const periodDays = dayCount(start, end);
       if (days <= 0 || periodDays <= 0) continue;
-      const amount = round2((Math.abs(diff) * days) / periodDays);
-      if (amount < 0.01) continue;
-      const direction = diff > 0 ? "credit" : "deduction";
-      const what = diff > 0 ? "Salary arrears" : "Salary recovery";
-      const share =
+
+      // Both salary histories go through the pay engine; arrears are the difference, so unpaid
+      // days, the day rate and overtime follow whatever a payroll run does.
+      const was = run.engine
+        ? priceMonth(run.engine, oldHistory, previousSalary)
+        : null;
+      const now = run.engine
+        ? priceMonth(run.engine, newHistory, previousSalary)
+        : null;
+      // A team or location move, or leave credited since, changes which days today's records call
+      // unpaid. The payslip says which were paid, so it decides when the two disagree.
+      const matches =
+        !!run.engine &&
+        !!was &&
+        (!run.paid ||
+          sameDays(was, run.paid) ||
+          sameDays(priceMonth(run.engine, [], previousSalary), run.paid));
+      let salary: number;
+      let overtimeNow: number;
+      let overtimeBefore = 0;
+      if (matches && was && now) {
+        salary = round2(now.salary - was.salary);
+        overtimeNow = now.overtime;
+        overtimeBefore = was.overtime;
+      } else {
+        // The payslip can't say which days were unpaid, so they are spread evenly over the month.
+        const share =
+          run.engine && run.paid ? paidShare(run.engine, run.paid) : 1;
+        salary = round2((diff * share * days) / periodDays);
+        overtimeNow =
+          run.paid && run.paid.baseSalary > 0 && run.engine
+            ? round2(
+                (run.paid.overtime *
+                  monthlyRate(run.engine, newHistory, previousSalary)) /
+                  run.paid.baseSalary,
+              )
+            : 0;
+      }
+      // Only a raise tops up overtime, and never below what has already been paid for it.
+      const overtime =
+        diff > 0
+          ? round2(
+              Math.max(
+                0,
+                overtimeNow - Math.max(overtimeBefore, run.paidOvertime ?? 0),
+              ),
+            )
+          : 0;
+
+      const month = formatMonth(run.period_start);
+      const covered =
         days === periodDays ? "full month" : `${days} of ${periodDays} days`;
-      const text = `${what} for ${formatMonth(run.period_start)} (${share}): base salary revised from ${formatRupees(previousSalary)} to ${formatRupees(newSalary)} effective ${formatDay(effectiveFrom)}. ${reason}`;
-      arrears.push({
-        sourceRunId: run.id,
-        direction,
-        amount,
-        days,
-        periodDays,
-        reason: text.length > 500 ? `${text.slice(0, 499)}…` : text,
-      });
+      const why = `base salary revised from ${formatRupees(previousSalary)} to ${formatRupees(newSalary)} effective ${formatDay(effectiveFrom)}. ${reason}`;
+      const add = (signed: number, what: string, note: string, ot = false) => {
+        if (Math.abs(signed) < 0.01) return;
+        const text = `${what} for ${month} (${note}): ${why}`;
+        arrears.push({
+          sourceRunId: run.id,
+          direction: signed > 0 ? "credit" : "deduction",
+          amount: Math.abs(signed),
+          days,
+          periodDays,
+          overtime: ot,
+          reason: text.length > 500 ? `${text.slice(0, 499)}…` : text,
+        });
+      };
+      add(salary, salary > 0 ? "Salary arrears" : "Salary recovery", covered);
+      add(overtime, OVERTIME_ARREARS, "overtime already paid", true);
     }
   }
 
@@ -1454,6 +1939,11 @@ type SalaryAuditEntry = {
 
 /** What recordSalaryRevisionCore reads and writes. Production wiring is below; tests use doubles. */
 export type SalaryRevisionDeps = {
+  /** Refuses someone changing their own salary when another HR person can do it. */
+  guardOwnSalary?: (
+    employeeId: string,
+    actorUserId: string,
+  ) => Promise<() => Promise<void>>;
   /** Throws a plain message unless the signed-in user holds salary.edit. */
   requireSalaryEdit: (supabase: unknown) => Promise<void>;
   today: () => string;
@@ -1462,6 +1952,7 @@ export type SalaryRevisionDeps = {
     name: string;
     join_date: string | null;
     base_salary: number | null;
+    exit_date?: string | null;
     is_archived?: boolean | null;
     deleted_at?: string | null;
     offboarding_status?: string | null;
@@ -1527,11 +2018,20 @@ export async function recordSalaryRevisionCore(
   deps: SalaryRevisionDeps,
 ): Promise<{
   ok: true;
-  arrears: { amount: number; direction: string; month: string }[];
+  arrears: {
+    amount: number;
+    direction: string;
+    month: string;
+    overtime: boolean;
+  }[];
   startingSalaryRecorded: boolean;
   inForceNow: boolean;
 }> {
   await deps.requireSalaryEdit(context.supabase);
+  const tellAdmins = await deps.guardOwnSalary?.(
+    data.employeeId,
+    context.userId,
+  );
 
   const emp = await deps.loadEmployee(data.employeeId);
   if (!emp) throw new Error("Employee not found.");
@@ -1551,6 +2051,7 @@ export async function recordSalaryRevisionCore(
           ? null
           : Number(emp.base_salary),
       archived: isEmployeeArchived(emp),
+      exitDate: emp.exit_date ?? null,
     },
     history,
     newBaseSalary: data.newBaseSalary,
@@ -1609,12 +2110,14 @@ export async function recordSalaryRevisionCore(
     );
 
   if (atomic) {
+    await tellAdmins?.();
     const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
     return {
       ok: true as const,
       arrears: plan.arrears.map((a) => ({
         amount: a.amount,
         direction: a.direction,
+        overtime: a.overtime,
         month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
       })),
       startingSalaryRecorded: plan.startingRow !== null,
@@ -1662,6 +2165,7 @@ export async function recordSalaryRevisionCore(
     entityId: data.employeeId,
     metadata: { ...auditMetadata, arrearsLineIds: raised },
   });
+  await tellAdmins?.();
 
   const months = new Map(paidRuns.map((r) => [r.id, r.period_start]));
   return {
@@ -1669,6 +2173,7 @@ export async function recordSalaryRevisionCore(
     arrears: plan.arrears.map((a) => ({
       amount: a.amount,
       direction: a.direction,
+      overtime: a.overtime,
       month: formatMonth(months.get(a.sourceRunId) ?? data.effectiveFrom),
     })),
     startingSalaryRecorded: plan.startingRow !== null,
@@ -1749,7 +2254,14 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     await import("@/lib/payroll-lines.server");
   const store = supabaseOneTimeLineStore(db);
   const { getTodayInIst } = await import("@/lib/timezone");
+  const { guardOwnSalaryChange } = await import("@/lib/own-salary.server");
   return {
+    guardOwnSalary: async (employeeId, actorUserId) =>
+      guardOwnSalaryChange(await admin(), {
+        employeeId,
+        actorUserId,
+        action: "recorded",
+      }),
     requireSalaryEdit: (supabase) =>
       requirePermission(
         supabase as Parameters<typeof requirePermission>[0],
@@ -1761,7 +2273,7 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
       const { data, error } = await db
         .from("employees")
         .select(
-          "id, name, join_date, base_salary, is_archived, deleted_at, offboarding_status",
+          "id, name, join_date, exit_date, base_salary, is_archived, deleted_at, offboarding_status",
         )
         .eq("id", employeeId)
         .maybeSingle();
@@ -1784,7 +2296,9 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
     loadPaidRuns: async (employeeId, from) => {
       const { data: slips, error: slipErr } = await db
         .from("payslips")
-        .select("payroll_run_id")
+        .select(
+          "payroll_run_id, base_salary, loss_of_pay_days, payable_days, overtime_hours, overtime_allowance",
+        )
         .eq("employee_id", employeeId);
       if (slipErr) throw dbError(slipErr, "Could not load the payslips.");
       const runIds = [
@@ -1797,12 +2311,51 @@ export async function defaultSalaryRevisionDeps(): Promise<SalaryRevisionDeps> {
       if (runIds.length === 0) return [];
       const { data: runs, error: runErr } = await db
         .from("payroll_runs")
-        .select("id, status, period_start, period_end")
+        .select(
+          "id, status, period_start, period_end, rule_snapshot, calculated_at",
+        )
         .in("id", runIds)
         .in("status", ["finalized", "published"])
         .gte("period_end", from);
       if (runErr) throw dbError(runErr, "Could not load the payroll runs.");
-      return (runs ?? []) as SalaryRevisionPaidRun[];
+      const paid = (runs ?? []).map((run) => {
+        const slip = (slips ?? []).find((s) => s.payroll_run_id === run.id);
+        return {
+          id: run.id as string,
+          status: run.status as string,
+          period_start: run.period_start as string,
+          period_end: run.period_end as string,
+          rule_snapshot: run.rule_snapshot,
+          calculated_at: run.calculated_at as string | null,
+          overtimeHours: Number(slip?.overtime_hours ?? 0),
+          paid: slip && {
+            lossOfPayDays: Number(slip.loss_of_pay_days ?? 0),
+            payableDays: Number(slip.payable_days ?? 0),
+            baseSalary: Number(slip.base_salary ?? 0),
+            overtime: Number(slip.overtime_allowance ?? 0),
+          },
+        };
+      });
+      const { loadArrearsInputs, loadRaisedOvertime } =
+        await import("@/lib/salary-arrears.server");
+      const inputs = await loadArrearsInputs(db, employeeId, paid);
+      const raised = await loadRaisedOvertime(
+        db,
+        employeeId,
+        paid.map((run) => run.id),
+        OVERTIME_ARREARS,
+      );
+      return paid.map((run): SalaryRevisionPaidRun => ({
+        id: run.id,
+        status: run.status,
+        period_start: run.period_start,
+        period_end: run.period_end,
+        engine: inputs.get(run.id),
+        paid: run.paid,
+        paidOvertime: round2(
+          (run.paid?.overtime ?? 0) + (raised.get(run.id) ?? 0),
+        ),
+      }));
     },
     oneTimeAvailable: async (employeeId) =>
       (await store.listPending([employeeId])).available,
@@ -1905,6 +2458,108 @@ export const recordSalaryRevision = createServerFn({ method: "POST" })
       context,
       await defaultSalaryRevisionDeps(),
     );
+  });
+
+export const SALARY_VOID_UNAVAILABLE =
+  "Withdrawing a salary revision needs a database update. Ask your admin to apply update 0174.";
+
+/** Calls void_salary_revision (0174). All its checks and writes happen in one transaction. */
+export async function callVoidSalaryRevision(
+  db: AdminClient,
+  args: {
+    employeeId: string;
+    revisionId: string;
+    actorUserId: string;
+    reason: string;
+  },
+): Promise<{
+  restoredSalary: number | null;
+  draftRunsFlagged: number;
+  draftSettlement: boolean;
+}> {
+  const { data, error } = await (
+    db as unknown as {
+      rpc: (
+        fn: string,
+        params: Record<string, unknown>,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { code?: string; message?: string } | null;
+      }>;
+    }
+  ).rpc("void_salary_revision", {
+    _employee_id: args.employeeId,
+    _revision_id: args.revisionId,
+    _actor_user_id: args.actorUserId,
+    _reason: args.reason,
+  });
+  if (error) {
+    if (
+      error.code === "PGRST202" ||
+      (error.code === "42883" &&
+        (error.message ?? "").includes("void_salary_revision"))
+    )
+      throw new Error(SALARY_VOID_UNAVAILABLE);
+    if (error.code === "P0001") throw refusalFrom(error);
+    throw dbError(error, "Could not withdraw the salary revision.");
+  }
+  const out = data as {
+    restored_salary: number | null;
+    draft_runs_flagged: number;
+    draft_settlement: boolean;
+  };
+  return {
+    restoredSalary:
+      out.restored_salary === null ? null : Number(out.restored_salary),
+    draftRunsFlagged: Number(out.draft_runs_flagged),
+    draftSettlement: out.draft_settlement === true,
+  };
+}
+
+export const voidSalaryRevision = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(
+    parseInput(
+      z.object({
+        employeeId: fields.id("Employee ID"),
+        revisionId: fields.id("Revision ID"),
+        reason: z
+          .string()
+          .trim()
+          .min(5, SALARY_REASON_MESSAGE)
+          .max(500, SALARY_REASON_MESSAGE),
+      }),
+    ),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await requirePermission(
+      supabase,
+      "salary.edit",
+      "Only someone with salary permission can withdraw a salary revision.",
+    );
+    await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
+    const db = await admin();
+    const { data: emp, error } = await db
+      .from("employees")
+      .select("id, is_archived, deleted_at, offboarding_status")
+      .eq("id", data.employeeId)
+      .maybeSingle();
+    if (error) throw dbError(error, "Could not load the employee.");
+    if (!emp) throw new Error("Employee not found.");
+    if (isEmployeeArchived(emp)) throw new Error(ARCHIVED_EMPLOYEE_MESSAGE);
+    const { guardOwnSalaryChange } = await import("@/lib/own-salary.server");
+    const tellAdmins = await guardOwnSalaryChange(db, {
+      employeeId: data.employeeId,
+      actorUserId: userId,
+      action: "withdrew",
+    });
+    const result = await callVoidSalaryRevision(db, {
+      ...data,
+      actorUserId: userId,
+    });
+    await tellAdmins();
+    return result;
   });
 
 export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })

@@ -367,7 +367,7 @@ test("REM-017: a sheet taller than the scan cap is refused before its rows are r
   await assert.rejects(
     () => parseBulkWorkbook(bytes, SPEC),
     (err: unknown) =>
-      err instanceof BulkUploadError && /at most 1000 rows/i.test(err.message),
+      err instanceof BulkUploadError && /at most 500 rows/i.test(err.message),
   );
 });
 
@@ -554,5 +554,26 @@ test("REM-017Z: bytes before the first local header are refused even when every 
     () => parseBulkWorkbook(bytes, SPEC),
     (err: unknown) =>
       err instanceof BulkUploadError && NOT_CANONICAL.test(err.message),
+  );
+});
+
+test("the reader stops at the same number of rows the server accepts", async () => {
+  const bytes = await workbookBytes((book) => {
+    const sheet = book.addWorksheet("Sheet1");
+    sheet.addRow(["name"]);
+    for (let i = 0; i < 501; i++) sheet.addRow([`Person ${i}`]);
+  });
+  await assert.rejects(
+    () => parseHeaderedWorkbook(bytes),
+    (err: unknown) =>
+      err instanceof BulkUploadError && /at most 500 rows/i.test(err.message),
+  );
+});
+
+test("a spreadsheet too big to reach the server through hosting is refused by size", () => {
+  assert.throws(
+    () =>
+      decodeUploadPayload("A".repeat(Math.ceil((3.5 * 1024 * 1024) / 3) * 4)),
+    /too large/i,
   );
 });

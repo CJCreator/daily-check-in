@@ -318,7 +318,12 @@ describe("recordSalaryRevisionCore", () => {
     expect(audit.actorUserId).toBe("user-hr");
     expect(audit.metadata!.arrearsLineIds).toEqual(["line-run-oct"]);
     expect(res.arrears).toEqual([
-      { amount: 6000, direction: "credit", month: "October 2026" },
+      {
+        amount: 6000,
+        direction: "credit",
+        month: "October 2026",
+        overtime: false,
+      },
     ]);
     expect(res.startingSalaryRecorded).toBe(true);
   });

@@ -445,7 +445,7 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
             tx`SELECT public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id = ${BUCKET}`,
         );
         expect(b.public).toBe(false);
-        expect(Number(b.file_size_limit)).toBe(10485760);
+        expect(Number(b.file_size_limit)).toBe(3145728);
         expect([...b.allowed_mime_types].sort()).toEqual([
           "application/pdf",
           "image/jpeg",

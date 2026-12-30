@@ -421,6 +421,11 @@ function EmployeesPage() {
               statutoryById={statutoryById}
               setViewingEmployeeId={setViewingEmployeeId}
               setDraft={setDraft}
+              onReviseSalary={
+                holdsAtLeast(myRoles, "salary.edit", "org")
+                  ? ({ id, name }) => setSalaryDraft({ id, name, amount: "" })
+                  : undefined
+              }
             />
 
             <TeamsSection

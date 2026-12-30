@@ -24,8 +24,9 @@ export type BulkRowResult = {
 };
 
 /** Caps shared by the browser pre-check and the server reader. */
-export const BULK_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
-export const BULK_UPLOAD_MAX_ROWS = 1000;
+// Hosting refuses a request over 4.5 MB, and a file grows by a third on the way up.
+export const BULK_UPLOAD_MAX_BYTES = 3 * 1024 * 1024;
+export const BULK_UPLOAD_MAX_ROWS = 500;
 
 export class BulkUploadError extends Error {
   constructor(message: string) {
@@ -190,7 +191,7 @@ export function downloadCsvTemplate(spec: BulkSpec) {
 
 /**
  * Encodes a picked file as base64 for the server reader, which validates the
- * size again before parsing. Chunked so a 5 MB file does not overflow the stack.
+ * size again before parsing. Chunked so a large file does not overflow the stack.
  */
 export async function fileToBase64(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());

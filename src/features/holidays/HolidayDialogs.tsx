@@ -30,6 +30,7 @@ export function HolidayDialogs({
   setDraft,
   saveMutation,
   importPreview,
+  importRefused,
   setImportPreview,
   bulkMutation,
   holidayToDelete,
@@ -47,6 +48,7 @@ export function HolidayDialogs({
   setDraft: (d: Draft | null) => void;
   saveMutation: PendingMutation<Draft>;
   importPreview: ImportRow[] | null;
+  importRefused: string[];
   setImportPreview: (rows: ImportRow[] | null) => void;
   bulkMutation: PendingMutation<ImportRow[]>;
   holidayToDelete: CompanyHoliday | null;
@@ -155,6 +157,22 @@ export function HolidayDialogs({
               allLabel="All locations"
             />
           </div>
+          {importRefused.length > 0 && (
+            <div
+              role="alert"
+              className="max-h-32 overflow-y-auto rounded border border-destructive/40 p-2 text-xs"
+            >
+              <p className="font-medium">
+                {importRefused.length} row(s) will not be imported. Fix them in
+                the spreadsheet and import again.
+              </p>
+              <ul className="mt-1 list-disc pl-4">
+                {importRefused.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           {importPreview && (
             <div className="max-h-60 overflow-y-auto rounded border">
               <table className="w-full text-xs">
@@ -187,6 +205,7 @@ export function HolidayDialogs({
             </Button>
             <Button
               loading={bulkMutation.isPending}
+              disabled={!importPreview?.length}
               onClick={() =>
                 importPreview && bulkMutation.mutate(importPreview)
               }

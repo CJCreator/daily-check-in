@@ -36,7 +36,15 @@ const ACTORS: Record<string, PermissionKey[]> = {
   admin_only: ["roles.assign"],
 };
 
-function expectedAllowed(actor: PermissionKey[], role: Role): boolean {
+// Whether the actor also holds the Admin role. Admin is given only by an Admin.
+const HOLDS_ADMIN = new Set(["admin", "admin_only"]);
+
+function expectedAllowed(
+  actor: PermissionKey[],
+  role: Role,
+  actorName: string,
+): boolean {
+  if (role === "admin" && !HOLDS_ADMIN.has(actorName)) return false;
   if (role === "hr_admin" || role === "admin") {
     return actor.includes("roles.assign");
   }
@@ -48,8 +56,12 @@ describe("canChangeRole: every actor against every target role", () => {
     for (const role of ALL_ROLES) {
       test(`${actorName} -> ${role}`, () => {
         expect(
-          canChangeRole({ actorPermissions: permissions, targetRole: role }),
-        ).toBe(expectedAllowed(permissions, role));
+          canChangeRole({
+            actorPermissions: permissions,
+            actorIsAdmin: HOLDS_ADMIN.has(actorName),
+            targetRole: role,
+          }),
+        ).toBe(expectedAllowed(permissions, role, actorName));
       });
     }
   }
@@ -70,9 +82,10 @@ describe("canGrantRole: grants", () => {
           ...base,
           action: "grant",
           actorPermissions: permissions,
+          actorIsAdmin: HOLDS_ADMIN.has(actorName),
           targetRole: role,
         });
-        expect(verdict.ok).toBe(expectedAllowed(permissions, role));
+        expect(verdict.ok).toBe(expectedAllowed(permissions, role, actorName));
         if (!verdict.ok) expect(verdict.code).toBe("forbidden");
       });
     }
@@ -114,6 +127,7 @@ describe("canGrantRole: grants", () => {
             ...base,
             action: "grant",
             actorPermissions: ["roles.assign"],
+            actorIsAdmin: true,
             targetRole: role,
             reason,
           }),
@@ -151,9 +165,10 @@ describe("canGrantRole: revokes", () => {
           ...base,
           action: "revoke",
           actorPermissions: permissions,
+          actorIsAdmin: HOLDS_ADMIN.has(actorName),
           targetRole: role,
         });
-        if (!expectedAllowed(permissions, role)) {
+        if (!expectedAllowed(permissions, role, actorName)) {
           expect(verdict).toMatchObject({ ok: false, code: "forbidden" });
         } else if (role === "employee") {
           expect(verdict).toMatchObject({
@@ -173,11 +188,28 @@ describe("canGrantRole: revokes", () => {
         ...base,
         action: "revoke",
         actorPermissions: ["roles.assign"],
+        actorIsAdmin: true,
         actorUserId: "same",
         targetUserId: "same",
         targetRole: "admin",
       }),
     ).toMatchObject({ ok: false, code: "self_revoke_admin" });
+  });
+
+  test("HR without the Admin role cannot grant or revoke it", () => {
+    for (const action of ["grant", "revoke"] as const) {
+      expect(
+        canGrantRole({
+          ...base,
+          action,
+          actorPermissions: ["roles.assign", "teams.manage"],
+          targetRole: "admin",
+        }),
+      ).toMatchObject({
+        ok: false,
+        error: "Only an Admin can give or remove the Admin role.",
+      });
+    }
   });
 
   test("a person may revoke their own HR role (with a reason)", () => {
@@ -186,6 +218,7 @@ describe("canGrantRole: revokes", () => {
         ...base,
         action: "revoke",
         actorPermissions: ["roles.assign"],
+        actorIsAdmin: true,
         actorUserId: "same",
         targetUserId: "same",
         targetRole: "hr_admin",
@@ -199,6 +232,7 @@ describe("canGrantRole: revokes", () => {
         ...base,
         action: "revoke",
         actorPermissions: ["roles.assign"],
+        actorIsAdmin: true,
         targetRole: "admin",
         activeHolderCount: 1,
       }),
@@ -208,6 +242,7 @@ describe("canGrantRole: revokes", () => {
         ...base,
         action: "revoke",
         actorPermissions: ["roles.assign"],
+        actorIsAdmin: true,
         targetRole: "admin",
         activeHolderCount: 2,
       }).ok,
@@ -220,6 +255,7 @@ describe("canGrantRole: revokes", () => {
         ...base,
         action: "revoke",
         actorPermissions: ["roles.assign"],
+        actorIsAdmin: true,
         targetRole: "admin",
         targetEmployee: { active: false },
         activeHolderCount: 0,
@@ -273,6 +309,7 @@ describe("canGrantRole: revokes", () => {
           ...base,
           action: "revoke",
           actorPermissions: ["roles.assign"],
+          actorIsAdmin: true,
           targetRole: role,
           reason: "  ",
         }),

@@ -105,6 +105,22 @@ export function CompanyProfileTab({
               }
             />
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="tan">Company TAN</Label>
+            <Input
+              id="tan"
+              value={profileDraft.tan ?? ""}
+              placeholder="e.g. BLRA12345B"
+              maxLength={10}
+              onChange={(e) =>
+                setProfileDraft({
+                  ...profileDraft,
+                  tan: e.target.value.toUpperCase() || null,
+                })
+              }
+            />
+            <p className="text-xs text-muted-foreground">Printed on Form 16.</p>
+          </div>
         </div>
       </div>
 
