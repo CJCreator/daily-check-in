@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/payroll";
 import {
   calculateProjectedMonthlyTds,
   generateForm16Data,
+  taxTableWarning,
   type Form16Document,
   type Form16EmployerDetails,
   type TaxComputationResult,
@@ -95,8 +96,10 @@ function yearEndTax(params: {
   cutoffDate: string;
   isPostCutoff?: boolean;
   employerNpsForYear?: number;
+  financialYear: string;
 }): TaxComputationResult {
   return calculateProjectedMonthlyTds({
+    financialYear: params.financialYear,
     ytdGross: params.gross,
     ytdTdsDeducted: params.tds,
     currentMonthGross: 0,
@@ -163,6 +166,7 @@ export function buildForm16(input: Form16Input): Form16Result {
   };
 
   const common = {
+    financialYear: input.financialYear,
     gross: totals.gross,
     basic: totals.basic,
     hra: totals.hra,
@@ -329,6 +333,10 @@ export function form16Lines(
     text: `Financial year ${input.financialYear}  |  Assessment year ${emp.assessmentYear}`,
     size: 10,
   });
+  const tableWarning = taxTableWarning(input.financialYear);
+  if (tableWarning) {
+    lines.push({ kind: "text", text: tableWarning, size: 9 });
+  }
   if (result.verifiedAmountsOnly) {
     lines.push({
       kind: "text",

@@ -26,6 +26,7 @@ import {
 } from "@/lib/tax-declarations";
 import {
   calculateProjectedMonthlyTds,
+  taxTableWarning,
   type TaxDeclarations,
   type TaxProofDocument,
 } from "@/lib/tax";
@@ -406,6 +407,7 @@ export function DeclarationForm({
     currentMonthGross: monthlyGross,
     monthsCompleted: 0,
     regime: "new",
+    financialYear,
   });
 
   const oldRegimeSim = calculateProjectedMonthlyTds({
@@ -415,7 +417,9 @@ export function DeclarationForm({
     monthsCompleted: 0,
     regime: "old",
     declarations: currentDeclarations,
+    financialYear,
   });
+  const tableWarning = financialYear ? taxTableWarning(financialYear) : null;
 
   const newAnnualTax = newRegimeSim.annualTaxResult.totalAnnualTax;
   const oldAnnualTax = oldRegimeSim.annualTaxResult.totalAnnualTax;
@@ -527,6 +531,16 @@ export function DeclarationForm({
             </div>
           </div>
         </div>
+
+        {tableWarning && (
+          <p
+            role="status"
+            className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning-text"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {tableWarning}
+          </p>
+        )}
 
         {/* Side-by-Side Comparison Grid */}
         <div className="grid gap-3 sm:grid-cols-2">
