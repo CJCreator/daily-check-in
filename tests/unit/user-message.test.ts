@@ -406,3 +406,50 @@ describe("eslint REM-035 rule (SRV-33)", () => {
     LINT_TIMEOUT_MS,
   );
 });
+
+describe("dbError: refusals our own database functions write for people (item 61)", () => {
+  let errorSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    errorSpy = spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+  });
+
+  const refused = (message: string) =>
+    dbError({ code: "P0001", message }, "Fallback.").message;
+
+  it("shows the reason", () => {
+    for (const reason of [
+      "You cannot approve or reject your own request.",
+      "Payroll for September 2026 is finalized, so this day can't be corrected.",
+      "Cannot finalize settlement: clearance checkpoints are still pending (IT laptop, ID card).",
+    ]) {
+      expect(refused(reason)).toBe(reason);
+    }
+  });
+
+  it("hides a refusal that carries an id or an internal name", () => {
+    for (const reason of [
+      "employee 5b1c9a2e-7f30-4c1d-9b2a-0d6f3e8a1c44 cannot be deleted",
+      "audit_logs is never subject to retention.",
+      "check_in_at cannot be set to a forged timestamp far from current time.",
+      "Unknown settlement figure gross.",
+      "Retention is not implemented for record type notices.",
+      'duplicate key value violates unique constraint "employees_code_key"',
+    ]) {
+      expect(refused(reason)).toBe("Fallback.");
+    }
+  });
+
+  it("keeps other database codes hidden", () => {
+    expect(
+      dbError(
+        { code: "XX000", message: "You cannot approve your own request." },
+        "Fallback.",
+      ).message,
+    ).toBe("Fallback.");
+  });
+});
