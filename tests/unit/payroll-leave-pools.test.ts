@@ -9,6 +9,7 @@ import { InMemoryTestDatabase } from "../fixtures/test-db";
 import {
   leaveAvailableForEmployee,
   loadLeavePools,
+  leaveUsedAgainstBalance,
 } from "@/lib/payroll-inputs.server";
 
 const CL = "code-cl";
@@ -321,5 +322,47 @@ describe("a requested day that attendance says was worked", () => {
     db.tables.attendance_entries.at(-1).approval_state = "applied";
 
     expect((await pool("2026-02-28"))?.used).toBe(2);
+  });
+});
+
+describe("a balance imported in June, at the yearly limit by December", () => {
+  // 8 imported in June, limit 12, one credit a month from July: 9 by July, 12 by October.
+  function yearEnd() {
+    balance(12);
+    for (let m = 7; m <= 12; m++) credited(m);
+    db.tables.leave_rules.push({
+      id: "rule-1",
+      code_id: CL,
+      team_id: null,
+      monthly_allowance: 1,
+      annual_quota: 12,
+      max_carry_forward: 0,
+    });
+    for (const d of ["06", "07", "08", "09", "10", "13", "14", "15", "16"])
+      marked(`2026-07-${d}`);
+    for (const d of ["07", "08", "09", "10", "11"]) marked(`2026-12-${d}`);
+  }
+
+  it("counts all nine July days, leaving three for December", async () => {
+    yearEnd();
+    expect(await availableFor("2026-12-01", "2026-12-31")).toBe(3);
+  });
+
+  it("can be asked about one person, leave type and date", async () => {
+    yearEnd();
+    db.tables.attendance_codes.push(
+      { id: CL, short_code: "CL", payroll_treatment: "leave_deduction" },
+      { id: P, short_code: "P", payroll_treatment: "paid_working" },
+    );
+    const ask = (employeeId: string) =>
+      leaveUsedAgainstBalance(db.createClient() as any, {
+        employeeId,
+        codeId: CL,
+        year: 2026,
+        date: "2026-12-31",
+      });
+
+    expect(await ask("e1")).toEqual({ earned: 12, used: 14 });
+    expect(await ask("nobody")).toBeNull();
   });
 });

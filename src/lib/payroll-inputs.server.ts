@@ -10,6 +10,7 @@ import {
 } from "@/lib/payroll";
 import { leaveSlotWeight, resolveLeaveRule } from "@/lib/leave-balance.server";
 import {
+  PAYROLL_TREATMENTS,
   summarize,
   type AttendanceSlot,
   type CodeTreatmentMap,
@@ -199,7 +200,7 @@ export async function loadLeavePools(
     }
 
     const teamOf = new Map(people.map((e) => [e.id, e.team_id]));
-    const earned = await loadEarnedAsOf(db, { year, employeeIds, teamOf });
+    const earnedBy = await loadEarnedAsOf(db, { year, employeeIds, teamOf });
     const ends = monthEndsBefore(from, year);
     for (const [employeeId, perCode] of pools) {
       for (const [codeId, pool] of perCode) {
@@ -209,29 +210,25 @@ export async function loadLeavePools(
             (sum, u) => (u.date > after && u.date <= upTo ? sum + u.days : sum),
             0,
           );
-        let used = 0;
-        let previous = "";
-        for (const end of ends) {
-          const byThen = earned.byThen(
+        const earnedOn = (date: string) =>
+          earnedBy(
             employeeId,
             codeId,
             pool.totalEarned,
-            end,
+            date,
+            accrued.get(`${employeeId}|${codeId}`) ?? 0,
           );
+        let used = 0;
+        let previous = "";
+        for (const end of ends) {
           used += Math.min(
             sumBetween(previous, end),
-            Math.max(0, byThen - used),
+            Math.max(0, earnedOn(end) - used),
           );
           previous = end;
         }
         pool.used = used + sumBetween(previous, asOf);
-        pool.totalEarned = earned.forRun(
-          employeeId,
-          codeId,
-          pool.totalEarned,
-          asOf,
-          accrued.get(`${employeeId}|${codeId}`) ?? 0,
-        );
+        pool.totalEarned = earnedOn(asOf);
       }
     }
   }
@@ -317,6 +314,41 @@ async function loadWorkedSlots(
     out.set(key, list);
   }
   return out;
+}
+
+/**
+ * For one person, leave type and date: the days earned by then, and the days payroll counts as used,
+ * where a day already taken as Loss of Pay does not use up later credits. Leave in the date's own
+ * month counts in full. Null when there is no balance for that year.
+ */
+export async function leaveUsedAgainstBalance(
+  db: AdminClient,
+  args: { employeeId: string; codeId: string; year: number; date: string },
+): Promise<{ earned: number; used: number } | null> {
+  const { data, error } = await db
+    .from("attendance_codes")
+    .select("id, short_code, payroll_treatment, day_weight");
+  if (error) throw dbError(error, "Could not load the attendance codes.");
+  const codes = (data ?? []) as (CodeRow & {
+    payroll_treatment: string | null;
+  })[];
+  const codeTreatmentMap: CodeTreatmentMap = {};
+  for (const c of codes) {
+    const treatment = PAYROLL_TREATMENTS.find((t) => t === c.payroll_treatment);
+    codeTreatmentMap[c.short_code] = {
+      treatment: treatment ?? "unpaid_loss_of_pay",
+    };
+  }
+  const { pools } = await loadLeavePools(db, {
+    codes,
+    codeTreatmentMap,
+    year: args.year,
+    from: `${args.date.slice(0, 7)}-01`,
+    asOf: args.date,
+    employeeIds: [args.employeeId],
+  });
+  const pool = pools.get(args.employeeId)?.get(args.codeId);
+  return pool ? { earned: pool.totalEarned, used: pool.used } : null;
 }
 
 /** The last day of each pay month of the year before the period that starts on `from`. */
@@ -414,40 +446,23 @@ async function loadEarnedAsOf(
   const compOffsAfter = (employeeId: string, codeId: string, date: string) =>
     (offs.get(`${employeeId}|${codeId}`) ?? []).filter((c) => c.date > date)
       .length;
-  const byThen = (
+  /** `today` and `accruedDays` are the balance as it stands now. */
+  return function earnedBy(
     employeeId: string,
     codeId: string,
     today: number,
     date: string,
-  ) => {
+    accruedDays: number,
+  ): number {
     const { total, later, quota } = monthly(employeeId, codeId, date);
+    const compOff = compOffsAfter(employeeId, codeId, date);
+    // At the limit with less than that credited here, part of the balance was imported and there
+    // is no telling which credits the limit swallowed, so none are taken back.
+    if (quota != null && accruedDays >= quota && total < quota)
+      return Math.max(0, today - compOff);
     // Credits above the yearly limit were never added to the balance.
     const swallowed = quota == null ? 0 : Math.max(0, total - quota);
-    return Math.max(
-      0,
-      today -
-        Math.max(0, later - swallowed) -
-        compOffsAfter(employeeId, codeId, date),
-    );
-  };
-
-  return {
-    byThen,
-    /** As byThen, for the run's own cut-off. */
-    forRun: (
-      employeeId: string,
-      codeId: string,
-      today: number,
-      date: string,
-      accruedDays: number,
-    ) => {
-      const { total, quota } = monthly(employeeId, codeId, date);
-      // At the limit with less than that credited here, part of the balance was imported and there
-      // is no telling which credits the limit swallowed, so none are taken back.
-      if (quota != null && accruedDays >= quota && total < quota)
-        return Math.max(0, today - compOffsAfter(employeeId, codeId, date));
-      return byThen(employeeId, codeId, today, date);
-    },
+    return Math.max(0, today - Math.max(0, later - swallowed) - compOff);
   };
 }
 
