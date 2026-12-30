@@ -1249,7 +1249,7 @@ export async function creditCompOffIfEligible(
 
   const { data: sessions, error: sessionsError } = await db
     .from("work_sessions")
-    .select("id, check_in_at, check_out_at, worked_minutes")
+    .select("id, check_in_at, check_out_at, worked_minutes, break_minutes")
     .eq("employee_id", params.employeeId)
     .eq("date", params.date);
   if (sessionsError)
@@ -1343,31 +1343,36 @@ export async function creditCompOffIfEligible(
     return { credited: false, reason: "no_comp_off_code_configured" };
   }
 
-  let workedMinutes = 0;
-  if (params.checkInAt && params.checkOutAt) {
-    const maj = getMajorityDateForSession(
-      params.checkInAt,
-      params.checkOutAt,
-      params.date,
-    );
-    workedMinutes = maj.startMinutes + maj.endMinutes;
-  }
-  if (workedMinutes === 0 && sessionList.length > 0) {
-    workedMinutes = sessionList.reduce(
-      (sum, s) => sum + Number(s.worked_minutes ?? 0),
-      0,
-    );
-  } else if (workedMinutes === 0) {
-    const { data: evalSessions, error: evalError } = await db
-      .from("work_sessions")
-      .select("worked_minutes")
-      .eq("employee_id", params.employeeId)
-      .eq("date", evaluationDate);
-    if (evalError) throw dbError(evalError, "Could not load work sessions.");
-    workedMinutes = (evalSessions ?? []).reduce(
-      (sum, s) => sum + Number(s.worked_minutes ?? 0),
-      0,
-    );
+  // Net minutes, as the rest of worktime counts them: the stored figure already leaves out
+  // breaks. Clock times are used only when nothing is stored, less any recorded break.
+  let workedMinutes = sessionList.reduce(
+    (sum, s) => sum + Number(s.worked_minutes ?? 0),
+    0,
+  );
+  if (!sessionList.some((s) => s.worked_minutes != null)) {
+    if (params.checkInAt && params.checkOutAt) {
+      const maj = getMajorityDateForSession(
+        params.checkInAt,
+        params.checkOutAt,
+        params.date,
+      );
+      const breaks = sessionList.reduce(
+        (sum, s) => sum + Number(s.break_minutes ?? 0),
+        0,
+      );
+      workedMinutes = maj.startMinutes + maj.endMinutes - breaks;
+    } else if (sessionList.length === 0) {
+      const { data: evalSessions, error: evalError } = await db
+        .from("work_sessions")
+        .select("worked_minutes")
+        .eq("employee_id", params.employeeId)
+        .eq("date", evaluationDate);
+      if (evalError) throw dbError(evalError, "Could not load work sessions.");
+      workedMinutes = (evalSessions ?? []).reduce(
+        (sum, s) => sum + Number(s.worked_minutes ?? 0),
+        0,
+      );
+    }
   }
   if (workedMinutes < COMP_OFF_MIN_MINUTES) {
     return { credited: false, reason: "below_min_hours" };
