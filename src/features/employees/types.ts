@@ -4,6 +4,8 @@ export type Draft = {
   id?: string;
   name: string;
   email: string;
+  /** The new address typed again, when someone changes their own. */
+  confirm_email?: string;
   team_id: string;
   join_date: string;
   phone_number: string;

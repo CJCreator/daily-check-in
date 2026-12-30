@@ -144,7 +144,14 @@ export type SaveEmployeeInput = {
   tax_regime?: string;
   /** Where a re-sent invitation lands. Used only when a pending person's email changes. */
   redirect_to?: string | undefined;
+  /** The new address typed again, asked of someone changing their own sign-in email. */
+  confirm_email?: string | undefined;
 };
+
+/** A typo in your own address, or an Admin's, can leave nobody able to put it right. */
+const EMAIL_MISMATCH_MESSAGE = "The two email addresses don't match.";
+const typedTwice = (email: string, again: string | undefined) =>
+  again?.trim().toLowerCase() === email;
 
 /** Undefined when not sent; a blank or null value is written as null. */
 function optionalText(
@@ -262,6 +269,9 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
     pay_frequency: payFrequency,
     tax_regime: taxRegime,
     redirect_to: input.redirect_to ? String(input.redirect_to) : undefined,
+    confirm_email: input.confirm_email
+      ? String(input.confirm_email)
+      : undefined,
   };
 }
 
@@ -434,16 +444,28 @@ export const saveEmployee = createServerFn({ method: "POST" })
       const oldEmail = String(previous["email"] ?? "");
       const targetUserId = (previous["user_id"] as string | null) ?? null;
       const onboarding = await import("@/lib/onboarding.server");
-      const signInEmail = targetUserId
-        ? ((await onboarding.signInEmailOf(db, targetUserId)) ?? oldEmail)
-        : oldEmail;
       let emailChanged = oldEmail.toLowerCase() !== data.email;
+      let signInEmail = oldEmail;
+      if (targetUserId)
+        try {
+          signInEmail =
+            (await onboarding.signInEmailOf(db, targetUserId)) ?? oldEmail;
+        } catch (unreadable) {
+          // With the address left as it was, the other details can still be saved.
+          if (emailChanged) throw unreadable;
+        }
       // Sign-in can lag behind a record corrected earlier. Saving repairs it, except that an
       // Admin's sign-in is left for an Admin, so HR can still edit their other details.
       if (!emailChanged && signInEmail.toLowerCase() !== data.email)
         emailChanged =
           (await isAdminAccount(supabase, userId)) ||
           !(await isAdminAccount(supabase, targetUserId!));
+      if (
+        emailChanged &&
+        targetUserId === userId &&
+        !typedTwice(data.email, data.confirm_email)
+      )
+        throw new Error(EMAIL_MISMATCH_MESSAGE);
       if (emailChanged) {
         const { sanitizeRedirectUrl } = await import("@/lib/security");
         signIn = await onboarding.changeSignInEmail(
@@ -1260,6 +1282,7 @@ export const changeAdminSignInEmail = createServerFn({ method: "POST" })
           .trim()
           .toLowerCase()
           .email("A valid email is required."),
+        confirm_email: z.string().optional(),
         reason: z
           .string()
           .trim()
@@ -1274,6 +1297,8 @@ export const changeAdminSignInEmail = createServerFn({ method: "POST" })
     const checks = await signInChecks(context);
     await checks.requireAdmin();
     await checks.requireTwoStep();
+    if (!typedTwice(data.email, data.confirm_email))
+      throw new Error(EMAIL_MISMATCH_MESSAGE);
     const { db, employee } = await loadSignInTarget(data.employeeId);
     if (
       !employee.user_id ||

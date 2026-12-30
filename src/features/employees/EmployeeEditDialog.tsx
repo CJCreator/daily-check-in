@@ -205,6 +205,11 @@ export function EmployeeEditDialog({
         actorIsAdmin: hasRole(me?.roles, "admin"),
       })
     : null;
+  // Someone changing their own sign-in address types it twice: a typo would lock them out.
+  const askTwice = !!signInNotice && !!draft && draft.id === me?.employee?.id;
+  const retyped = draft?.confirm_email?.trim().toLowerCase() ?? "";
+  const emailsMatch =
+    !askTwice || retyped === draft?.email.trim().toLowerCase();
   const errors = draft
     ? validateStatutoryFields({
         pan: draft.pan,
@@ -275,6 +280,27 @@ export function EmployeeEditDialog({
                       </p>
                     )}
                   </div>
+                  {askTwice && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="eemail-again">New email again</Label>
+                      <Input
+                        id="eemail-again"
+                        type="email"
+                        value={draft.confirm_email ?? ""}
+                        maxLength={255}
+                        aria-invalid={!emailsMatch && retyped !== ""}
+                        aria-describedby="eemail-again-error"
+                        onChange={(e) =>
+                          setDraft({ ...draft, confirm_email: e.target.value })
+                        }
+                      />
+                      <FieldError id="eemail-again-error">
+                        {!emailsMatch && retyped !== ""
+                          ? "The two email addresses don't match."
+                          : undefined}
+                      </FieldError>
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="ephone">Phone number</Label>
                     <Input
@@ -716,7 +742,9 @@ export function EmployeeEditDialog({
             <Button
               loading={saveEmployee.isPending}
               onClick={() => draft && saveEmployee.mutate(draft)}
-              disabled={saveEmployee.isPending || archived || hasErrors}
+              disabled={
+                saveEmployee.isPending || archived || hasErrors || !emailsMatch
+              }
             >
               Save
             </Button>

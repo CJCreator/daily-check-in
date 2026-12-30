@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AccessPerson } from "@/lib/access.functions";
@@ -29,9 +30,11 @@ export function AdminEmailDialog({
 }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
+  const [again, setAgain] = useState("");
   const [reason, setReason] = useState("");
   useEffect(() => {
     setEmail(person?.email ?? "");
+    setAgain("");
     setReason("");
   }, [person?.employeeId, person?.email]);
 
@@ -41,6 +44,7 @@ export function AdminEmailDialog({
         data: {
           employeeId: target.employeeId,
           email,
+          confirm_email: again,
           reason,
           redirect_to: `${window.location.origin}/set-password`,
         },
@@ -58,6 +62,7 @@ export function AdminEmailDialog({
   if (!person) return null;
   const unchanged =
     email.trim().toLowerCase() === person.email.trim().toLowerCase();
+  const matches = email.trim().toLowerCase() === again.trim().toLowerCase();
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
@@ -80,6 +85,23 @@ export function AdminEmailDialog({
             />
           </div>
           <div className="space-y-1.5">
+            <Label htmlFor="admin-email-again">New email again</Label>
+            <Input
+              id="admin-email-again"
+              type="email"
+              value={again}
+              maxLength={255}
+              aria-invalid={!matches && again !== ""}
+              aria-describedby="admin-email-again-error"
+              onChange={(e) => setAgain(e.target.value)}
+            />
+            <FieldError id="admin-email-again-error">
+              {!matches && again !== ""
+                ? "The two email addresses don't match."
+                : undefined}
+            </FieldError>
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="admin-email-reason">Reason</Label>
             <Input
               id="admin-email-reason"
@@ -96,7 +118,12 @@ export function AdminEmailDialog({
           </Button>
           <Button
             loading={change.isPending}
-            disabled={change.isPending || unchanged || reason.trim().length < 5}
+            disabled={
+              change.isPending ||
+              unchanged ||
+              !matches ||
+              reason.trim().length < 5
+            }
             onClick={() => change.mutate(person)}
           >
             Change email

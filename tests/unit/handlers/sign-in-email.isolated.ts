@@ -112,6 +112,7 @@ describe("an Admin's sign-in email", () => {
       data: {
         employeeId: EMP.admin,
         email: "new.admin@example.com",
+        confirm_email: "new.admin@example.com",
         reason: "Typed wrong",
         ...over,
       },
@@ -181,4 +182,83 @@ test("resend invite sends a password link when the earlier link was already open
     "invite-mail",
     "reset-mail",
   ]);
+});
+
+const MISMATCH = "The two email addresses don't match.";
+const saveOwn = (email: string, confirm_email?: string) =>
+  saveEmployee({
+    data: {
+      id: EMP.hr,
+      name: "Test hr",
+      email,
+      join_date: "2026-01-01",
+      confirm_email,
+    },
+    context: caller(UID.hr),
+  });
+const hrRecord = () =>
+  state.tables["employees"]!.find((r) => r["id"] === EMP.hr)!;
+
+describe("an address typed once is not enough where a typo locks someone out", () => {
+  test("HR changing their own email types it twice", async () => {
+    for (const second of [undefined, "new.hr@exmaple.com"]) {
+      await expect(saveOwn("new.hr@example.com", second)).rejects.toThrow(
+        MISMATCH,
+      );
+    }
+    expect([hrRecord()["email"], state.calls]).toEqual(["hr@example.com", []]);
+    await saveOwn("new.hr@example.com", "New.HR@example.com");
+    expect(state.signIns[UID.hr]!.email).toBe("new.hr@example.com");
+  });
+
+  test("HR editing their own other details types nothing twice", async () => {
+    await saveOwn("hr@example.com");
+  });
+
+  test("the Admin action always asks twice", async () => {
+    for (const confirm_email of [undefined, "new.admin@exmaple.com"])
+      await expect(
+        changeAdminSignInEmail({
+          data: {
+            employeeId: EMP.admin,
+            email: "new.admin@example.com",
+            confirm_email,
+            reason: "Typed wrong",
+          },
+          context: caller(UID.admin),
+        }),
+      ).rejects.toThrow(MISMATCH);
+    expect([record("admin")["email"], state.calls]).toEqual([
+      "admin@example.com",
+      [],
+    ]);
+  });
+});
+
+describe("while the sign-in service can't be read", () => {
+  beforeEach(() => {
+    state.authErrors["getUserById"] = { message: "down" };
+  });
+
+  test("an edit that leaves the email alone still saves", async () => {
+    await save("staff", "staff@example.com");
+    expect(state.calls).toEqual([]);
+  });
+
+  test("a change of email is refused", async () => {
+    await expect(save("staff", "new@example.com")).rejects.toThrow(
+      "Could not check the sign-in email.",
+    );
+    expect(record("staff")["email"]).toBe("staff@example.com");
+  });
+});
+
+test("only an Admin may resend an Admin's link", async () => {
+  await expect(
+    sendSignInLink({
+      data: { employeeId: EMP.admin },
+      context: caller(UID.hr),
+    }),
+  ).rejects.toThrow("Only an Admin");
+  expect(state.calls).toEqual([]);
 });

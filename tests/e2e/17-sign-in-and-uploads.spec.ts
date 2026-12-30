@@ -14,7 +14,7 @@ import {
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
-async function onePerson(page: Page) {
+async function onePerson(page: Page, id = ID, userId = ID) {
   await page.route(/supabase\.co\/rest\/v1\/employees/, (route) =>
     route.request().method() !== "GET" ||
     route.request().url().includes("user_id=eq")
@@ -22,8 +22,8 @@ async function onePerson(page: Page) {
       : route.fulfill({
           json: [
             {
-              id: ID,
-              user_id: ID,
+              id,
+              user_id: userId,
               name: "Active Person",
               email: "old@example.com",
               team_id: null,
@@ -94,6 +94,29 @@ for (const [name, viewport] of Object.entries({
       ).toBeVisible();
     });
 
+    test("HR changing their own email types it twice", async ({ page }) => {
+      const me = AUTH_FIXTURES.hrAdmin;
+      await authenticateAs(page, "hrAdmin");
+      await onePerson(page, me.employeeId, me.userId);
+      await mockServerFunctions(page, {
+        getSignInEmail: { email: "old@example.com" },
+      });
+      await openScreen(page, "/employees", "People");
+      await page.getByRole("button", { name: "Edit Active Person" }).click();
+      const dialog = page.getByRole("dialog", { name: "Edit employee" });
+      await dialog.getByLabel("Email", { exact: true }).fill("new@example.com");
+      const save = dialog.getByRole("button", { name: "Save" });
+      await expect(save).toBeDisabled();
+      await dialog.getByLabel("New email again").fill("nwe@example.com");
+      await expect(
+        dialog.getByText("The two email addresses don't match."),
+      ).toBeVisible();
+      await withinScreen(page);
+      await page.screenshot({ path: `test-results/p4-twice-${name}.png` });
+      await dialog.getByLabel("New email again").fill("new@example.com");
+      await expect(save).toBeEnabled();
+    });
+
     test("R1: an Admin changes an Admin's sign-in email from Roles & access", async ({
       page,
     }) => {
@@ -128,8 +151,16 @@ for (const [name, viewport] of Object.entries({
       const dialog = page.getByRole("dialog");
       const change = dialog.getByRole("button", { name: "Change email" });
       await expect(change).toBeDisabled();
-      await dialog.getByLabel("New email").fill("right@example.com");
+      await dialog
+        .getByLabel("New email", { exact: true })
+        .fill("right@example.com");
+      await dialog.getByLabel("New email again").fill("rigth@example.com");
       await dialog.getByLabel("Reason").fill("Typo in the address");
+      await expect(
+        dialog.getByText("The two email addresses don't match."),
+      ).toBeVisible();
+      await expect(change).toBeDisabled();
+      await dialog.getByLabel("New email again").fill("right@example.com");
       await expect(dialog.getByText(/signs them out everywhere/)).toBeVisible();
       await page.screenshot({
         path: `test-results/p4-admin-email-${name}.png`,

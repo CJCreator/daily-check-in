@@ -112,3 +112,37 @@ test("a bulk upload cannot change the uploader's own salary", async () => {
     state.tables["employees"]!.find((r) => r["id"] === EMP.hr)!["base_salary"],
   ).toBe(60000);
 });
+
+test("a bulk row with no date cannot change the uploader's own salary either", async () => {
+  secondHr();
+  // Already on this salary by history, so the row only brings the stored figure into line.
+  state.tables["employee_salary_history"] = [
+    {
+      id: "h1",
+      employee_id: EMP.hr,
+      effective_from: "2026-01-01",
+      base_salary: 90000,
+    },
+  ];
+  state.tables["bulk_upload_batches"] = [
+    { id: "b1", kind: "salaries", uploaded_by: UID.hr },
+  ];
+  state.tables["bulk_upload_rows"] = [
+    {
+      id: "r1",
+      batch_id: "b1",
+      row_number: 2,
+      raw_data: { email: "hr@example.com", base_salary: "90000" },
+      validation_status: "valid",
+      committed_employee_id: null,
+    },
+  ];
+  const result = await commitSalaryBatch({
+    data: { batchId: "b1", rowNumbers: [] },
+    context: caller(UID.hr),
+  });
+  expect(result.failed[0].error).toContain("Another HR person");
+  expect(
+    state.tables["employees"]!.find((r) => r["id"] === EMP.hr)!["base_salary"],
+  ).toBe(60000);
+});

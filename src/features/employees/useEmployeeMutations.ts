@@ -168,6 +168,7 @@ export function useEmployeeMutations({
         ...(d.id ? { id: d.id } : {}),
         name: d.name.trim(),
         email: d.email.trim(),
+        confirm_email: d.confirm_email?.trim(),
         redirect_to: `${window.location.origin}/set-password`,
         team_id: (teamChange ? d.initial_team_id : d.team_id) || null,
         join_date: d.join_date,
