@@ -79,3 +79,7 @@ A property-based review of `src/lib/tax.ts` fixed two defects:
 2. **Employer NPS cap.** Section 80CCD(2) allows 14% of basic pay under the new regime and 10% under the old regime for private employers. The engine previously applied 14% to both.
 
 Known simplifications that remain: senior-citizen and very-senior-citizen exemption limits in the old regime are not modeled; taxable income and tax are not rounded to the nearest ten rupees (Sections 288A and 288B); Section 80G donations use declared values subject to HR verification.
+
+## Addendum (2026-12-30): a table for each tax year
+
+`src/lib/tax.ts` keeps one table per tax year instead of a single set pinned to FY 2025-26. FY 2025-26 and tax year 2026-27 have the same figures: the Finance Bill 2026 (First Schedule, Part III) keeps the old-regime slabs, surcharge and cess, and does not change the new-regime rates in section 202 of the Income-tax Act, 2025. A year with no table is worked out on the latest one, and the declaration screen and Form 16 say so. Add the next year's table from an official source.
