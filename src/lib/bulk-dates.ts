@@ -1,3 +1,5 @@
+import { formatDateIst } from "@/lib/format";
+
 /** The date shapes an upload accepts, for messages and template notes. */
 export const SHEET_DATE_FORMATS = "DD/MM/YYYY or YYYY-MM-DD";
 
@@ -19,4 +21,11 @@ export function readSheetDate(value: string): string | null {
   if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
     return null;
   return date.toISOString().slice(0, 10);
+}
+
+/** For the review screen: the day a date column was read as, for example "9 Jan 2026". */
+export function dateAsRead(column: string, value: string): string | null {
+  if (!/(^|_)date$|^effective_from$/.test(column)) return null;
+  const day = readSheetDate(value);
+  return day ? formatDateIst(day) : null;
 }
