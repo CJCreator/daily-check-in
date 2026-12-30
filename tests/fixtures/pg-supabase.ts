@@ -77,7 +77,8 @@ type Filter =
   | { kind: "compare"; column: string; op: string; value: unknown }
   | { kind: "in"; column: string; values: unknown[]; negate: boolean }
   | { kind: "is"; column: string; value: unknown; negate: boolean }
-  | { kind: "or"; parts: Filter[] };
+  | { kind: "or"; parts: Filter[] }
+  | { kind: "and"; parts: Filter[] };
 
 /**
  * Filter values are sent as text and typed by the column itself. Letting the driver pick the type
@@ -107,16 +108,48 @@ function toSql(table: string, filter: Filter, params: unknown[]): string {
       return `${ident(filter.column)} IS ${filter.negate ? "NOT " : ""}${word}`;
     }
     case "or":
-      return `(${filter.parts.map((p) => toSql(table, p, params)).join(" OR ")})`;
+    case "and":
+      return `(${filter.parts.map((p) => toSql(table, p, params)).join(filter.kind === "or" ? " OR " : " AND ")})`;
   }
+}
+
+/** Splits on the commas that are not inside brackets. */
+function splitTopLevel(expression: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < expression.length; i++) {
+    if (expression[i] === "(") depth++;
+    else if (expression[i] === ")") depth--;
+    else if (expression[i] === "," && depth === 0) {
+      parts.push(expression.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(expression.slice(start));
+  return parts;
 }
 
 function parseOr(expression: string): Filter {
   return {
     kind: "or",
-    parts: expression.split(",").map((part): Filter => {
+    parts: splitTopLevel(expression).map((part): Filter => {
+      if (part.startsWith("and("))
+        return {
+          kind: "and",
+          parts: splitTopLevel(part.slice(4, -1)).map(
+            (p) => (parseOr(p) as Extract<Filter, { kind: "or" }>).parts[0]!,
+          ),
+        };
       const [column = "", op = "", ...rest] = part.split(".");
       const value = rest.join(".");
+      if (op === "in")
+        return {
+          kind: "in",
+          column,
+          values: value.slice(1, -1).split(","),
+          negate: false,
+        };
       if (op === "is")
         return {
           kind: "is",

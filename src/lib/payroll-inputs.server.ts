@@ -165,8 +165,9 @@ export async function loadLeavePools(
     const workedOn = await loadWorkedSlots(db, {
       codes,
       codeTreatmentMap,
-      dates: [...new Set(requests.map((r) => r.date))],
-      employeeIds,
+      requests: requests.filter((r) =>
+        pools.get(r.employee_id)?.has(r.code_id),
+      ),
     });
     const requested = new Map<string, { slot: string; weight: number }[]>();
     for (const row of requests) {
@@ -238,17 +239,43 @@ export async function loadLeavePools(
   return { pools, shortCodeById };
 }
 
+/** A filter goes into the request address, so each one is kept well under the server's limit. */
+const FILTER_CHARS = 6000;
+
+/** `or` filters that together match exactly each person's own requested dates. */
+function requestedDayFilters(
+  requests: readonly { employee_id: string; date: string }[],
+): string[] {
+  const datesOf = new Map<string, Set<string>>();
+  for (const { employee_id, date } of requests) {
+    const dates = datesOf.get(employee_id) ?? new Set();
+    dates.add(date);
+    datesOf.set(employee_id, dates);
+  }
+  const filters: string[] = [];
+  let current = "";
+  for (const [employeeId, dates] of datesOf) {
+    const clause = `and(employee_id.eq.${employeeId},date.in.(${[...dates].join(",")}))`;
+    if (current && current.length + clause.length >= FILTER_CHARS) {
+      filters.push(current);
+      current = "";
+    }
+    current += current ? `,${clause}` : clause;
+  }
+  if (current) filters.push(current);
+  return filters;
+}
+
 /** Per employee and date, the approved attendance that says they worked, and how much of the day. */
 async function loadWorkedSlots(
   db: AdminClient,
   args: {
     codes: readonly CodeRow[];
     codeTreatmentMap: CodeTreatmentMap;
-    dates: readonly string[];
-    employeeIds?: readonly string[] | undefined;
+    requests: readonly { employee_id: string; date: string }[];
   },
 ) {
-  const { codes, codeTreatmentMap, dates, employeeIds } = args;
+  const { codes, codeTreatmentMap, requests } = args;
   const weightById = new Map(
     codes
       .filter(
@@ -257,22 +284,27 @@ async function loadWorkedSlots(
       .map((c) => [c.id, Number(c.day_weight ?? 1)]),
   );
   const out = new Map<string, { slot: string; weight: number }[]>();
-  if (weightById.size === 0 || dates.length === 0) return out;
-  const rows = await fetchAll<{
+  if (weightById.size === 0) return out;
+  const rows: {
     employee_id: string;
     date: string;
     code_id: string;
     slot?: string | null;
-  }>((rangeFrom, rangeTo) => {
-    let q = db
-      .from("attendance_entries")
-      .select("employee_id, date, code_id, slot")
-      .in("code_id", [...weightById.keys()])
-      .in("date", [...dates])
-      .eq("approval_state", "approved");
-    if (employeeIds) q = q.in("employee_id", [...employeeIds]);
-    return q.order("id", { ascending: true }).range(rangeFrom, rangeTo);
-  });
+  }[] = [];
+  for (const filter of requestedDayFilters(requests)) {
+    rows.push(
+      ...(await fetchAll<(typeof rows)[number]>((rangeFrom, rangeTo) =>
+        db
+          .from("attendance_entries")
+          .select("employee_id, date, code_id, slot")
+          .in("code_id", [...weightById.keys()])
+          .eq("approval_state", "approved")
+          .or(filter)
+          .order("id", { ascending: true })
+          .range(rangeFrom, rangeTo),
+      )),
+    );
+  }
   for (const row of rows) {
     const key = `${row.employee_id}|${row.date}`;
     const list = out.get(key) ?? [];

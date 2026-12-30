@@ -418,6 +418,28 @@ export class InMemoryTestDatabase {
 /**
  * Supabase/PostgREST Query Builder mock with RLS enforcement
  */
+const splitCache = new Map<string, string[]>();
+
+/** Splits an `or` filter on the commas that are not inside brackets. */
+function splitTopLevel(expression: string): string[] {
+  const known = splitCache.get(expression);
+  if (known) return known;
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < expression.length; i++) {
+    if (expression[i] === "(") depth++;
+    else if (expression[i] === ")") depth--;
+    else if (expression[i] === "," && depth === 0) {
+      parts.push(expression.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(expression.slice(start));
+  splitCache.set(expression, parts);
+  return parts;
+}
+
 export class MockTableQuery {
   private filters: QueryFilter[] = [];
   private limitCount?: number;
@@ -666,15 +688,19 @@ export class MockTableQuery {
     }
 
     if (this.orClause) {
-      const parts = this.orClause.split(",");
-      const matchesAny = parts.some((p) => {
-        const [field, op, expected] = p.split(".");
+      const matches = (p: string): boolean => {
+        if (p.startsWith("and("))
+          return splitTopLevel(p.slice(4, -1)).every(matches);
+        const [field = "", op, ...rest] = p.split(".");
+        const expected = rest.join(".");
         const val = row[field];
         if (op === "eq") return String(val) === expected;
         if (op === "gte") return (val as string) >= expected;
+        if (op === "in")
+          return expected.slice(1, -1).split(",").includes(String(val));
         return false;
-      });
-      if (!matchesAny) return false;
+      };
+      if (!splitTopLevel(this.orClause).some(matches)) return false;
     }
 
     return true;
