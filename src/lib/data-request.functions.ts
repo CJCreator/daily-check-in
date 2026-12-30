@@ -32,6 +32,14 @@ const PAYSLIPS_BUCKET = "payslips";
 const PAYSLIP_UPDATE_NEEDED =
   "Their stored payslips can't be removed until the admin applies the database update (0142). Nothing was changed.";
 
+const PROOF_UPDATE_NEEDED =
+  "Their tax proofs and audit details can't be cleared until the admin applies the database update (0165). Nothing was changed.";
+
+function isMissingProofFilesFunction(error: unknown): boolean {
+  const e = error as { code?: unknown } | null;
+  return e?.code === "PGRST202" || e?.code === "42883";
+}
+
 /** True when an error says pii_payslip_files_to_remove (migration 0142) does not exist yet. */
 function isMissingPayslipFilesFunction(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -412,6 +420,31 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
         });
         continue;
       }
+      const { data: proofFiles, error: proofFilesError } = await db.rpc(
+        "pii_proof_files_to_remove",
+        { _employee_id: employeeId },
+      );
+      if (proofFilesError) {
+        if (isMissingProofFilesFunction(proofFilesError)) {
+          result.failed.push({ employeeId, reason: PROOF_UPDATE_NEEDED });
+          continue;
+        }
+        console.error(
+          "[pii-retention] list proof files failed",
+          employeeId,
+          proofFilesError.message,
+        );
+        result.failed.push({
+          employeeId,
+          reason: "Could not list their stored tax proofs.",
+        });
+        continue;
+      }
+      paths.push(
+        ...((proofFiles ?? []) as { storage_path: string }[]).map(
+          (f) => f.storage_path,
+        ),
+      );
       const slipPaths = [
         ...new Set(
           ((slipFiles ?? []) as { storage_path: string | null }[])
@@ -454,6 +487,22 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           });
           continue;
         }
+      }
+      try {
+        const { closeSignIn } = await import("@/lib/pii-identity.server");
+        await closeSignIn(db, employeeId);
+      } catch (signInError) {
+        console.error(
+          "[pii-retention] close sign-in failed",
+          employeeId,
+          signInError instanceof Error ? signInError.message : signInError,
+        );
+        result.failed.push({
+          employeeId,
+          reason:
+            "Their files were removed but the sign-in email could not be. Try again.",
+        });
+        continue;
       }
       const { error: anonError } = await db.rpc("pii_anonymise_employee", {
         _employee_id: employeeId,

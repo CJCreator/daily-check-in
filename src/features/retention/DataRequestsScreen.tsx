@@ -511,8 +511,9 @@ function CandidatesSection({
         title={`Anonymise ${plural(picked.size, "former employee")}?`}
         description={
           <>
-            Their personal data (PAN, bank details, addresses, documents and
-            letters) will be removed for good:{" "}
+            Their personal data (PAN, bank details, addresses, documents,
+            letters, tax proofs, the landlord's PAN and personal details in
+            audit entries) will be removed, and their sign-in closed, for good:{" "}
             {candidates
               .filter((c) => picked.has(c.employee_id))
               .map((c) => c.name)
@@ -589,11 +590,13 @@ function Overview({
         <p className="text-xs text-muted-foreground">
           After someone leaves, their PAN, bank details, address, date of birth,
           phone numbers, stored documents, stored payslip PDFs, the names and
-          numbers printed on payslips, F&F nominee details and the filled-in
-          details of their letters are kept for {data.retentionYears} years
-          after their exit date, then anonymised. Wage, attendance, leave and
-          payroll amounts are kept as they are, linked only to an anonymous
-          record. Current employees are never listed.{" "}
+          numbers printed on payslips, F&F nominee details, the filled-in
+          details of their letters, tax proofs, the landlord's PAN and personal
+          details in audit entries are kept for {data.retentionYears} years
+          after their exit date, then anonymised and their sign-in is closed for
+          good. Wage, attendance, leave and payroll amounts are kept as they
+          are, linked only to an anonymous record. Current employees are never
+          listed.{" "}
           {data.retentionYears === 8
             ? "8 years is a working figure. Confirm it with your company accountant."
             : ""}
