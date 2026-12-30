@@ -567,6 +567,24 @@ export async function overrideBlockerCore(
   return { ok: true as const };
 }
 
+/** Why someone is paid nothing: nothing marked, marks not approved, or marked absent. */
+function noSalaryMessage(
+  name: string,
+  entries: readonly { date: string; approval_state: string }[],
+): string {
+  const datesIn = (state: string) =>
+    new Set(
+      entries.filter((e) => e.approval_state === state).map((e) => e.date),
+    ).size;
+  const waiting = datesIn("applied");
+  const end = "so no salary is paid, week offs and holidays included.";
+  if (waiting > 0)
+    return `${name}: ${waiting} ${waiting === 1 ? "day of attendance is" : "days of attendance are"} waiting for approval and no day is worked or on paid leave, ${end}`;
+  if (datesIn("approved") === 0)
+    return `${name}: no attendance is marked for this period, ${end}`;
+  return `${name}: absent or on Loss of Pay (LOP) on every working day, with no day worked or on paid leave, ${end}`;
+}
+
 export async function calculatePayrollRunCore(
   data: { runId: string },
   context: PayrollContext,
@@ -1248,7 +1266,15 @@ async function calculatePayrollRunBody(
         kind: "absent_no_pay",
         employeeId: employee.id,
         employeeName: employee.name,
-        message: `${employee.name}: absent or on Loss of Pay (LOP) on every working day, with no day worked or on paid leave, so no salary is paid, week offs and holidays included.`,
+        message: noSalaryMessage(
+          employee.name,
+          serviceEntries.filter(
+            (e) =>
+              e.employee_id === employee.id &&
+              e.date >= start &&
+              e.date <= countUntil,
+          ),
+        ),
       });
     }
 

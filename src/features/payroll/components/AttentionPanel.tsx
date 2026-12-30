@@ -33,12 +33,12 @@ export function AttentionPanel({ selected }: Props) {
     <>
       <MessageListSection
         items={absentItems}
-        title={`${plural(absentItems.length, "employee")} ${verb(absentItems.length)} no salary: absent on every working day`}
+        title={`${plural(absentItems.length, "employee")} ${verb(absentItems.length)} no salary: no day worked or on paid leave`}
         note={
           <>
-            Check their attendance and leave before publishing. If a day was
-            worked or on paid leave, record it and recalculate. This is a
-            warning only; the run can still be finalized.
+            Check their attendance and leave before publishing. Mark or approve
+            any day that was worked or on paid leave, then recalculate. This is
+            a warning only; the run can still be finalized.
           </>
         }
       />

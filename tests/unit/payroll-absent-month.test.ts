@@ -118,9 +118,13 @@ describe("no working day while employed", () => {
 });
 
 describe("in a payroll run", () => {
-  async function run(present: boolean) {
+  async function run(
+    present: boolean,
+    marks: (db: ReturnType<typeof payrollWorld>) => void = () => {},
+  ) {
     const db = payrollWorld({ from: "2026-01-01", to: "2026-01-31" });
     if (present) markDays(db, "2026-01-05", "2026-01-05");
+    marks(db);
     currentAdmin = db.createClient();
     await payroll.calculatePayrollRunCore({ runId: RUN }, hrContext(db));
     return {
@@ -139,7 +143,32 @@ describe("in a payroll run", () => {
     expect(payslip.net_pay).toBe(0);
     expect(notes).toHaveLength(1);
     expect(notes[0].message).toContain("Asha");
-    expect(notes[0].message).toContain("every working day");
+    expect(notes[0].message).toContain("Asha: no attendance is marked");
+  });
+
+  it("says how many days are waiting for approval", async () => {
+    const { slip: payslip, notes } = await run(false, (db) => {
+      markDays(db, "2026-01-05", "2026-01-07");
+      for (const e of db.tables.attendance_entries)
+        e.approval_state = "applied";
+    });
+    expect(payslip.gross_pay).toBe(0);
+    expect(notes[0].message).toContain(
+      "Asha: 3 days of attendance are waiting for approval",
+    );
+  });
+
+  it("says absent or Loss of Pay when days are marked that way", async () => {
+    const { notes } = await run(false, (db) => {
+      db.tables.attendance_codes.push({
+        id: "c-a",
+        short_code: "A",
+        payroll_treatment: "unpaid_loss_of_pay",
+        day_weight: 1,
+      });
+      markDays(db, "2026-01-05", "2026-01-05", "c-a");
+    });
+    expect(notes[0].message).toContain("on every working day");
   });
 
   it("says nothing once one day is worked", async () => {
