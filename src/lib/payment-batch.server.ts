@@ -1,5 +1,5 @@
 /**
- * Payment Batch (CONTEXT.md): the recorded hand-off of one payroll run's net pay to the bank.
+ * Payment Batch: the recorded hand-off of one payroll run's net pay to the bank.
  *
  * Every successful bank sheet download inserts one row into public.payment_batches (migration
  * 0121). A partial unique index allows at most one active batch per run, so the database itself
@@ -8,22 +8,16 @@
  *
  * Before migration 0121 is applied the table is missing. The bank sheet download is then refused
  * with a plain message (no file without a batch record), and the batch list says it is unavailable.
- *
- * `db` is the service-role client, typed structurally because the new table isn't in the generated
- * Supabase types until the types are regenerated after the migration.
  */
-/** The only part of the service-role client this module uses. */
 interface Db {
   from(table: string): unknown;
 }
 
-/** A PostgREST error as the client returns it. */
 interface DbError {
   code?: string | null;
   message?: string | null;
 }
 
-/** A payment_batches row as selected by COLUMNS. */
 interface BatchRow {
   id: string;
   payroll_run_id: string;
@@ -37,7 +31,6 @@ interface BatchRow {
   cancel_reason: string | null;
 }
 
-/** The query builder calls used on payment_batches. */
 interface BatchQuery extends PromiseLike<{
   data: BatchRow[] | null;
   error: DbError | null;
@@ -51,7 +44,6 @@ interface BatchQuery extends PromiseLike<{
   maybeSingle(): Promise<{ data: BatchRow | null; error: DbError | null }>;
 }
 
-/** The query builder calls used on employees by loadUserNames. */
 interface EmployeeNamesQuery {
   select(columns: string): {
     in(
@@ -65,7 +57,6 @@ interface EmployeeNamesQuery {
 }
 
 function batchTable(db: Db): BatchQuery {
-  // payment_batches is not in the generated types yet, so its query builder is typed here.
   return db.from(PAYMENT_BATCH_TABLE) as BatchQuery;
 }
 
@@ -119,7 +110,6 @@ export interface PaymentBatchStore {
   list(runId: string): Promise<{ available: boolean; batches: PaymentBatch[] }>;
 }
 
-/** True when an error says the payment_batches table doesn't exist (migration 0121 not applied). */
 function isPaymentBatchTableMissing(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
@@ -140,7 +130,6 @@ function isUniqueViolation(error: unknown): boolean {
   );
 }
 
-/** Trims and checks a cancel reason. Returns the clean reason or throws a plain message. */
 export function cleanCancelReason(reason: unknown): string {
   const text = typeof reason === "string" ? reason.trim() : "";
   if (text.length < PAYMENT_BATCH_REASON_MIN) {
@@ -170,7 +159,6 @@ function toBatch(row: BatchRow): PaymentBatch {
 const COLUMNS =
   "id, payroll_run_id, status, employee_count, total_amount, created_by, created_at, cancelled_by, cancelled_at, cancel_reason";
 
-/** The service-role implementation of PaymentBatchStore. */
 export function supabasePaymentBatchStore(db: Db): PaymentBatchStore {
   return {
     async create({ runId, createdBy, employeeCount, totalAmount }) {

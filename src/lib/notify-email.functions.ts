@@ -19,7 +19,7 @@ type SendInput = {
  * exercise it directly (createServerFn instances cannot be invoked outside
  * a request).
  *
- * SRV-16: redirectTo is the invite redirect AND the base of the e-mail link,
+ * redirectTo is the invite redirect AND the base of the e-mail link,
  * so it goes through sanitizeRedirectUrl, the same guard the other invite
  * paths (employee, onboarding, bulk onboarding) use. That restricts it to
  * the app origin and to /set-password or /auth.
@@ -96,7 +96,7 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
     const sent: string[] = [];
     const skipped: { name: string; reason: string }[] = [];
 
-    // F13: Send exactly one Zoho Cliq webhook message per announcement broadcast
+    // Send exactly one Zoho Cliq webhook message per announcement broadcast
     if (data.template === "announcement") {
       const { sendZohoCliqNotification } = await import("@/lib/notify.server");
       try {
@@ -173,8 +173,6 @@ export const sendNotificationEmails = createServerFn({ method: "POST" })
         );
         failure = invite.error?.message ?? null;
       } else {
-        // F13: Honest per-recipient delivery reporting:
-        // If employee has no user_id account, mark not delivered and skip
         if (!person.user_id) {
           skipped.push({
             name: person.name,

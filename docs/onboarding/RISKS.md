@@ -1,63 +1,67 @@
 # Risks and surprises
 
-Checked 2026-12-09 at `1fb19ab`. "Leave" in the last column means it matters for the planned
-change (adding a new leave type).
+This reference tracks active technical and operational risks at commit `5357788` (2026-12-30).
+The **Leave** column marks whether the risk affects adding or changing a leave type.
 
-## Health check, measured today
+## Health check snapshot
 
-Run one at a time on a fresh install (`bun install --frozen-lockfile`) in a clean worktree:
+No full test or build suite was re-run for this documentation refresh at `5357788`.
+The counts below distinguish verified repository checks from checks not re-run.
 
-| Check | Result |
-|---|---|
-| `bun run typecheck` | pass, 0 errors |
-| `bun run typecheck:tests` | pass, 0 errors (65 s) |
-| `bun run lint` | pass, 0 errors, **248 warnings** (244 are "uses `any`") |
-| `bun run test:unit` | **2,418 pass, 0 fail**, 184 files (66 s) |
-| `bun run build` | pass (52 s), Vercel output generated |
-| `bun run test:integration`, `test:perf`, `test:e2e`, `test:a11y` | **not run**: need an empty Postgres or Docker + Supabase CLI. CI runs integration and perf; nobody ran the browser suites in this check. |
-| `bun run test:budgets`, `test:coverage` | not run |
+| Check                                                                                  | Status at `5357788`                                                                                  |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Static file counts, migration inventory, line references, code scans                   | Verified directly against commit `5357788`                                                           |
+| `bun run typecheck`, `bun run typecheck:tests`, `bun run lint`, `bun run build`        | Not re-run in this documentation refresh                                                             |
+| `bun run test:unit`, `bun run test:budgets`, `bun run test:coverage`                   | Not re-run in this documentation refresh                                                             |
+| `bun run test:integration`, `bun run test:perf`                                        | Not re-run in this documentation refresh (run in CI job `database-tests`)                            |
+| `bun run test:e2e`, `bun run test:a11y`, `bun run test:quality`, `bun run test:visual` | Not re-run in this documentation refresh (`e2e-chromium` and `mobile` run in CI job `browser-tests`) |
+
+For the last recorded full local run at `1fb19ab` (2026-12-09), see git history.
 
 ## High
 
-| # | Risk | Evidence | Why it matters | Leave |
-|---|---|---|---|---|
-| 1 | **Editing an old migration re-runs it on production.** The runner tracks applied files by a hash of their contents, not their name. | `scripts/migrate-supabase.ts:84-95` | A typo fix in an applied file replays the whole file against live payroll data. Always fix forward with a new file. | yes |
-| 2 | **Generated database types are two weeks stale.** Last regenerated 2026-11-25; tables added from about migration 0120 onward (`overtime_requests`, `payroll_owners`, `data_requests`, `bank_detail_changes`, `secure_document_links`) and columns like `is_encashable` are missing. No regenerate command is documented. | `src/integrations/supabase/types.ts`, `src/lib/codes.functions.ts:113-114` | Typecheck passes, but it is not checking queries on those tables; code uses casts. A wrong column name fails only at runtime. | yes |
-| 3 | **Most server functions bypass row-level security.** They check permission with the user's client, then read and write with the service-role client (about 31 copies of the same `admin()` helper). | `src/lib/data-request.functions.ts:107-108`, `src/lib/authz.server.ts:29,61` | One forgotten `requirePermission` call exposes or changes another person's data, and the database will not stop it. Review every new server function for its permission check first. | yes |
-| 4 | **An employee with no balance row for the new leave type borrows the Casual Leave allowance in payroll.** Balance rows come from monthly accrual (only when the monthly allowance is above zero), a request, or the Balances import screen. A quota-only rule is never accrued. | `src/lib/payroll-inputs.server.ts:128-131`, `src/lib/payroll.ts:1357-1366`, `src/lib/leave-balance.server.ts:754-768` | If HR marks the new code directly on attendance, or sets only an annual quota, staff can take the leave without being docked, or eat into the CL allowance. Load opening balances when the type goes live. | yes |
-| 5 | **Leave submission is not atomic.** Several inserts happen in sequence; a failure part-way is undone by hand-written deletes. | `src/lib/approvals.functions.ts:544-559` | If the undo itself fails (network blip), half a request remains: a request with no attendance rows, or the reverse. | yes |
+| #   | Risk                                                                                                                                                                            | Evidence                                                                                                          | Impact                                                                                                                                             | Leave |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1   | Editing an applied migration replays it in production. The runner hashes file contents, not filenames.                                                                          | `scripts/migrate-supabase.ts:86-93`                                                                               | Editing an applied migration re-runs SQL against live payroll data. Always fix forward with a new migration.                                       | Yes   |
+| 3   | Server functions bypass row-level security. There are 26 `admin()` definitions across `src/**/*.functions.ts` plus the shared `admin()` in `src/lib/server-utils.server.ts:21`. | `src/lib/data-request.functions.ts:73,107-108`, `src/lib/authz.server.ts:29,61`                                   | One missing `requirePermission` or `requireOrgPermission` call exposes or changes another user's data. Check permissions before calling `admin()`. | Yes   |
+| 4   | Employees with no balance row for a leave code fall back to `rule.cl_monthly_allowance` in payroll. Monthly accrual runs only when `monthly_allowance > 0`.                     | `src/lib/payroll-inputs.server.ts:133-137`, `src/lib/payroll.ts:1363-1372`, `src/lib/leave-balance.server.ts:906` | Direct attendance marking or quota-only rules can borrow Casual Leave allowance. Load opening balances when adding a leave type.                   | Yes   |
+| 5   | Leave submission is not atomic. Inserts run sequentially, and partial failures rely on compensating deletes.                                                                    | `src/lib/approvals.functions.ts:578-589`                                                                          | If a compensating delete fails, orphaned request or attendance rows remain.                                                                        | Yes   |
 
 ## Medium
 
-| # | Risk | Evidence | Why it matters | Leave |
-|---|---|---|---|---|
-| 6 | **Only `CL` turns into loss of pay when overdrawn**, from a hard-coded list. Every other type is refused at zero balance. | `src/lib/leave-approval.server.ts:152-158` | If the new leave should behave like CL, this needs a code change (preferably a rule flag, not another hard-coded code). | yes |
-| 7 | **The payslip lumps all paid leave types into one "Casual Leave" line.** | `src/lib/payroll.ts:627,1602,1731` | A new type will show as Casual Leave on payslips and exports. | yes |
-| 8 | **Hard-coded leave lists remain** despite the "leave types are data" design. | `src/lib/worktime.ts:891`, `src/lib/hr-reports.ts:448` | The new type is silently left out of the timekeeping "leave used" count and the absence report. | yes |
-| 9 | **Migration numbers 0065–0082 are used twice**, and 17 files are skipped by name; 0077 is re-ordered by a special case; 0119 does not exist. | `scripts/migrate-supabase.ts:19-37,56-64` | Sorting by name alone gives the wrong order; a new file with a reused number may be mis-ordered or skipped. Next number is 0145. | yes |
-| 10 | **Browser and real-database tests are not part of the local habit.** Integration tests skip quietly without `TEST_DATABASE_URL` (they fail only in CI). E2E needs Docker, the Supabase CLI and two-step sign-in fixtures for HR/Admin. | `tests/integration/skip-guard.ts:9-18`, `docs/runbooks/local-e2e.md` | A change can pass every local check and still break a database rule or a screen. The approval flow for a new leave type is exactly this kind of change. | yes |
-| 11 | **Production server runtime is a beta**: `nitro 3.0.260603-beta` (an RC is now out). TanStack Start is pinned two minors behind. | `package.json:90,59` | Upgrades of either can change how the app is bundled for Vercel; do them on their own branch with a preview deploy. | no |
-| 12 | **Major versions behind**: zod 3 (4 is out), TypeScript 5.9 (7 is out), lucide-react 0.575 (1.x is out), ESLint 9 (10 is out). | `bun outdated`, 2026-12-09 | Not urgent; each is a separate migration project. Don't mix them into feature work. | no |
-| 13 | **Owner decisions live outside git.** `.swarm/notes.md` holds decisions such as the 3-day final-stage escalation, the half-day overcharge clean-up and the EPF ceiling split. It is ignored by git (`.swarm/.gitignore`). `.scratch/` is tracked but stale and links to another machine's paths. | `.scratch/db-schema-audit.md:12` | A new developer or agent cannot see why some rules exist. Move decisions that still matter into `docs/adr/`. | no |
-| 14 | **Very large modules.** `src/lib/payroll.server.ts` 3,049 lines, `src/lib/approvals.functions.ts` 2,416, `src/lib/fnf.server.ts` 2,186. | file line counts | Hard to review; many source-scan tests pin code to these files, so moving code breaks tests. | yes |
-| 15 | **Source-scan tests.** 56 unit test files read source code as text. | e.g. `tests/unit/half-day-balance.test.ts`, `tests/unit/audit-coverage.test.ts` | Refactors that move code fail tests even when behaviour is unchanged. Search `tests/` for a file name before moving code out of it. | yes |
+| #   | Risk                                                                                                                                                                                                                                                                                  | Evidence                                                                   | Impact                                                                                                             | Leave |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----- |
+| 6   | Only `CL` converts overdrawn leave into loss of pay from a hardcoded set.                                                                                                                                                                                                             | `src/lib/leave-approval.server.ts:162`                                     | Other leave types are refused at zero balance unless code changes move this setting into `leave_rules`.            | Yes   |
+| 7   | Payslips and exports sum all `leave_deduction` codes under `"Casual Leave"`.                                                                                                                                                                                                          | `src/lib/payroll.ts:628,1611,1740`                                         | New paid leave types display under Casual Leave on payslips and exports.                                           | Yes   |
+| 8   | Hardcoded leave lists remain despite the data-driven design.                                                                                                                                                                                                                          | `src/lib/worktime.ts:908`, `src/lib/hr-reports.ts:448`                     | New leave types are omitted from timekeeping leave totals and absence reports.                                     | Yes   |
+| 9   | Migration numbers `0065` through `0082` are duplicated (17 skipped by name, `0077` re-ordered after `0095`), and `0119`, `0150`, `0151`, and `0155` are missing.                                                                                                                      | `scripts/migrate-supabase.ts:19-63`                                        | Sorting filenames alone gives the wrong order. Next migration number is `0157`.                                    | Yes   |
+| 10  | Integration tests skip silently without `TEST_DATABASE_URL` locally. CI runs `database-tests` and `browser-tests` (`--project=e2e-chromium --project=mobile`), while `test:coverage`, `test:visual`, and `quarantine` run locally only.                                               | `tests/integration/skip-guard.ts:8-13`, `.github/workflows/ci.yml:52-100`  | Local checks can pass while breaking a database rule or browser spec.                                              | Yes   |
+| 11  | Production runtime uses beta `nitro 3.0.260603-beta`. TanStack Start is pinned at `1.168.60`.                                                                                                                                                                                         | `package.json:61,90`                                                       | Upgrades can change Vercel bundling. Test them on a separate branch with a preview deploy.                         | No    |
+| 12  | Several major dependency upgrades are deferred (`zod` 3, TypeScript 5.8, `lucide-react`, ESLint 9).                                                                                                                                                                                   | `package.json`                                                             | Plan each upgrade separately rather than mixing it into feature work.                                              | No    |
+| 13  | Owner decisions live outside git in `.swarm/notes.md` (ignored by git), including escalation timing, half-day cleanup, and EPF ceiling rules.                                                                                                                                         | `.swarm/.gitignore`                                                        | New contributors and agents cannot read those decisions in the repository. Move active decisions into `docs/adr/`. | No    |
+| 14  | Large core modules remain hard to review: `src/lib/payroll.server.ts` (3,220 lines), `src/lib/approvals.functions.ts` (2,876), `src/lib/fnf.server.ts` (2,262), `src/lib/employee.functions.ts` (2,043), `src/lib/payroll.ts` (1,794), and `src/lib/leave-balance.server.ts` (1,711). | File line counts                                                           | Moving code out of these files also risks breaking source-scan tests.                                              | Yes   |
+| 15  | 104 unit test files read source files as text (`readFileSync` or `readFile(`).                                                                                                                                                                                                        | `tests/unit/half-day-balance.test.ts`, `tests/unit/audit-coverage.test.ts` | Refactors that move code can fail tests even when behavior does not change.                                        | Yes   |
 
 ## Low
 
-| # | Risk | Evidence |
-|---|---|---|
-| 16 | The content security policy is report-only and still allows inline scripts. | `src/server.ts:88-92` |
-| 17 | If `CRON_SECRET` is missing in production, cron routes fall back to a per-job token lookup in the database. Keep `CRON_SECRET` set in Vercel. | `src/lib/cron-job.server.ts:268-283` |
-| 18 | `postgres` is a dev-only package but `db:migrate:prod` needs it; a production-only install cannot run migrations. | `package.json:91`, `scripts/migrate-supabase.ts:16` |
-| 19 | Duplicate formatters for rupees and IST dates. | `src/features/payroll/helpers.ts:233,243` vs `src/lib/format.ts:48,97` |
-| 20 | Two error-toast styles: `toast.error(e.message)` (common, older) and `toastError` (newer, 3 files). | `src/lib/friendly-error.ts:76` |
-| 21 | README links to three docs that don't exist. | `README.md:125,127` |
-| 22 | `skills-lock.json` and `.kilo/kilo.jsonc` refer to tooling that is no longer in the repo. | `skills-lock.json` |
-| 23 | Secure document links have expiry and single use, but no rate limit. Tokens are random, so guessing is impractical. | `src/lib/secure-document-link.server.ts:10` |
+| #   | Risk                                                                                                                                 | Evidence                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| 16  | Content Security Policy runs in report-only mode and allows `'unsafe-inline'`.                                                       | `src/server.ts:95-97,105`                                                 |
+| 17  | If `CRON_SECRET` is unset, cron routes fall back to per-job database token lookups. Keep `CRON_SECRET` set in Vercel.                | `src/lib/cron-job.server.ts:287`                                          |
+| 18  | `postgres` is listed as a dev dependency even though `db:migrate:prod` requires it. A production-only install cannot run migrations. | `package.json:91`, `scripts/migrate-supabase.ts:16`                       |
+| 19  | Duplicate INR and IST date formatters exist across payroll helpers and shared formatting helpers.                                    | `src/features/payroll/helpers.ts:234,247`, `src/lib/format.ts:48,102,127` |
+| 20  | Two error-toast patterns coexist: `toastError(` (52 files) and `toast.error(` (22 files).                                            | `src/lib/friendly-error.ts:86`                                            |
+| 22  | `skills-lock.json` and `.kilo/kilo.jsonc` reference tooling no longer used in the repo.                                              | `skills-lock.json`                                                        |
+| 23  | Secure document links expire and are single-use, but have no rate limit.                                                             | `src/lib/secure-document-link.server.ts:61-68`                            |
+
+## Resolved since 2026-12-09
+
+- **#2 (generated database types stale):** `src/integrations/supabase/types.ts` is regenerated through migration `0154` and updated for `0156` (`home_bootstrap`). Note that `src/lib/codes.functions.ts:117` still carries an outdated comment claiming `is_encashable` is missing from generated types.
+- **#21 (`README.md` dead links):** Fixed in this documentation cleanup.
 
 ## Not verified
 
-- Integration, perf, e2e, a11y, budget and coverage runs (see the health-check table).
-- Whether past months can be back-filled for a type added mid-year (the accrual job credits month by month; earlier months are not credited automatically).
-- Which copy of each duplicated 0065–0082 migration production actually has.
-- Whether every sensitive server function calls `requireTwoStepSession` (it is per function, not global).
+- Full build, lint, typecheck, unit, integration, perf, browser, budget, and coverage runs at `5357788`.
+- Whether migrations `0149`, `0152`, `0153`, `0154`, and `0156` are applied in production.
+- Which duplicate copy of each `0065` through `0082` migration is recorded in production.
+- Whether every sensitive server function calls `requireTwoStepSession` (enforcement is per function, not global).

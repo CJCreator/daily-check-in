@@ -36,7 +36,7 @@ import {
 } from "@/lib/fnf.functions";
 import type { FnfSettings } from "@/lib/fnf";
 
-/** Exit and settlement policy (moved from Organization Settings, behavior unchanged). */
+/** Exit and settlement policy. */
 export function ExitPolicyPanel({
   onDirtyChange,
 }: {

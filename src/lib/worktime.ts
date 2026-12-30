@@ -62,7 +62,6 @@ export const DEFAULT_SHIFT: ShiftSettings = {
   max_daily_hours: 10,
 };
 
-/** "09:30:00" → "09:30" */
 export function shortTime(t: string | null | undefined): string {
   if (!t) return "—";
   return t.slice(0, 5);
@@ -82,12 +81,10 @@ export function effectiveShift(
   };
 }
 
-/** Absolute instant of a clock time on an IST calendar day. */
 export function istInstant(date: string, time: string): Date {
   return new Date(`${date}T${shortTime(time)}:00+05:30`);
 }
 
-/** Gross minutes between check-in and check-out (no cap, no breaks removed). */
 export function grossMinutes(
   checkInAt: string | Date,
   checkOutAt: string | Date,
@@ -98,7 +95,6 @@ export function grossMinutes(
   return Math.floor((end - start) / 60000);
 }
 
-/** Total break/lunch minutes, counting any break still running up to `now`. */
 export function totalBreakMinutes(
   breaks: WorkBreak[],
   now: string | Date = new Date(),
@@ -110,10 +106,6 @@ export function totalBreakMinutes(
   }, 0);
 }
 
-/**
- * Minutes actually worked: time between check-in and check-out, minus breaks
- * and lunch, capped at the daily maximum.
- */
 export function cappedWorkedMinutes(
   checkInAt: string | Date,
   checkOutAt: string | Date,
@@ -142,7 +134,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * End of a shift that starts on `date`. An end at or before the start means the shift
  * runs past midnight, so it ends on the next calendar day.
- * Attaches majority attribution date and worked minutes by calendar date (Ticket 06 / ADR 0031).
+ * Attaches majority attribution date and worked minutes by calendar date (ADR 0031).
  */
 export function shiftEndFor(
   date: string,
@@ -172,7 +164,7 @@ export function shiftEndFor(
 
 /**
  * Determines worked minutes breakdown per calendar date and majority attribution date (IST).
- * Cross-midnight shifts are attributed to whichever calendar date contains >50% of worked hours (Ticket 06 / ADR 0031).
+ * Cross-midnight shifts are attributed to whichever calendar date contains >50% of worked hours (ADR 0031).
  */
 export function getMajorityDateForSession(
   checkInAt: string | Date,
@@ -227,7 +219,6 @@ export function getMajorityDateForSession(
     };
   }
 
-  // Cross-midnight in IST: midnight is at 00:00:00 IST on endDate
   const midnightMs = new Date(`${endDate}T00:00:00+05:30`).getTime();
   const startMs = inDate.getTime();
   const endMs = outDate.getTime();
@@ -239,7 +230,6 @@ export function getMajorityDateForSession(
     [endDate]: endMinutes,
   };
 
-  // Attributed to the date containing the majority (>50%) of worked hours
   const majorityDate = endMinutes > startMinutes ? endDate : startDate;
 
   return {
@@ -253,10 +243,6 @@ export function getMajorityDateForSession(
   };
 }
 
-/**
- * Returns the calendar date to which a work session belongs for reporting,
- * overtime and comp-off evaluation.
- */
 function attributionDateForSession(session: {
   date: string;
   check_in_at: string | Date;
@@ -335,7 +321,6 @@ export function deriveWorkSession(
   };
 }
 
-/** 512 → "8h 32m" */
 export function formatMinutes(minutes: number | null | undefined): string {
   if (!minutes || minutes <= 0) return "0h 00m";
   const h = Math.floor(minutes / 60);
@@ -343,7 +328,6 @@ export function formatMinutes(minutes: number | null | undefined): string {
   return `${h}h ${String(m).padStart(2, "0")}m`;
 }
 
-/** Clock time of day (HH:MM) in IST for an instant. */
 export function istClock(value: string | Date | null | undefined): string {
   if (!value) return "—";
   const d = new Date(value);
@@ -436,7 +420,6 @@ export function myWorkSessionsQuery(date: string, employeeId?: string | null) {
   });
 }
 
-/** Every work session on one day the viewer is allowed to see. */
 export function workSessionsQuery(date: string) {
   return queryOptions({
     queryKey: ["work-sessions", date],
@@ -451,7 +434,6 @@ export function workSessionsQuery(date: string) {
   });
 }
 
-/** Break and lunch entries for the sessions of one day. */
 export function workBreaksQuery(date: string, sessionIds: string[]) {
   return queryOptions({
     queryKey: ["work-breaks", date, [...sessionIds].sort().join(",")],
@@ -469,7 +451,6 @@ export function workBreaksQuery(date: string, sessionIds: string[]) {
   });
 }
 
-/** One employee's sessions across a date range (month view / totals). */
 export function employeeWorkSessionsQuery(
   employeeId: string | null | undefined,
   from: string,
@@ -492,9 +473,6 @@ export function employeeWorkSessionsQuery(
   });
 }
 
-/**
- * Apply rounding rules configured in salary rules to raw worked minutes.
- */
 export function applyRounding(
   minutes: number,
   rule?: {
@@ -531,10 +509,6 @@ export function applyRounding(
   }
 }
 
-/**
- * Calculate net worked minutes for a set of sessions on one calendar day,
- * applying daily rounding rule.
- */
 export function computeDailyWorkedMinutes(
   sessions: WorkSession[],
   rule?: Partial<RuleParams>,
@@ -555,9 +529,6 @@ export function computeDailyWorkedMinutes(
   return applyRounding(totalNetMinutes, rule);
 }
 
-/**
- * Calculate night shift minutes for an interval overlapping with the operational night window (IST).
- */
 export function computeNightMinutesForInterval(
   startStr: string,
   endStr: string,
@@ -571,7 +542,6 @@ export function computeNightMinutesForInterval(
   const startHour = parseInt(nightStartStr.slice(0, 2), 10);
   const endHour = parseInt(nightEndStr.slice(0, 2), 10);
 
-  // IST offset: +5h30m = 19,800,000 ms
   const IST_OFFSET_MS = (5 * 60 + 30) * 60000;
 
   let nightMinutes = 0;
@@ -589,9 +559,6 @@ export function computeNightMinutesForInterval(
   return nightMinutes;
 }
 
-/**
- * Computes regular hours, overtime hours, and night hours across a range of sessions.
- */
 export function computeOvertimeAndNightHours(
   sessions: WorkSession[],
   rule?: Partial<RuleParams>,
@@ -704,7 +671,6 @@ export type DailyOvertime = {
   workedMinutes: number;
 };
 
-/** The Monday (ISO date) of the week a date falls in. */
 export function weekStartOf(dateStr: string): string {
   const d = new Date(dateStr + "T00:00:00Z");
   const dayOfWeek = (d.getUTCDay() + 6) % 7;
@@ -713,7 +679,7 @@ export function weekStartOf(dateStr: string): string {
 }
 
 /**
- * Overtime Allowance candidates, one per day (CONTEXT.md: only manager-approved hours are paid).
+ * Overtime Allowance candidates, one per day (only manager-approved hours are paid).
  *
  * - Sessions that were checked out automatically never produce overtime, and they do not count
  *   towards the weekly total either. Open sessions (no check-out yet) are ignored.
@@ -769,9 +735,6 @@ export function overtimeByDay(
   return out;
 }
 
-/**
- * Flags discrepancies between hour-level work sessions and day-level attendance entries.
- */
 export function reconcileWorkSessionsAndAttendance(
   sessions: WorkSession[],
   attendanceEntries: Array<{ date: string; code: string }>,
@@ -868,9 +831,6 @@ type TimekeepingSummary = {
   >;
 };
 
-/**
- * Aggregates all timekeeping metrics for a given employee and period to feed payroll.
- */
 export function getTimekeepingSummary(params: {
   employeeId?: string;
   sessions: WorkSession[];

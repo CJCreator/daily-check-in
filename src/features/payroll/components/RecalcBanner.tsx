@@ -3,7 +3,6 @@ interface Props {
   status?: string | null;
 }
 
-/** Warning shown on a draft run's screen while attendance changed after it was calculated. */
 export function RecalcBanner({ needsRecalc, status }: Props) {
   if (!needsRecalc || (status && status !== "draft")) return null;
   return (

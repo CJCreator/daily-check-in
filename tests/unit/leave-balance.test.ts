@@ -718,7 +718,7 @@ test("Leave Balance: when the audit row cannot be written the old values are res
             accruedDays: 10,
           },
         ),
-      /Could not record audit log: audit store down/,
+      /Could not record audit log\./,
     );
   } finally {
     console.error = realError;

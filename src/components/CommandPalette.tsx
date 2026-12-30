@@ -102,7 +102,6 @@ export function CommandPalette({
     enabled: open && !!employeeId,
   });
 
-  // Load recent searches from localStorage
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(RECENT_KEY);
@@ -135,7 +134,6 @@ export function CommandPalette({
     [roles, isClockedIn],
   );
 
-  // Scoped Search Results
   const searchResults = useMemo(() => {
     if (!search.trim()) return null;
     return executeScopedSearch({
@@ -227,7 +225,6 @@ export function CommandPalette({
       <CommandList className="max-h-96">
         <CommandEmpty>No matching results found.</CommandEmpty>
 
-        {/* Recent Items (when query is empty) */}
         {!search.trim() && recent.length > 0 && (
           <CommandGroup heading="Recent">
             {recent.map((item) => (
@@ -243,7 +240,6 @@ export function CommandPalette({
           </CommandGroup>
         )}
 
-        {/* Scoped People Search Results */}
         {searchResults && searchResults.people.length > 0 && (
           <CommandGroup heading="People">
             {searchResults.people.map((person) => (
@@ -271,7 +267,6 @@ export function CommandPalette({
           </CommandGroup>
         )}
 
-        {/* Scoped Leave Requests Search Results */}
         {searchResults && searchResults.requests.length > 0 && (
           <CommandGroup heading="My leave requests">
             {searchResults.requests.map((req) => (
@@ -301,7 +296,6 @@ export function CommandPalette({
           </CommandGroup>
         )}
 
-        {/* Safe Actions Group */}
         <CommandGroup heading="Actions">
           {allowedActions.map((action) => (
             <CommandItem
@@ -324,7 +318,6 @@ export function CommandPalette({
 
         <CommandSeparator />
 
-        {/* Role-Scoped Navigation Group */}
         <CommandGroup heading="Navigation">
           {allowedRoutes.map((route) => (
             <CommandItem

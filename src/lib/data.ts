@@ -34,14 +34,12 @@ export const latestCronRunQuery = queryOptions({
       .order("started_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) return null;
+    if (error)
+      throw dbError(error, "Could not load the latest approval check.");
     return (data as unknown as CronRun) ?? null;
   },
 });
 
-/**
- * Latest run and latest success of every scheduled job.
- */
 export const scheduledJobRunsQuery = queryOptions({
   queryKey: queryKeys.scheduledJobRuns(),
   queryFn: async (): Promise<JobRun[]> => {
@@ -64,7 +62,8 @@ export const scheduledJobRunsQuery = queryOptions({
       ]),
     );
     const failed = results.find((r) => r.error);
-    if (failed?.error) throw failed.error;
+    if (failed?.error)
+      throw dbError(failed.error, "Could not load scheduled job runs.");
     return results.flatMap((r) => (r.data ?? []) as JobRun[]);
   },
 });

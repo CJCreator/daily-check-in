@@ -11,7 +11,6 @@ export function OffboardingMetrics({ o }: { o: OffboardingState }) {
   } = o;
   return (
     <>
-      {/* Metric Cards Banner */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="surface p-4 text-card-foreground">
           <div className="flex items-center justify-between">

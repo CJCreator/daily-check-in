@@ -15,11 +15,9 @@ async function admin(): Promise<AdminClient> {
 
 import { hasPermission, requirePermission } from "@/lib/authz.server";
 import { roleGrantsAtLeast } from "@/lib/permissions";
-import { dbError } from "@/lib/user-message";
+import { authErrorMessage, dbError } from "@/lib/user-message";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
 import { dayCount } from "@/lib/payroll";
-
-/* ---------------------------------------------------------- save guards */
 
 // Same PAN shape tax-declarations.ts checks for a landlord PAN (it is written inline there and
 // not exported, so it is repeated here).
@@ -98,8 +96,6 @@ export function withoutBlankStatutory<P extends Record<string, unknown>>(
   }
   return out as P;
 }
-
-/* ------------------------------------------------------------- save employee */
 
 export type SaveEmployeeInput = {
   id?: string;
@@ -340,7 +336,7 @@ export const saveEmployee = createServerFn({ method: "POST" })
     );
     const db = await admin();
 
-    // WP 6.8: only an HR edit changes an employee's location, and only to an active one.
+    // Only an HR edit changes an employee's location, and only to an active one.
     if (data.location_id) {
       const { data: loc, error: locErr } = await db
         .from("locations")
@@ -354,9 +350,8 @@ export const saveEmployee = createServerFn({ method: "POST" })
 
     const fullPayload = employeeSavePayload(data);
 
-    // Bank Detail Change (CONTEXT.md): PAN, monthly TDS and bank fields need salary.edit. Without
-    // it they are dropped and the stored values stay. With it, PAN and TDS are written, and a new
-    // bank account is held as pending until a second authorised person approves it.
+    // PAN, monthly TDS and bank fields need salary.edit: without it they are dropped;
+    // with it, PAN and TDS write immediately and bank changes wait for a second approver.
     const canEditSalary = await hasPermission(supabase, "salary.edit");
     const bank = await import("@/lib/bank-detail-change.server");
     const { recordCriticalAudit } = await import("@/lib/audit-events.server");
@@ -457,9 +452,6 @@ export const saveEmployee = createServerFn({ method: "POST" })
     return { ok: true as const, bankChange, ignoredFields };
   });
 
-/* ------------------------------------------------ bank detail change (approval) */
-
-/** Pending bank detail changes for one employee. Empty for a viewer without salary permission. */
 export const listBankDetailChanges = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(parseInput(z.object({ employeeId: fields.id("Employee ID") })))
@@ -524,8 +516,6 @@ export const rejectBankDetailChange = createServerFn({ method: "POST" })
     });
     return { ok: true as const };
   });
-
-/* ----------------------------------------------------------- set employee role */
 
 /**
  * Role changes from the People screen and onboarding follow-ups. Every one goes through the audited
@@ -592,24 +582,20 @@ export const setEmployeeRole = createServerFn({ method: "POST" })
   });
 
 /**
- * D6/F93: a person may hold several roles at once (`CONTEXT.md`'s
- * highest-rank-wins navigation, plus the persona switcher). `setEmployeeRole`
- * above replaces the role set with exactly one, so it can't build a
- * checkbox-style "Manager + Team Lead" control. These two give the People
- * screen a proper multi-role add/remove path.
+ * A person may hold several roles at once (highest-rank-wins navigation plus persona switcher).
+ * `setEmployeeRole` replaces the role set with one role; these add/remove a single role.
  */
 /**
- * D6: the guardrail a role removal must pass before the core's own rules, factored out as pure
- * logic so it is unit-testable without a database. A person's only role cannot be removed.
- * `activeHrAdminCount` is the old last-HR floor; the core now treats the last active HR holder as a
- * warning rather than a block (role-grants.ts), so callers pass Infinity.
+ * Guardrail a role removal must pass before the core rules (factored out for unit tests).
+ * A person's only role cannot be removed. `activeHrAdminCount` is kept for compatibility;
+ * the core treats the last active HR holder as a warning (role-grants.ts), so callers pass Infinity.
  */
 export function assertRoleRemovable(
   currentRoles: Role[],
   role: Role,
   activeHrAdminCount: number,
 ): void {
-  if (!currentRoles.includes(role)) return; // idempotent — caller no-ops
+  if (!currentRoles.includes(role)) return;
   if (currentRoles.length <= 1) {
     throw new Error(
       "Cannot remove this person's only role. Assign another role first.",
@@ -687,15 +673,9 @@ export const removeEmployeeRole = createServerFn({ method: "POST" })
     return { ok: true as const, warnings: result.warnings };
   });
 
-/* ----------------------------------------------------- team lead / team assignment */
-
 /**
- * F93/F18 (decisions D4, D6): appointing a team's lead used to be a raw
- * `teams.update({ lead_employee_id })` from the browser with no
- * validation, audit row or notification — HR could name any employee
- * (even one with role `employee`, or a member of a different team) as a
- * lead, and RLS view/edit rights follow `teams.lead_employee_id` alone, so
- * that person silently gained attendance-edit rights over the team.
+ * RLS view/edit rights follow `teams.lead_employee_id` alone, so appointing a lead
+ * must run server-side with membership validation, role grant, audit, and notice.
  */
 export const setTeamLead = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -752,16 +732,15 @@ export const setTeamLead = createServerFn({ method: "POST" })
     if (!candidate.active) {
       throw new Error("Cannot appoint an inactive employee as team lead.");
     }
-    // F93/D4: a Team Lead must be a member of the team they lead.
+    // A Team Lead must be a member of the team they lead.
     if (candidate.team_id !== data.teamId) {
       throw new Error(
         `${candidate.name} is not a member of ${team.name}. Add them to the team first.`,
       );
     }
 
-    // Grant the team_lead role through the audited core (additive: D6, a person may hold several
-    // roles). Done before the team rows change, so a refusal leaves the team as it was. A pending
-    // employee with no user_id yet has no user_roles row to grant.
+    // Grant team_lead additively before changing team rows so a refusal leaves the team intact.
+    // Pending employees without a user_id have no user_roles row to grant yet.
     if (candidate.user_id) {
       const core = await import("@/lib/role-grants.server");
       const actor = await core.loadRoleActor(supabase, userId);
@@ -827,11 +806,7 @@ export const setTeamLead = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/**
- * F18 (decision D4): team assignment is HR/Admin only. The People screen's
- * team dropdown used to write `employees.team_id` straight from the
- * browser with no check at all.
- */
+/** Team assignment is HR/Admin only (never direct browser updates to employees.team_id). */
 export const assignTeam = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { employeeId: string; teamId: string | null }) => {
@@ -902,9 +877,6 @@ export const assignTeam = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/**
- * F49: Server-side validation and audit trail for creating teams.
- */
 export const createTeam = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -964,9 +936,6 @@ export const createTeam = createServerFn({ method: "POST" })
     return { ok: true as const, team: newTeam };
   });
 
-/**
- * F49: Server-side validation and audit trail for updating team department.
- */
 export const updateTeamDepartment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -1019,12 +988,10 @@ export const updateTeamDepartment = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/* ------------------------------------------- statutory identifiers (HR only) */
-
 /**
  * PAN / UAN / ESI / monthly TDS are revoked from the `authenticated` role at the
  * column level, so they can only be read here. Every read is persisted to
- * public.audit_logs (NFR-4.1).
+ * public.audit_logs.
  */
 export const listStatutoryDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1160,7 +1127,11 @@ export const resendInvitation = createServerFn({ method: "POST" })
     });
 
     if (invite.error) {
-      throw new Error(invite.error.message || "Failed to resend invitation.");
+      const msg = authErrorMessage(
+        invite.error.message,
+        (invite.error as { code?: string | null }).code,
+      );
+      throw new Error(msg ?? "Failed to resend invitation.");
     }
 
     const { recordAuditLog } = await import("@/lib/security");
@@ -1175,16 +1146,10 @@ export const resendInvitation = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/* ---------------------------------------------------- send reset link (F27) */
-
 /**
- * F27: resendInvitation refuses any employee whose status isn't "pending",
- * so a locked-out *active* employee had no recovery path at all besides
- * self-service (the new "Forgot password" flow on the sign-in page).
- * Sending a recovery email is itself a public Supabase Auth call
- * (resetPasswordForEmail) — this server function's job is only to check
- * the caller is HR/the employee's manager and record an audit row; the
- * actual email dispatch happens client-side right after this returns.
+ * resendInvitation refuses non-pending employees, so active locked-out users use
+ * Supabase Auth's resetPasswordForEmail on the client; this checks caller authority
+ * and records the audit row first.
  */
 export const logPasswordResetSent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1252,19 +1217,14 @@ export const logPasswordResetSent = createServerFn({ method: "POST" })
     return { ok: true as const, email: emp.email as string };
   });
 
-/* ----------------------------------------------- salary history APIs (Phase 1) */
-
 /*
- * Salary Revision (CONTEXT.md): a new base salary with an effective date and a reason.
+ * Salary Revision: a new base salary with an effective date and a reason.
  *
- *  - The first revision of an employee with no salary history also records their starting salary,
- *    effective from their joining date, so payroll and the ESI Contribution Period decision can
- *    read the wage in force before the raise.
- *  - A revision dated into a month already paid by a published payroll run raises one Payroll
- *    Adjustment per paid run (One-Time Earnings, migration 0122): the salary difference for the
- *    days of that run on or after the effective date, paid (or recovered, for a reduction) in the
- *    next draft run. Before migration 0122 such a revision is refused; a forward-dated one works.
- *  - The effective date can't be before the joining date, nor on or before the last revision.
+ *  - The first revision for an employee with no salary history also records their starting salary
+ *    from their joining date, so payroll and ESI contribution-period checks see the prior wage.
+ *  - A revision dated into a month already paid by a published run raises one Payroll Adjustment
+ *    per paid run (migration 0122) for the difference on days >= effective date.
+ *  - The effective date cannot precede joining date or be on/before the last revision.
  */
 
 export const SALARY_REASON_MESSAGE =
@@ -1718,6 +1678,8 @@ export async function recordSalaryRevisionCore(
 
 /** The database refuses with P0001 and a message written for users. Only that code passes its text on. */
 function refusalFrom(error: { message?: string }): Error {
+  // Caller only invokes refusalFrom for Postgres P0001 refusals written for users.
+  // eslint-disable-next-line no-restricted-syntax
   return new Error(error.message ?? "This salary could not be saved.");
 }
 
@@ -1955,7 +1917,6 @@ export const getEmployeeSalaryHistory = createServerFn({ method: "GET" })
     const { supabase, userId } = context;
     const db = await admin();
 
-    // Verify permission: HR Admin or employee viewing self
     const isHr = await hasPermission(supabase, "salary.view");
 
     if (!isHr) {
@@ -2014,7 +1975,6 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       metadata: { employeeId: data.employeeId, asOfDate: data.asOfDate },
     });
 
-    // Query salary history valid on asOfDate
     const { data: record, error: recordErr } = await db
       .from("employee_salary_history")
       .select("base_salary, effective_from, effective_to")
@@ -2031,7 +1991,6 @@ export const getSalaryAsOf = createServerFn({ method: "GET" })
       return { baseSalary: Number(record.base_salary) };
     }
 
-    // Fall back to current employee base_salary
     const { data: emp, error: empErr } = await db
       .from("employees")
       .select("base_salary")

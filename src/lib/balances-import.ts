@@ -1,10 +1,8 @@
 /**
- * Phase 7 step 2: opening leave balances loaded from one CSV.
+ * Opening leave balances loaded from one CSV.
  *
- * Pure parsing, validation and report helpers. No database access here: the server module hands
- * in the employees, leave codes and current balances as a ValidationContext, so every rule can be
- * tested on its own. The import SETS the accrued balance to `opening_days`, so uploading the same
- * file twice changes nothing the second time.
+ * Pure parsing, validation and report helpers with no database access. The import SETS the
+ * accrued balance to `opening_days`, so uploading the same file twice changes nothing.
  */
 
 import { sanitizeCsvField } from "@/lib/csv";
@@ -15,9 +13,8 @@ export const COMMIT_CHUNK_SIZE = 50;
 export const MAX_IMPORT_ROWS = 5000;
 const MAX_DAYS = 366;
 
-/** One data row as read from the file: everything is still text. */
 export type RawImportRow = {
-  /** 1-based line number of the data row in the file, counting the header as line 1. */
+  /** 1-based line number in the file, counting the header as line 1. */
   line: number;
   employeeCode: string;
   email: string;
@@ -130,7 +127,6 @@ export function parseCsvText(input: string): string[][] {
   return rows;
 }
 
-/** Reads the file into raw rows. Values are trimmed; completely empty lines are dropped. */
 export function parseBalancesCsv(text: string): ParsedImportFile {
   const table = parseCsvText(text);
   const headerIndex = table.findIndex((r) => r.some((c) => c.trim() !== ""));
@@ -198,9 +194,6 @@ export function parseBalancesCsv(text: string): ParsedImportFile {
   }
   return { rows, fileRowCount, ignoredBlank, missingColumns, unknownColumns };
 }
-
-// ---------------------------------------------------------------------------
-// Validation
 
 export type EmployeeRef = {
   id: string;
@@ -270,7 +263,6 @@ export type ValidatedRow = {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const cents = (n: number) => Math.round(n * 100);
 
-/** Parses one day value. Blank is allowed only where the caller says so. */
 export function parseDays(
   raw: string,
   label: string,
@@ -324,7 +316,6 @@ export function balanceKey(employeeId: string, codeId: string, year: number) {
   return `${employeeId}|${codeId}|${year}`;
 }
 
-/** What the balance would hold after the import row is applied. */
 export function resultingSnapshot(
   current: BalanceSnapshot,
   openingDays: number,
@@ -340,7 +331,6 @@ export function resultingSnapshot(
   };
 }
 
-/** True when applying the row would change the stored values. */
 export function rowChangesBalance(
   current: BalanceSnapshot,
   openingDays: number,
@@ -374,10 +364,6 @@ function emptyRow(raw: RawImportRow): ValidatedRow {
   };
 }
 
-/**
- * Validates every row against the context. Returns one result per input row, in order. A row with
- * any problem is "error" with the first problem as its message; nothing is written here.
- */
 export function validateImportRows(
   rows: RawImportRow[],
   ctx: ValidationContext,
@@ -404,7 +390,6 @@ export function validateImportRows(
       message,
     });
 
-    // Employee
     if (!raw.employeeCode && !raw.email) {
       return fail("Give an employee_code or an email.");
     }
@@ -447,7 +432,6 @@ export function validateImportRows(
       return fail(`${employee.name} is inactive or archived.`);
     }
 
-    // Leave code
     if (!raw.leaveCode) return fail("leave_code is required.");
     const code = codeByShort.get(raw.leaveCode.toLowerCase());
     if (!code) return fail(`Unknown leave code "${raw.leaveCode}".`);
@@ -459,7 +443,6 @@ export function validateImportRows(
       return fail(`${code.short_code} does not keep a leave balance.`);
     }
 
-    // Year
     if (!/^\d{4}$/.test(raw.year)) {
       return fail(`year must be a 4-digit year, got "${raw.year}".`);
     }
@@ -471,7 +454,6 @@ export function validateImportRows(
     }
     out.year = year;
 
-    // Days
     if (raw.openingDays === "") return fail("opening_days is required.");
     const opening = parseDays(raw.openingDays, "opening_days");
     if ("error" in opening) return fail(opening.error);
@@ -556,10 +538,6 @@ export function chunkRows<T>(items: T[], size = COMMIT_CHUNK_SIZE): T[][] {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Commit results and CSV output
-
-/** What the client saw in the preview for a row; the commit refuses the row if it moved. */
 type ExpectedCurrent = {
   exists: boolean;
   accrued: number;
@@ -606,7 +584,6 @@ export function toCsv(headers: readonly string[], rows: (string | number)[][]) {
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
-/** The template: one row per active employee and balance code, days left for HR to type. */
 export function buildTemplateCsv(
   employees: { employee_code: string | null; email: string; name: string }[],
   leaveCodes: string[],

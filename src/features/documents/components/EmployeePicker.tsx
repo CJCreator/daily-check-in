@@ -11,7 +11,7 @@ export type PickableEmployee = {
   active: boolean;
 };
 
-/** Case-insensitive match on name or employee ID. Exported for tests. */
+/** Exported for tests. */
 export function filterEmployees<T extends PickableEmployee>(
   list: T[],
   term: string,
@@ -25,7 +25,6 @@ export function filterEmployees<T extends PickableEmployee>(
   );
 }
 
-/** Type to search by name or employee ID, then pick one person from the list. */
 export function EmployeePicker({
   employees,
   value,

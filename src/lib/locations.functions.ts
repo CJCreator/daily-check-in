@@ -17,12 +17,16 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-function friendly(message: string): string {
+function locationError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): Error {
+  const message = error.message ?? "";
   if (/locations_code_uidx/.test(message))
-    return "Another location already uses that code.";
+    return new Error("Another location already uses that code.");
   if (/locations_name_uidx/.test(message))
-    return "Another location already has that name.";
-  return message;
+    return new Error("Another location already has that name.");
+  return dbError(error, fallback);
 }
 
 export const saveLocation = createServerFn({ method: "POST" })
@@ -55,14 +59,14 @@ export const saveLocation = createServerFn({ method: "POST" })
         .from("locations")
         .update({ ...row, updated_at: new Date().toISOString() })
         .eq("id", id);
-      if (error) throw new Error(friendly(error.message));
+      if (error) throw locationError(error, "Could not update location.");
     } else {
       const { data: created, error } = await db
         .from("locations")
         .insert(row)
         .select("id")
         .single();
-      if (error) throw new Error(friendly(error.message));
+      if (error) throw locationError(error, "Could not create location.");
       id = created.id as string;
     }
     const { recordAuditLog } = await import("@/lib/security");
@@ -122,7 +126,6 @@ export const setLocationActive = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/** Active employee count per location, for the locations screen. */
 export const getLocationHeadcounts = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

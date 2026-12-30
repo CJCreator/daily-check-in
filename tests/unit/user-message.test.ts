@@ -336,11 +336,72 @@ describe("eslint REM-035 rule (SRV-33)", () => {
     "does not warn on throw dbError(...)",
     () => {
       const messages = lint(
-        'import { dbError } from "@/lib/server-utils.server";\nexport function f(error: any) {\n  throw dbError(error, "Could not save.");\n}\n',
+        'import { dbError } from "@/lib/user-message";\nexport function f(error: any) {\n  throw dbError(error, "Could not save.");\n}\n',
       );
       expect(
         messages.filter((m) => m.ruleId === "no-restricted-syntax"),
       ).toEqual([]);
+    },
+    LINT_TIMEOUT_MS,
+  );
+
+  it(
+    "catches LogicalExpression, TemplateLiteral, nested error, cast error, return new Error, and member rethrow",
+    () => {
+      const badSamples = [
+        'export function f(insertError: any) { throw new Error(insertError?.message || "Failed."); }',
+        "export function f(uploadErr: any) { throw new Error(`Upload failed: ${uploadErr.message}`); }",
+        'export function f(invite: any) { throw new Error(invite.error.message || "Failed."); }',
+        "export function f(failed: any) { throw new Error(`Job: ${failed.error.message}`); }",
+        "export function f(cause: unknown) { throw new Error(`Load: ${(cause as any)?.message}`); }",
+        "export function f(error: any) { return new Error(error.message); }",
+        "export function f(failed: any) { if (failed?.error) throw failed.error; }",
+        "export function f(err: any) { throw new Error(`Bad: ${err.message}`); }",
+        "export function f(e: any) { throw new Error(e.message); }",
+        "export function f(error: any) { throw new Error(friendly(error.message)); } function friendly(m: string) { return m; }",
+      ];
+      for (const sample of badSamples) {
+        const messages = lint(sample);
+        expect(
+          messages.some(
+            (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+          ),
+          `Expected REM-035 error for: ${sample}`,
+        ).toBe(true);
+      }
+    },
+    LINT_TIMEOUT_MS,
+  );
+
+  it(
+    "enforces REM-035 inside src/features/** and allows non-DB validation messages",
+    () => {
+      const featureHits = new Linter({ configType: "flat" }).verify(
+        "export function f(catalogue: any) { if (catalogue.error) throw new Error(catalogue.error.message); }\n",
+        eslintConfig as never,
+        "src/features/access/useAccess.ts",
+      );
+      expect(
+        featureHits.some(
+          (m) => m.ruleId === "no-restricted-syntax" && m.severity === 2,
+        ),
+      ).toBe(true);
+
+      const goodSamples = [
+        'export function f(validation: { message: string }) { throw new Error(validation.message ?? "Invalid."); }',
+        'export function f(check: { message?: string }) { throw new Error(check.message ?? "Invalid."); }',
+        'export function f(issue: { message?: string }) { throw new Error(issue?.message ?? "Invalid."); }',
+        'export function f(err: any) { const msg = authErrorMessage(err.message); throw new Error(msg ?? "Failed."); } function authErrorMessage(_m: string) { return "Safe"; }',
+        'export function f() { throw new Error("Fixed message."); }',
+        "export function f(row: { message: string }) { throw new Error(row.message); }",
+      ];
+      for (const sample of goodSamples) {
+        const messages = lint(sample);
+        const hits = messages.filter(
+          (m) => m.ruleId === "no-restricted-syntax",
+        );
+        expect(hits, `Unexpected REM-035 hit for: ${sample}`).toEqual([]);
+      }
     },
     LINT_TIMEOUT_MS,
   );

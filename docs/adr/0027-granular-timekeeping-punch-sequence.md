@@ -1,60 +1,48 @@
-# 0027. Granular Timekeeping Punch Sequence and Immutable Correction Workflows
+# 0027: Granular timekeeping punch sequence and work session rules
 
 Date: 2026-09-25
 
+We originally extended `work_sessions` for multi-punch days and correction workflows. Migration `0079_one_work_session_per_day.sql` reversed multi-punch back to one session per employee per day, and migration `0132_unconfirmed_day.sql` changed auto-closed sessions to Unconfirmed Days.
+
 ## Status
 
-Accepted
+Accepted (multi-punch reversed by `0079_one_work_session_per_day.sql`; amended 2026-12-01)
 
 ## Context
 
-The initial attendance time-tracking model assumed a single check-in and check-out per employee per day, enforced by a unique constraint on `work_sessions(employee_id, date)`. While break intervals were supported via child table `work_breaks`, real operational scenarios require:
+The initial time-tracking schema allowed one check-in and check-out per employee per day via a unique constraint on `work_sessions(employee_id, date)`, with break intervals in `work_breaks`. We initially attempted to support split shifts and mid-day returns without creating a separate `punches` table.
 
-1. Multi-punch capability per day (split shifts, mid-day offsite travel, partial returns).
-2. Preservation of existing UI (`WorkClock.tsx`) and database bindings without breaking existing client queries.
-3. Strict immutability of time-tracking records: punches cannot be deleted or directly updated once posted.
-4. Formal manager correction workflows for missing or erroneous punches.
+## Original decision (superseded in part)
 
-## Decision
+1. Migration `0049` added `punch_sequence`, `is_missing_punch`, `work_patterns`, and `work_session_corrections` to support multiple sessions per day and correction requests.
+2. Direct edits and deletions on past `work_sessions` rows were blocked.
+3. A daily sweep flagged unclosed sessions past shift end with `is_missing_punch = true`.
 
-1. **Option A Punch Model Granularity**:
-   - Extend `public.work_sessions` with a `punch_sequence INTEGER NOT NULL DEFAULT 1` column.
-   - Replace the legacy unique constraint `(employee_id, date)` with `(employee_id, date, punch_sequence)`.
-   - Each punch entry represents a distinct work interval. `work_breaks` rows remain bound to their specific `session_id`.
-   - Aggregation functions (`getTimekeepingSummary`) sum `worked_minutes` across all session sequences for an employee on a given date to determine total daily worked hours.
+## Current rules (after `0079` and `0132`)
 
-2. **Immutable Audit Trail & Punch Correction Workflow**:
-   - Direct updates and deletions on past `work_sessions` rows are prohibited.
-   - Any modification (missed punch, incorrect clock-in/out) must be submitted via `public.work_session_corrections` (`session_id`, `requested_check_in`, `requested_check_out`, `reason`, `approver_id`, `status`).
-   - Approved corrections update the session while capturing an immutable before/after snapshot in `audit_logs`.
-
-3. **Missing Punch Automation**:
-   - A daily `pg_cron` sweep detects unclosed sessions past the daily shift end.
-   - Unresolved sessions are flagged with `is_missing_punch = true` and auto-generate an exception alert to the employee and manager.
+1. **One work session per day (`0079_one_work_session_per_day.sql`).**
+   - `work_sessions(employee_id, date)` is unique again. Each employee has at most one work session per day.
+   - A second check-in on the same day is refused, and a closed day stays closed. Split shifts and multiple punches per day are not supported.
+   - Daily worked time is that single session's `worked_minutes`.
+2. **Leave and clearing interactions.**
+   - Checking in on a day with approved leave prompts for confirmation and then cancels the leave. A half-day leave on the other half does not collide.
+   - Clearing today's attendance also closes today's open work session.
+3. **Unconfirmed Days (`0132_unconfirmed_day.sql`).**
+   - A work session closed automatically because the employee forgot to check out sets `work_sessions.is_missing_punch = true`.
+   - The day is not converted to `INC`. It stays open as an Unconfirmed Day until the employee or someone with `attendance.correct` confirms it as `worked` (with actual times) or `absent`.
+   - Payroll refuses to finalize while any Unconfirmed Day exists in the period.
+4. **Unused `0049` schema.**
+   - `work_session_corrections` was created in migration `0049` but is not used by the application (`src/` has no references to it).
 
 ## Consequences
 
-### Positive
+- Timekeeping queries read one row per employee per day instead of summing multiple session sequences.
+- Auto-closed sessions force explicit confirmation before payroll finalization instead of silent half-day deductions.
 
-- Minimizes migration risk by extending the battle-tested `work_sessions` structure rather than introducing a redundant `punches` table.
-- Enables split shifts and granular multi-punch tracking while maintaining backwards compatibility for existing single-punch queries.
-- Guarantees wage-and-hour compliance auditability through immutable correction logs.
+## Implementation status
 
-### Negative / Trade-offs
-
-- Queries calculating daily worked time must perform a `SUM(worked_minutes) GROUP BY employee_id, date` instead of reading a single row.
-- `WorkClock.tsx` widget UI requires updating to render multiple punch intervals within the current shift view.
-
-## Implementation status (2026-09-29)
-
-- **Applied in:** migration 0049 (`work_session_corrections`, `work_patterns`, punch columns). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
-- **Verified by:** Migration 0049 could not be applied as first written (wrong column names in its attendance-code seed); it was repaired in place (N1) and `tests/unit/migration-payroll-treatments.test.ts` guards the treatment values it and later migrations write.
-
-## Amendment (2026-12-01): one Work Session per day
-
-The multi-punch model above is not in use. Migration 0079 made `work_sessions(employee_id, date)` unique again, so each employee has at most one Work Session per day. A second check-in on the same day is refused, and a closed day stays closed. Split shifts and several punches a day are not supported. Daily worked time is the one session's `worked_minutes`.
-
-Related rules for the Work Clock:
-
-- Check-in on a day with approved leave asks for confirmation and then cancels the leave, the same as Start Day. A half-day leave on the other half does not collide.
-- Clearing today's attendance also closes today's open Work Session.
+- **Applied in:**
+  - Migration `0049`: added `is_missing_punch`, `work_patterns`, punch columns, and the unused `work_session_corrections` table. (The seed statement had wrong column names and was repaired in place.)
+  - Migration `0079_one_work_session_per_day.sql` (also consolidated in `0071_one_session_atomic_accrual_alumni_state.sql`): restored unique `(employee_id, date)` on `work_sessions`.
+  - Migration `0132_unconfirmed_day.sql`: added `missing_punch_outcome`, `missing_punch_confirmed_by`, `missing_punch_confirmed_at`, and `missing_punch_note` to `work_sessions`, plus index `work_sessions_open_missing_punch_idx`.
+- **Verified by:** `tests/unit/migration-payroll-treatments.test.ts` guards payroll treatment values written by migrations.

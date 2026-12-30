@@ -120,8 +120,6 @@ async function myContext(supabase: UserClient, userId: string) {
   };
 }
 
-/* ---------------------------------------------------------------- submit */
-
 interface SubmitLeaveRangeParams {
   startDate: string;
   endDate: string;
@@ -181,7 +179,6 @@ export async function submitLeaveRequestRangeCore({
   if (dates.length > 90)
     throw new Error("Cannot request more than 90 days of leave at once.");
 
-  // F87: Use admin client for approver lookup, event writes, attendance upsert, notifications
   const db = await admin(context.supabase as AdminClient);
   const {
     loadStages,
@@ -190,7 +187,6 @@ export async function submitLeaveRequestRangeCore({
     activeApproverUserIds,
   } = await flow();
 
-  // D3 / F37: Filter working days using Week-Off Pattern and Company Holidays
   const { data: holidays, error: holidaysErr } = await db
     .from("company_holidays")
     .select("date, location_id")
@@ -198,7 +194,7 @@ export async function submitLeaveRequestRangeCore({
     .eq("is_optional", false);
   if (holidaysErr)
     throw dbError(holidaysErr, "Could not load company holidays.");
-  // WP 6.8: only the all-location holidays and the employee's own location count.
+  // Only all-location holidays and the employee's own location count.
   const holidayDates = holidayDatesForEmployee(
     (holidays ?? []) as LocatedHoliday[],
     employee.location_id,
@@ -243,7 +239,6 @@ export async function submitLeaveRequestRangeCore({
   );
   const empRule = ruleFor(snapshot, employee.team_id ?? null);
 
-  // Enforce leave rule balance check and sandwich rule if configured
   const { data: leaveRules, error: leaveRulesErr } = await db
     .from("leave_rules")
     .select("*")
@@ -279,7 +274,6 @@ export async function submitLeaveRequestRangeCore({
     workingDates = scheduledWorkingDays;
   }
 
-  // D8 / F97: Past-dated request checks
   const { getTodayInIst } = await import("@/lib/timezone");
   const today = getTodayInIst();
   const pastDates = workingDates.filter((d) => d < today);
@@ -369,7 +363,6 @@ export async function submitLeaveRequestRangeCore({
     }
   }
 
-  // Conflict pre-check against attendance_entries
   const { data: existingEntries, error: existingEntriesErr } = await db
     .from("attendance_entries")
     .select("date, approval_state, code_id, slot")
@@ -395,7 +388,6 @@ export async function submitLeaveRequestRangeCore({
     }
   }
 
-  // Enforce leave rule balance check if configured
   if (rule?.requires_balance_check) {
     const years = [
       ...new Set(workingDates.map((d) => parseInt(d.slice(0, 4), 10))),
@@ -444,7 +436,6 @@ export async function submitLeaveRequestRangeCore({
   const landing = first ?? stages[stages.length - 1]!;
   const now = new Date().toISOString();
 
-  // 1. Batch insert into leave_requests
   const effectiveNote = isPastDated
     ? `[Past-dated] ${note ?? ""}`.trim()
     : (note ?? null);
@@ -466,13 +457,14 @@ export async function submitLeaveRequestRangeCore({
     .insert(rowsToInsert)
     .select("id, date");
   if (insertError || !insertedRequests || insertedRequests.length === 0) {
-    throw new Error(insertError?.message || "Failed to create leave requests.");
+    throw insertError
+      ? dbError(insertError, "Failed to create leave requests.")
+      : new Error("Failed to create leave requests.");
   }
 
   const insertedIds = insertedRequests.map((r) => r.id as string);
 
   try {
-    // 2. Batch insert submission events
     const eventsToInsert = insertedRequests.map((req) => ({
       request_id: req.id,
       stage_order: null,
@@ -486,12 +478,10 @@ export async function submitLeaveRequestRangeCore({
     if (eventErr)
       throw dbError(eventErr, "Could not save leave request events.");
 
-    // 3. Record skips for all inserted requests
     for (const req of insertedRequests) {
       await recordSkips(db, req.id, skipped);
     }
 
-    // 4. Batch upsert attendance entries
     const entriesToUpsert = insertedRequests.map((req) => ({
       employee_id: employee.id,
       date: req.date,
@@ -508,7 +498,6 @@ export async function submitLeaveRequestRangeCore({
       });
     if (entryErr) throw dbError(entryErr, "Could not save attendance entry.");
 
-    // 5. Consolidated Notification
     const { notify } = await import("@/lib/notify.server");
     const { data: self, error: selfErr } = await db
       .from("employees")
@@ -575,7 +564,7 @@ export async function submitLeaveRequestRangeCore({
       }
     }
   } catch (postInsertErr) {
-    // F87: Compensating rollback so no orphan rows are left on failure.
+    // Compensating rollback so no orphan rows are left on failure.
     // A failed undo is logged; the original error is still what gets thrown.
     // Sequential: the entries and events point at the requests.
     for (const undo of [
@@ -868,9 +857,7 @@ export const batchDecideLeaveRequests = createServerFn({ method: "POST" })
     };
   });
 
-/* -------------------------------------------------------------- withdraw */
-
-/** Pending: withdraws. Approved: files a cancellation request for an approver (L3). */
+/** Pending: withdraws. Approved: files a cancellation request for an approver. */
 export const withdrawLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { requestId: string }) => {
@@ -894,9 +881,6 @@ export const withdrawLeaveRequest = createServerFn({ method: "POST" })
     );
   });
 
-/* ---------------------------------------------------- leave cancellation */
-
-/** An approver decides an employee's cancellation request on an approved leave (WP 4.2). */
 export const decideLeaveCancellation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -933,9 +917,7 @@ export const decideLeaveCancellation = createServerFn({ method: "POST" })
     );
   });
 
-/* --------------------------------------------------------------- timeout */
-
-/** Manual sweep; restricted to HR / Admin (F42). */
+/** Manual sweep; restricted to HR / Admin. */
 export const runApprovalTimeouts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -971,7 +953,6 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
     }
     const finishedAt = new Date().toISOString();
 
-    // Record execution into cron_job_runs table
     const { error: runErr } = await db.from("cron_job_runs").insert({
       job_name: "approval_timeouts_manual",
       status: "success",
@@ -984,8 +965,6 @@ export const runApprovalTimeouts = createServerFn({ method: "POST" })
 
     return { ok: true as const, advanced };
   });
-
-/* ------------------------------------------------- skip-level override */
 
 /**
  * A skip-level manager can resolve a request for anyone who lists them as
@@ -1058,8 +1037,6 @@ export async function overrideLeaveRequestCore(
     { employeeId: employee.id, name: employee.name ?? null, roles },
   );
 }
-
-/* --------------------------------------------- getRequestStageDetails (F89/F102) */
 
 export const getRequestStageDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1161,9 +1138,6 @@ export const getRequestStageDetails = createServerFn({ method: "POST" })
     return result;
   });
 
-/* ------------------------------------------- attendance report override */
-
-/** Override reason is required (spec 5.2); trimmed, non-empty. */
 function requireOverrideReason(reason: string | null | undefined): string {
   const trimmed = String(reason ?? "").trim();
   if (!trimmed) throw new Error("A reason is required for an override.");
@@ -1192,7 +1166,6 @@ interface AggregatedBalanceDelta {
   netDays: number;
 }
 
-/** Aggregates net leave balance changes per employee, year, and code in memory (Ticket 21 / PERF-04). */
 export function aggregateOverrideBalanceDeltas(
   cells: Array<{
     employeeId: string;
@@ -1236,7 +1209,6 @@ export function aggregateOverrideBalanceDeltas(
   return Array.from(map.values()).filter((d) => d.netDays !== 0);
 }
 
-/** Applies a balance delta for one changed cell. */
 async function applyOverrideBalance(
   db: AdminClient,
   employeeId: string,
@@ -1685,7 +1657,6 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     const db = await admin();
     const flowFns = await flow();
 
-    // F26/F45: shared date/code/employee-scope validation.
     const { getTodayInIst: getTodayForOverride } =
       await import("@/lib/timezone");
     const overrideToday = getTodayForOverride();
@@ -1948,7 +1919,7 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
       if (error) throw dbError(error, "Could not save attendance entry.");
     }
 
-    // Leave balance moves only for this changed cell (L2). Each half-day row
+    // Leave balance moves only for this changed cell. Each half-day row
     // gives back 0.5; the new code is charged as a full day.
     const moves = dayOverrideBalanceMoves(
       priorRows,
@@ -1970,7 +1941,6 @@ export const overrideAttendanceEntry = createServerFn({ method: "POST" })
     // The draft payroll run for this date, if any, now needs recalculating.
     await flagDraftRunsForRecalc(db, [data.date]);
 
-    // F96: one audit row for this changed cell, with the plain rule tags.
     const { recordAuditLog } = await import("@/lib/security");
     await recordAuditLog(db, {
       actorUserId: userId,
@@ -2052,8 +2022,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     const db = await admin();
     const flowFns = await flow();
 
-    // F26/F45: same date validation as the single-entry override, applied
-    // to every row in the batch, plus a self-edit-of-own-past-day block.
+    // Same date validation and self-edit-of-own-past-day block as the single-entry override.
     const { getTodayInIst: getTodayForBatchOverride } =
       await import("@/lib/timezone");
     const batchToday = getTodayForBatchOverride();
@@ -2084,10 +2053,8 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       new Set(data.entries.map((e) => e.employeeId)),
     );
 
-    // F45: fetch every target employee's join/exit/archived state — needed
-    // for both the scope check below and the editable-date check that
-    // applies to HR too (an admin-client write must not bypass what RLS
-    // migration 0030 would otherwise refuse).
+    // Fetch join/exit/archived state for scope and editable-date checks; admin writes bypass
+    // RLS migration 0030, so HR edits must still be checked here.
     const { data: targetEmpsFull, error: targetEmpsFullErr } = await db
       .from("employees")
       .select(
@@ -2105,7 +2072,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       assertEmployeeEditableOnDate(emp, entry.date);
     }
 
-    // F26: verify every code referenced exists and isn't archived.
     const requestedCodeIds = Array.from(
       new Set(
         data.entries
@@ -2194,7 +2160,7 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
     });
 
     // Leave requests per changed cell: client id, else the stored entries',
-    // else the open requests on that date. Resolved server-side (F45).
+    // else the open requests on that date (resolved server-side).
     const cellLeaveIds = new Map<string, Set<string>>();
     const addCellLeaveId = (key: string, id: string) => {
       const set = cellLeaveIds.get(key);
@@ -2360,7 +2326,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       }
     }
 
-    // Split into upserts and deletes
     const toUpsert = changedCells
       .filter((e) => e.codeId !== null)
       .map((e) => ({
@@ -2439,7 +2404,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       }
     }
 
-    // Aggregate balance deltas and audit log rows in memory (PERF-04 / Ticket 21).
     const balanceDeltas = new Map<
       string,
       { employeeId: string; year: number; codeId: string; netDays: number }
@@ -2492,7 +2456,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
         balanceDeltas.set(k, cur);
       }
 
-      // One audit row per changed cell, with the plain rule tags.
       auditRows.push({
         actor_user_id: userId,
         action: "batch_override_attendance_entries",
@@ -2520,7 +2483,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       });
     }
 
-    // Batch apply aggregated leave balance deltas in parallel
     const { recordLeaveConsumption, restoreLeaveConsumption } =
       await import("@/lib/leave-balance.server");
     const activeDeltas = Array.from(balanceDeltas.values()).filter(
@@ -2558,7 +2520,6 @@ export const batchOverrideAttendanceEntries = createServerFn({ method: "POST" })
       );
     }
 
-    // Batch insert audit logs with a single query
     if (auditRows.length > 0 && db?.from) {
       const { error: auditError } = await db
         .from("audit_logs")
@@ -2700,7 +2661,6 @@ export const punchAttendance = createServerFn({ method: "POST" })
     const db = await admin();
     const flowFns = await flow();
 
-    // Validate punch target code
     const { data: punchTarget, error: punchTargetErr } = await db
       .from("attendance_codes")
       .select(
@@ -2732,7 +2692,6 @@ export const punchAttendance = createServerFn({ method: "POST" })
 
     const punchSlot = data.slot ?? "full_day";
 
-    // Check for existing attendance entries for today with conflicting slot
     const { data: existingTodayEntries, error: existingTodayEntriesErr } =
       await db
         .from("attendance_entries")
@@ -2757,7 +2716,6 @@ export const punchAttendance = createServerFn({ method: "POST" })
       );
     }
 
-    // Check for existing leave request for today
     const { data: activeRequests, error: activeRequestsErr } = await db
       .from("leave_requests")
       .select("id, status, code_id, date, slot")
@@ -2805,7 +2763,6 @@ export const punchAttendance = createServerFn({ method: "POST" })
       createdLeaveId = wfhReq?.id ?? null;
     }
 
-    // Upsert attendance entry
     const approvalState = isWfhApproval ? "applied" : "approved";
     const { error: upsertErr } = await db.from("attendance_entries").upsert(
       {
@@ -2821,7 +2778,7 @@ export const punchAttendance = createServerFn({ method: "POST" })
     );
     if (upsertErr) throw dbError(upsertErr, "Could not save attendance entry.");
 
-    // One work session per day (D5). Opening today's session is a no-op if it exists.
+    // One work session per day. Opening today's session is a no-op if it exists.
     const { data: todaySession, error: todaySessionErr } = await db
       .from("work_sessions")
       .select("id")
@@ -2856,7 +2813,6 @@ export const punchAttendance = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/** Closes the employee's open Work Session for the given day, if there is one. */
 export async function closeTodaysOpenSession(
   db: any,
   employeeId: string,

@@ -49,18 +49,15 @@ function OrganizationSettingsPage() {
   const { data: me, isPending: meLoading } = useQuery(meQuery);
   const isHr = isHrAdmin(me?.roles ?? []);
 
-  // Server functions
   const fetchProfile = useServerFn(getCompanyProfile);
   const mutateProfile = useServerFn(saveCompanyProfile);
 
-  // Queries
   const profileQ = useQuery({
     queryKey: ["company-profile"],
     queryFn: () => fetchProfile(),
   });
   const profile = profileQ.data;
 
-  // Profile Draft state
   const [profileDraft, setProfileDraft] = useState<CompanyProfile | null>(null);
 
   useEffect(() => {
@@ -105,7 +102,7 @@ function OrganizationSettingsPage() {
     },
     onSuccess: (tab) => {
       queryClient.invalidateQueries({ queryKey: ["company-profile"] });
-      // FE-13: the header reads the canonical company profile key.
+      // The header reads the canonical company profile key.
       queryClient.invalidateQueries({ queryKey: queryKeys.companyProfile() });
       toast.success(PROFILE_TAB_LABEL[tab].success);
     },
@@ -220,7 +217,6 @@ function OrganizationSettingsPage() {
                 </TabsContent>
               </Tabs>
 
-              {/* Global Compliance & Financial Standard Banner */}
               <div className="rounded-md border border-border/80 bg-muted/40 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
                 <div className="flex items-center gap-2">
                   <Shield className="size-4 text-success-text shrink-0" />

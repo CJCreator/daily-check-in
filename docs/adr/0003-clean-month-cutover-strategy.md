@@ -1,6 +1,6 @@
-# 0003: Clean Month Cutover Strategy
+# 0003: Clean month cutover strategy
 
-To ensure zero payroll data corruption and eliminate the risks of importing legacy spreadsheets, we decided to adopt a hard cutover on the 1st of a calendar month without importing historical attendance records into the database, leaving pre-cutover payroll records archived externally.
+We start live attendance and payroll on the 1st of a calendar month without importing historical attendance rows. Pre-cutover spreadsheet records stay archived outside the database.
 
 ## Status
 
@@ -8,16 +8,18 @@ Accepted
 
 ## Context
 
-Before transitioning to the application, employee attendance and payroll were maintained in spreadsheets. A migration of legacy punch data would require mapping legacy status codes, retroactively creating approval chains, reconciling partial historical records, and building custom parsers for legacy formats. Because payroll runs in the system operate on self-contained monthly calendar periods, historical records prior to the cutover month are not needed to compute accurate monthly payable days.
+Before this application, attendance and payroll lived in spreadsheets. Importing legacy punch rows would require mapping legacy status codes, recreating approval chains, reconciling partial records, and writing custom parsers. Because payroll runs cover self-contained monthly calendar periods, historical attendance before the cutover month is not required to compute payable days.
 
-## Considered Options
+## Considered options
 
-1. **One-Time Bulk Attendance Importer**: Build custom importers to ingest historical punch data from spreadsheets. Rejected due to high risk of data inconsistency, schema divergence, and unneeded complexity.
-2. **Cumulative YTD opening balance migration**: Track year-to-date gross and tax withheld in the application. Rejected because annual tax reconciliation and Form 16 issuance remain handled by external accounting workflows.
-3. **Hard cutover on month boundary**: Start fresh on the 1st of a calendar month with live daily tracking; archive spreadsheet records externally.
+1. **One-time bulk attendance importer**: Write custom importers for legacy spreadsheet punches. Rejected due to data inconsistency, schema divergence, and unnecessary complexity.
+2. **Cumulative YTD opening balance migration**: Import year-to-date gross and tax withheld into the database at cutover. Rejected at launch to keep initial cutover scoped to monthly attendance and payroll.
+3. **Hard cutover on a month boundary**: Start fresh on the 1st of a calendar month and archive legacy spreadsheets externally.
 
 ## Consequences
 
-- No attendance entries exist in the database for dates prior to the cutover month.
-- First payroll run in the application will be for the cutover month.
-- Prior years' and prior months' payroll history remains referenced in legacy spreadsheet archives.
+- The database holds no attendance entries before the cutover month.
+- The first payroll run covers the cutover month.
+- Historical payroll records prior to cutover stay in external spreadsheet archives.
+- Form 16 generation was later added in-app under ADR 0026 (`src/lib/form16.ts`, `src/lib/form16.server.ts`, migration `0050`).
+- Opening leave balance import is supported in-app through `balances-import.tsx`.

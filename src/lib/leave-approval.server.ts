@@ -1,11 +1,7 @@
 /**
- * Leave Approval — the one module that owns what happens when someone decides
- * a leave request. Callers hand it a command and an actor. Decisions and
- * withdrawals go through the transition_request SQL function (migration 0077),
- * which checks authority and writes the status, events, attendance entry and
- * balance in one transaction. This module picks the action, calls the function
- * and sends the notifications. The skip-level override still writes directly
- * and moves to the same function in WP 4.4.
+ * Leave approval owner. Decisions and withdrawals run through `transition_request`
+ * (migration 0077), which enforces authority and writes status, events, attendance,
+ * and balance in one transaction. Skip-level override still writes directly.
  */
 
 import {
@@ -72,10 +68,7 @@ export function resolveActorRole(roles: Role[], fallbackRole: Role): Role {
   return primaryRole(roles) ?? fallbackRole;
 }
 
-/**
- * Days of balance a request costs: the code's weight for a full day, 0.5 for a
- * half-day slot (Half-Day Leave). Same rule as leave_code_weight(code, slot).
- */
+/** Matches `leave_code_weight(code, slot)` (0.5 for half-day slots). */
 async function resolveCodeWeight(
   db: Db,
   codeId: string,
@@ -124,7 +117,6 @@ export async function restoreApprovedLeaveBalance(
     .maybeSingle();
   if (codeError) throw dbError(codeError, "Could not load the leave code.");
   if (codeRow?.short_code === "LWP") {
-    // Unpaid Loss of Pay has no leave balance pool to restore
     return;
   }
   // A half-day leave gives back 0.5. Callers that don't carry the slot pass the
@@ -154,14 +146,11 @@ export async function restoreApprovedLeaveBalance(
 }
 
 /**
- * Short codes whose overdraw converts to loss of pay (D8, REM-003 memo), so an approval that takes
- * their balance below zero is allowed. There is no leave_rules flag for this today, so the list
- * lives here. CL is the only code the memo confirms: SL and PL also reach the casual-leave payroll
- * bucket, but the memo does not confirm their LOP treatment, so they stay under the balance refusal.
+ * Short codes whose overdraw converts to loss of pay. No leave_rules flag exists
+ * for this yet; only CL is confirmed (SL/PL stay under balance refusal).
  */
 export const LOP_CONVERTED_SHORT_CODES: ReadonlySet<string> = new Set(["CL"]);
 
-/** Attempts for the balance check-and-debit before giving up under contention. */
 const BALANCE_DEBIT_ATTEMPTS = 10;
 
 /**
@@ -280,7 +269,7 @@ export async function decide(
     .maybeSingle();
   if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
-  // Fast fail before the call. transition_request checks this too (L5).
+  // Fast fail before the call; transition_request checks this too.
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot approve or reject your own request.");
   }
@@ -303,7 +292,6 @@ export async function decide(
   let undoConversion: (() => Promise<void>) | null = null;
   let conversionAudit: (() => Promise<void>) | null = null;
 
-  // Shortfall check and discretionary conversion to LWP (Ticket 07)
   if (action === "approve" && request.request_kind !== "regularization") {
     const yr = parseInt(request.date.slice(0, 4), 10);
     const weight = await resolveCodeWeight(db, request.code_id, request.slot);
@@ -580,7 +568,7 @@ async function cancellationApproverUserIds(
   return [...ids];
 }
 
-/** Refuse a cancellation when payroll covering the date is finalized (L3). Same rule as the SQL check. */
+/** Refuse cancellation when payroll covering the date is finalized (matches SQL check). */
 async function assertPayrollOpen(
   db: Db,
   request: { employee_id: string; date: string },
@@ -647,8 +635,8 @@ async function requestCancellation(
 }
 
 /**
- * Withdraw a pending request (the employee, no approver needed). An approved leave is not withdrawn:
- * the employee files a cancellation request, and an approver decides it (L3).
+ * Withdraw a pending request. Approved leave cannot be withdrawn directly:
+ * the employee files a cancellation request for an approver to decide.
  */
 export async function withdraw(
   db: Db,
@@ -706,7 +694,7 @@ export async function decideCancellation(
     .maybeSingle();
   if (requestError) throw dbError(requestError, "Could not load the request.");
   if (!request) throw new Error("Request not found.");
-  // Fast fail before the call. transition_request checks this too (L5).
+  // Fast fail before the call; transition_request checks this too.
   if (actor.employeeId === request.employee_id) {
     throw new Error("You cannot approve or reject your own request.");
   }
@@ -750,10 +738,7 @@ export async function decideCancellation(
   return { ok: true, outcome: cancelled ? "cancelled" : "kept" };
 }
 
-/**
- * Refuse an approval dated inside a finalized or published payroll month (D2, ADR-0013). The leave
- * is recorded as an adjustment in the next payroll period instead.
- */
+/** Refuse approvals inside a finalized/published payroll month; record as next-period adjustment. */
 async function assertPayrollOpenForApproval(
   db: Db,
   request: { employee_id: string; date: string },
@@ -773,12 +758,9 @@ async function assertPayrollOpenForApproval(
 }
 
 /**
- * Decide how an approval touches the leave balance, before anything is written. Returns the weight
- * to debit and whether the balance must cover it (`enforce`). A code whose leave rule requires a
- * balance check is enforced, except the LOP-converted codes (D8). A leave deduction with no leave
- * rule is refused: the check cannot run, so the override fails closed (NEW-REM-012-2). Any other
- * code with no rule is debited without a check, as before. Other pending requests are not
- * deducted: approving this one consumes only its own weight.
+ * Determines balance debit weight and enforcement before any write. Leave deductions
+ * without a leave_rules row fail closed; LOP-converted codes skip balance refusal.
+ * Pending requests are not deducted.
  */
 async function balanceGateForApproval(
   db: Db,
@@ -910,11 +892,8 @@ export async function override(
   const recordedRole = resolveActorRole(actor.roles, "team_lead");
   const targetStatus = approving ? "approved" : "rejected";
 
-  // The override writes status, attendance and balance itself, so it applies the rules that
-  // transition_request and cancellation apply: no approval inside a locked payroll month (SRV-12, D2)
-  // and no approval that takes the balance below zero (D8).
-  // The balance is checked and debited before the status changes, so a refusal writes nothing. If
-  // the status change then loses a race, the debit is put back.
+  // Override writes directly, so mirror transition_request's payroll-lock and balance guards.
+  // Debit runs before status update; rolled back if the status update loses a race.
   let debit: { weight: number; enforce: boolean } | null = null;
   if (approving) {
     await assertPayrollOpenForApproval(db, request);

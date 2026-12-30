@@ -11,10 +11,7 @@ type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
 >["supabaseAdmin"];
 
-// F40: accepts an optional fallback client (the in-memory test database's
-// client, in unit tests) so claimOptionalHolidayCore/getMyOptionalHolidayClaimsCore
-// are directly unit-testable without real Supabase env vars, mirroring the
-// same pattern approvals.functions.ts's own admin() helper already uses.
+// Optional fallback client lets unit tests inject an in-memory DB.
 async function admin(fallback?: AdminClient): Promise<AdminClient> {
   if (
     !process.env["SUPABASE_SERVICE_ROLE_KEY"] ||
@@ -43,16 +40,9 @@ export type CompanyHoliday = {
   created_at: string;
 };
 
-/* ------------------------------------------------------------- list holidays */
-
-// SRV-17: intentionally NOT permission-gated. It reads company_holidays
-// (public calendar data: date, name, optional flag, location). It is
-// authenticated but not role-gated. Do not point this read at sensitive
-// tables. The query reads all columns (select "*") server-side, but the
-// response is an explicit field map (toCompanyHolidayRow): only the eight
-// fields in CompanyHoliday are returned to the client. A new
-// company_holidays column is NOT sent to signed-in users unless it is added
-// to that map, so review the map before adding a field to the response.
+// SRV-17: intentionally authenticated-only (not role-gated) for public calendar data.
+// Response is mapped explicitly via toCompanyHolidayRow so new table columns are not
+// exposed automatically; review the map before adding fields.
 export async function fetchCompanyHolidays(
   db: AdminClient,
   year: number,
@@ -67,7 +57,7 @@ export async function fetchCompanyHolidays(
   return (rows ?? []).map(toCompanyHolidayRow);
 }
 
-/** SRV-17: the explicit response field map. Exported for unit tests. */
+/** SRV-17: explicit response field map (exported for unit tests). */
 type CompanyHolidayRow =
   Database["public"]["Tables"]["company_holidays"]["Row"];
 
@@ -118,17 +108,12 @@ export async function assertHolidayNotInLockedPayroll(
   }
 }
 
-/** One approved leave day that falls on a date HR has just made a holiday. */
 type ApprovedLeaveOnHoliday = {
   employeeName: string;
   date: string;
 };
 
-/**
- * Approved leave on `date`, for the employees the holiday applies to (everyone
- * when `locationId` is null, otherwise only that location). Read-only: nothing
- * is changed. Exported for unit tests.
- */
+/** Read-only: lists approved leave on `date` for affected employees without modifying it. */
 export async function findApprovedLeaveOnDate(
   db: AdminClient,
   date: string,
@@ -186,7 +171,6 @@ type HolidayWrite = {
   location_id: string | null;
 };
 
-/** Insert, or update the row that already holds this date for the same location scope. */
 async function upsertHoliday(db: AdminClient, row: HolidayWrite) {
   let q = db.from("company_holidays").select("id").eq("date", row.date);
   q = row.location_id
@@ -198,16 +182,22 @@ async function upsertHoliday(db: AdminClient, row: HolidayWrite) {
   const { error } = existing
     ? await db.from("company_holidays").update(row).eq("id", existing.id)
     : await db.from("company_holidays").insert(row);
-  if (error) throw new Error(friendlyHolidayError(error.message));
+  if (error) throw holidayError(error, "Could not save company holiday.");
 }
 
-function friendlyHolidayError(message: string): string {
-  return /company_holidays_(all_locations|location)_date/.test(message)
-    ? "A holiday already exists on that date for this location."
-    : message;
+function holidayError(
+  error: { code?: string; message?: string },
+  fallback: string,
+): Error {
+  if (
+    /company_holidays_(all_locations|location)_date/.test(error.message ?? "")
+  ) {
+    return new Error(
+      "A holiday already exists on that date for this location.",
+    );
+  }
+  return dbError(error, fallback);
 }
-
-/* ------------------------------------------------------------- save holiday */
 
 export const saveCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -260,7 +250,7 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
         .from("company_holidays")
         .update(payload)
         .eq("id", data.id);
-      if (error) throw new Error(friendlyHolidayError(error.message));
+      if (error) throw holidayError(error, "Could not save company holiday.");
     } else {
       await upsertHoliday(db, payload);
     }
@@ -274,16 +264,13 @@ export const saveCompanyHoliday = createServerFn({ method: "POST" })
       metadata: { ...payload },
     });
 
-    // Leave that was already approved on this date is NOT changed. HR gets
-    // the list so they can decide what to do with each one.
+    // Approved leave on this date is intentionally not altered; return it for HR review.
     const leaveOnThatDate = data.is_optional
       ? []
       : await findApprovedLeaveOnDate(db, data.holiday_date, data.location_id);
 
     return { ok: true as const, leaveOnThatDate };
   });
-
-/* ----------------------------------------------------------- delete holiday */
 
 export const deleteCompanyHoliday = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -323,8 +310,6 @@ export const deleteCompanyHoliday = createServerFn({ method: "POST" })
     });
     return { ok: true as const };
   });
-
-/* ----------------------------------------------------- bulk import holidays */
 
 export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -395,17 +380,10 @@ export const bulkImportCompanyHolidays = createServerFn({ method: "POST" })
     return { ok: true as const, count: data.holidays.length };
   });
 
-/* ------------------------------------------------ claim optional holiday */
-
-// F40 (decision D5): a claim's note is prefixed this way so quota counting
-// and "already claimed" checks can find *claims*, not just any attendance
-// on an optional-holiday date (the old quota counted a plain "P" too).
+// Prefix distinguishes optional-holiday claims from plain attendance marks in quota checks.
 const OPTIONAL_HOLIDAY_CLAIM_PREFIX = "Optional Holiday:";
 
-// submitLeaveRequestRangeCore prefixes a past-dated request's note with
-// "[Past-dated] ". Treat that (and any other leading "[tag] " marker) as
-// transparent, otherwise past claims disappear from the quota and duplicate
-// checks below.
+// Strip leading "[tag] " markers (e.g. "[Past-dated] ") so past claims remain counted.
 function isOptionalHolidayClaimNote(note: unknown): boolean {
   return (
     typeof note === "string" &&
@@ -415,7 +393,7 @@ function isOptionalHolidayClaimNote(note: unknown): boolean {
   );
 }
 
-/** Exported for unit tests. SRV-17: reads only the quota column. */
+/** SRV-17: reads only the quota column (exported for unit tests). */
 export async function resolveOptionalHolidayQuota(
   db: AdminClient,
 ): Promise<number> {
@@ -430,10 +408,8 @@ export async function resolveOptionalHolidayQuota(
     : 2;
 }
 
-/** Where HR's choice is kept: the existing key/value `app_config` table. */
 export const OPTIONAL_HOLIDAY_CODE_KEY = "optional_holiday_leave_code_id";
 
-/** The leave code HR designated for optional holidays, or null if none yet. */
 export async function resolveOptionalHolidayCodeId(
   db: AdminClient,
 ): Promise<string | null> {
@@ -447,7 +423,6 @@ export async function resolveOptionalHolidayCodeId(
   return v || null;
 }
 
-/** Exported for unit tests. Saves HR's choice after checking the code is usable. */
 export async function setOptionalHolidayCodeCore(
   db: AdminClient,
   codeId: string,
@@ -477,7 +452,6 @@ export async function setOptionalHolidayCodeCore(
     throw dbError(error, "Could not save the optional holiday leave type.");
 }
 
-/** Anyone signed in can see which leave type was chosen (just the id). */
 export const getOptionalHolidayCode = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
@@ -499,11 +473,10 @@ export const setOptionalHolidayCode = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/** Any signed-in user may read the configured quota (Settings/company_profile
- * itself is HR-only per F3, so this exposes just the one number).
- * SRV-17: intentionally NOT permission-gated. The only value returned is the
- * optional-holiday quota number. Keep it that way: do not return other
- * company_profile columns from this ungated read. */
+/**
+ * SRV-17: intentionally NOT permission-gated (`company_profile` itself is HR-only).
+ * Returns only `optional_holiday_quota`; do not expose other columns here.
+ */
 export const getOptionalHolidayQuota = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
@@ -511,12 +484,7 @@ export const getOptionalHolidayQuota = createServerFn({ method: "GET" })
     return { quota: await resolveOptionalHolidayQuota(db) };
   });
 
-/**
- * F40: plain exported core so unit tests can call it directly
- * (createServerFn instances require the TanStack Start server runtime's
- * AsyncLocalStorage context and cannot be invoked directly outside a
- * request, unlike this).
- */
+// Exported core so unit tests bypass TanStack Start's AsyncLocalStorage request context.
 export async function claimOptionalHolidayCore({
   holidayId,
   context,
@@ -569,17 +537,14 @@ export async function claimOptionalHolidayCore({
     );
   }
 
-  // WP 6.8: a location's own holiday can only be claimed by people at that location.
+  // Location-specific holidays can only be claimed by employees at that location.
   if (holiday.location_id && holiday.location_id !== employee.location_id) {
     throw new Error("This holiday does not apply to your location.");
   }
 
   await assertHolidayNotInLockedPayroll(db, holiday.date);
 
-  // F40: refuse a past-dated claim outside the current open payroll
-  // period (decision D8's rule, reused: only a period with no payslip
-  // yet can still take a past-dated claim) — otherwise an employee could
-  // convert an already-settled Loss-of-Pay day into a paid one.
+  // Refuse past-dated claims in periods with an existing payslip (prevents retroactive LOP edits).
   const { getTodayInIst } = await import("@/lib/timezone");
   if (holiday.date < getTodayInIst()) {
     const { data: coveredPayslips, error: coveredPayslipsErr } = await db
@@ -598,9 +563,6 @@ export async function claimOptionalHolidayCore({
     }
   }
 
-  // F40: quota counts only real claims (leave_requests carrying this
-  // function's own marker), not any attendance mark on an
-  // optional-holiday date — the old quota counted a plain "P" too.
   const quota = await resolveOptionalHolidayQuota(db);
   const { data: yearRequests, error: yearRequestsErr } = await db
     .from("leave_requests")
@@ -626,8 +588,7 @@ export async function claimOptionalHolidayCore({
     );
   }
 
-  // An optional holiday claim always goes through the normal approval chain
-  // (decision D5), so the code HR chose must still exist and need approval.
+  // Optional-holiday claims go through the normal approval chain, so the code must still need approval.
   const { data: code, error: codeErr } = await db
     .from("attendance_codes")
     .select("*")

@@ -1,11 +1,6 @@
 /**
- * F41: server-side writes for `salary_rules`. Previously the Salary Rules
- * screen wrote directly from the browser (`supabase.from("salary_rules")
- * .update/.insert/.delete`), validated only four fields client-side, and
- * "Add team override" copied every org value into the new team row —
- * contradicting Sparse Rule Inheritance (a team row should start with
- * nulls everywhere so it inherits the org default until HR explicitly
- * overrides a field).
+ * Server-side writes for `salary_rules`. Team override rows start with nulls everywhere so they
+ * inherit the org default until HR explicitly overrides a field (Sparse Rule Inheritance).
  */
 import { createServerFn } from "@tanstack/react-start";
 
@@ -37,9 +32,8 @@ const PAY_DIVISOR_STRATEGIES: PayDivisorStrategy[] = [
 ];
 
 /**
- * F41: the single validation path every write (org save, team save, add
- * override) must go through. Every numeric field is range-checked
- * server-side, not just the four the browser previously checked.
+ * The single validation path every write (org save, team save, add override) must go through.
+ * Every numeric field is range-checked server-side.
  */
 export type SalaryRuleWritePayload = {
   standard_days_per_period?: number | null;
@@ -181,7 +175,7 @@ export function validateSalaryRulePayload(
     if (!(WEEK_OFF_PATTERNS as string[]).includes(pattern))
       throw new Error("Unrecognized week-off pattern.");
   }
-  // D12: a Custom pattern needs at least one chosen weekday; the values
+  // A Custom pattern needs at least one chosen weekday; the values
   // must be valid weekday indices (0 = Sunday .. 6 = Saturday).
   if (pattern === "custom") {
     if (!Array.isArray(customDays) || customDays.length === 0)
@@ -282,7 +276,6 @@ const STATUTORY_FIELDS = [
   "esi_wage_ceiling",
 ] as const;
 
-/** F41: HR-only, validated save for the org default rule or a team override. */
 export const saveSalaryRule = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { ruleId: string; payload: SalaryRuleWritePayload }) => {
@@ -336,12 +329,8 @@ export const saveSalaryRule = createServerFn({ method: "POST" })
   });
 
 /**
- * F41: create a team override with only the team id set — every other
- * column stays NULL, so the team inherits the org default until HR
- * explicitly overrides a field (Sparse Rule Inheritance). The previous
- * browser-side `addOverride` copied every org value in, silently pinning
- * the team to a point-in-time snapshot that a later org-wide change would
- * no longer affect.
+ * Creates a team override with only the team id set so every other column stays NULL and inherits
+ * the org default until HR explicitly overrides a field (Sparse Rule Inheritance).
  */
 export const addTeamSalaryRuleOverride = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

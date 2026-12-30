@@ -58,11 +58,9 @@ async function auditExport(
   });
 }
 
-/* ------------------------------------------------ Statutory Working Papers */
-
 /**
- * Statutory Working Papers (CONTEXT.md): summaries the CA or the government portal uses to
- * prepare the actual filing. They are never the filing and never contain placeholder identifiers.
+ * Statutory Working Papers: summaries the CA or the government portal uses to prepare the actual
+ * filing. They are never the filing and never contain placeholder identifiers.
  */
 export const WORKING_PAPER_NAMES = {
   ecr: "ECR working paper",
@@ -75,12 +73,10 @@ export const WORKING_PAPER_NAMES = {
 const EMPLOYER_PF_RATE = 12;
 /** Employer EPS share of the PF wage, fixed by the EPF Act. */
 const EPS_RATE = 8.33;
-/** Employer ESI contribution rate. */
 const EMPLOYER_ESI_RATE = 3.25;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A payslip row as read for the working papers. Columns vary by paper. */
 type StatutorySlip = {
   id?: string | null;
   employee_id?: string | null;
@@ -101,7 +97,6 @@ type StatutorySlip = {
   [column: string]: unknown;
 };
 
-/** The employee fields the working papers read. */
 export type StatutoryEmployee = {
   id: string;
   name?: string | null;
@@ -153,7 +148,6 @@ export function mergeStatutorySlips(
   const out = [...runSlips];
   const seen = new Set(runSlips.map((s) => s.id).filter(Boolean));
   for (const slip of offCycleSlips) {
-    // Tied to this run: the run query already returned it. Tied to another run: that run's.
     const tiedHere = slip.payroll_run_id === runId;
     const tiedElsewhere = Boolean(slip.payroll_run_id) && !tiedHere;
     if (tiedHere || tiedElsewhere) continue;
@@ -165,8 +159,8 @@ export function mergeStatutorySlips(
 }
 
 /**
- * Loads payslips for a payroll run, plus the synthesized off-cycle separation payslips (Ticket 05)
- * in the same period, so the working papers capture exit-month wages and withholdings.
+ * Loads payslips for a payroll run, plus the synthesized off-cycle separation payslips in the
+ * same period, so the working papers capture exit-month wages and withholdings.
  */
 export async function loadPayslipsForRunAndStatutoryReports(
   db: AdminClient,
@@ -202,7 +196,6 @@ export async function loadPayslipsForRunAndStatutoryReports(
   );
 }
 
-/** One person's payslips in a working paper (their regular slip and any off-cycle F&F slip). */
 type PersonSlips = { employeeId: string | null; slips: StatutorySlip[] };
 
 function groupByPerson(slips: readonly StatutorySlip[]): PersonSlips[] {
@@ -239,8 +232,6 @@ function personName(
   for (const s of slips) if (s.employee_name) return String(s.employee_name);
   return emp?.name ?? "Unnamed employee";
 }
-
-/* ------------------------------------------------------------------- ECR */
 
 /**
  * ECR working paper rows. Only PF members are included (PF deducted, or PF-eligible). EPF wages
@@ -329,8 +320,6 @@ export function buildEcrWorkingPaper(args: {
   return { records, missingUan };
 }
 
-/* ------------------------------------------------------------------ ESIC */
-
 /**
  * ESIC working paper rows. A person is included when ESI was deducted, or when they are
  * ESI-eligible and their contractual wage at the start of the ESI Contribution Period is within
@@ -342,7 +331,6 @@ export function buildEsicWorkingPaper(args: {
   payslips: readonly StatutorySlip[];
   employees: ReadonlyMap<string, StatutoryEmployee>;
   periodEnd: string;
-  /** The configured ESI wage ceiling for this employee. */
   esiWageCeilingFor: (emp: StatutoryEmployee | undefined) => number;
   salaryHistory: ReadonlyMap<
     string,
@@ -385,8 +373,8 @@ export function buildEsicWorkingPaper(args: {
       paidDays,
       totalMonthlyWages: gross,
       employeeContribution: eeContribution,
-      // Bug 13: the employer share follows coverage in the ESI Contribution Period, not whether
-      // an employee share was taken (a covered person on a low or zero wage month still has one
+      // The employer share follows coverage in the ESI Contribution Period, not whether an
+      // employee share was taken (a covered person on a low or zero wage month still has one
       // when wages were paid), rounded up to the rupee like the payslip's employee share.
       employerContribution: esiContribution(gross, employerRate),
       reasonForZeroWorkingDays:
@@ -395,8 +383,6 @@ export function buildEsicWorkingPaper(args: {
   }
   return { records, missingIp };
 }
-
-/* ------------------------------------------------------------------- 24Q */
 
 type Form24QWorkingRow = {
   pan: string;
@@ -420,14 +406,13 @@ type Form24QWorkingRow = {
   previousEmployerTds: number;
 };
 
-/** 24Q working paper rows, one per person. */
 export function buildForm24QWorkingPaper(args: {
   payslips: readonly StatutorySlip[];
   employees: ReadonlyMap<string, StatutoryEmployee>;
   /** Regime from the employee's tax declaration; no declaration means the new regime. */
   regimeByEmployee: ReadonlyMap<string, TaxRegime>;
   oneTimeCreditsByEmployee: ReadonlyMap<string, number>;
-  /** Taxable settlement lump sums per employee (bug 5); none when not given. */
+  /** Taxable settlement lump sums per employee; none when not given. */
   settlementTaxableByEmployee?: ReadonlyMap<string, number>;
   previousByEmployee: ReadonlyMap<
     string,
@@ -523,8 +508,6 @@ export function form24QWorkingPaperCsv(
   ].join("\r\n");
 }
 
-/* ------------------------------------------------------------ file names */
-
 export function workingPaperFilename(
   paper: "ecr" | "esic" | "form24q",
   periodStart: string,
@@ -535,7 +518,6 @@ export function workingPaperFilename(
   return `24q_working_paper_FY${financialYearOf(periodStart)}_${quarterOf(periodStart)}_${month}.csv`;
 }
 
-/** The PT builder names files pt_return_<state>_<month>.csv; they go out as working papers. */
 export function ptWorkingPaperFilename(filename: string): string {
   return filename.replace(/^pt_return_/, "pt_working_paper_");
 }
@@ -581,11 +563,6 @@ function uniqueEmployeeIds(slips: readonly StatutorySlip[]): string[] {
   ];
 }
 
-/* ------------------------------------------------------- server functions */
-
-/**
- * Server function: Generates financial audit summary report of a payroll run.
- */
 export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { runId: string }) => {
@@ -675,9 +652,6 @@ export const exportPayrollRunSummaryFn = createServerFn({ method: "POST" })
     return report;
   });
 
-/**
- * Server function: the ECR working paper (EPFO #~# text) for a run.
- */
 export const exportEpfEcrFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { runId: string }) => {
@@ -750,9 +724,6 @@ export const exportEpfEcrFn = createServerFn({ method: "POST" })
     return { content, filename, recordCount: records.length };
   });
 
-/**
- * Server function: the ESIC working paper (monthly contribution CSV) for a run.
- */
 export const exportEsicReturnFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { runId: string }) => {
@@ -849,9 +820,9 @@ export const exportEsicReturnFn = createServerFn({ method: "POST" })
   });
 
 /**
- * Server function: the PT working paper for a run, one CSV per work-location state, plus a list
- * of employees whose PT used the company default because their state is missing or not set up
- * (CONTEXT.md: PT is governed by the work location's state and returned per state).
+ * PT working paper for a run, one CSV per work-location state, plus a list of employees whose PT
+ * used the company default because their state is missing or not set up (PT is governed by the
+ * work location's state and returned per state).
  */
 export const exportPtReturnFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -972,9 +943,6 @@ export const exportPtReturnFn = createServerFn({ method: "POST" })
     };
   });
 
-/**
- * Server function: the 24Q working paper (salary and TDS per person) for a run.
- */
 export const exportForm24QFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { runId: string }) => {
@@ -1053,8 +1021,8 @@ export const exportForm24QFn = createServerFn({ method: "POST" })
       financialYear,
     );
 
-    // Bug 5: the taxable part of leave encashment and gratuity on separation payslips (run-tied
-    // or off-cycle). Re-read with select("*") so the 0127 columns are used when present.
+    // Taxable part of leave encashment and gratuity on separation payslips (run-tied or
+    // off-cycle). Re-read with select("*") so the 0127 columns are used when present.
     const settlementTaxableByEmployee = new Map<string, number>();
     const separationIds = payslips
       .filter((p) => p.disbursement_channel === "off_cycle_settlement" && p.id)

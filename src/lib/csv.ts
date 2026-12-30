@@ -3,7 +3,6 @@
  */
 export function sanitizeCsvField(value: string | number): string {
   let str = String(value ?? "").trim();
-  // Formula injection prevention
   if (/^[=+\-@\t\r]/.test(str)) {
     str = `'${str}`;
   }

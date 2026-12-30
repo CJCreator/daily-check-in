@@ -78,7 +78,6 @@ export function ReportGrid({
     setFocusedCell({ row, col });
   }, []);
 
-  // Virtualization: only the rows near the visible part of the grid are drawn.
   const {
     containerRef,
     container,
@@ -164,7 +163,6 @@ export function ReportGrid({
   );
 
   return (
-    // Virtualized Matrix Container
     <div
       ref={containerRef}
       tabIndex={0}

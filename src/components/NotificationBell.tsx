@@ -33,7 +33,6 @@ export function NotificationBell() {
       const visible = document.visibilityState === "visible";
       setIsDocVisible(visible);
       if (visible) {
-        // Returning to tab refreshes once immediately
         queryClient.invalidateQueries({ queryKey: ["notifications"] });
       }
     };
@@ -86,7 +85,6 @@ export function NotificationBell() {
   const markRead = useMutation({
     mutationFn: (ids: string[]) => markNotificationsRead(ids),
     onMutate: (ids: string[]) => {
-      // Optimistically mark notifications as read to preserve unread badge accuracy
       const idSet = new Set(ids);
       queryClient.setQueriesData<Notification[]>(
         { queryKey: ["notifications"] },

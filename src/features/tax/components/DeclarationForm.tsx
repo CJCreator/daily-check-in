@@ -111,7 +111,6 @@ const MONEY_KEYS = [
   "other_exemptions",
 ];
 
-/** The form with money typed as text turned into numbers, for saving and comparing. */
 function cleanForm(
   form: Record<string, string | boolean | number>,
 ): Record<string, string | boolean | number> {
@@ -207,7 +206,6 @@ export function DeclarationForm({
   const hasFieldError = Object.values(fieldErrors).some(Boolean);
   useUnsavedChangesWarning(!frozen && dirty);
 
-  // Proof documents state
   const [proofDocs, setProofDocs] = useState<TaxProofDocument[]>(
     () => initial.proof_documents ?? [],
   );
@@ -217,7 +215,6 @@ export function DeclarationForm({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState<boolean>(false);
 
-  // HR verification state
   const [hrVerified, setHrVerified] = useState<Record<string, number>>(() => ({
     section_80c:
       Number(initial.section_80c_verified ?? 0) > 0
@@ -410,7 +407,6 @@ export function DeclarationForm({
     }
   }
 
-  // Real-time tax regime simulation
   const annualGross = Math.max(0, Number(simulatedSalary) || 0);
   const monthlyGross = Math.round(annualGross / 12);
 

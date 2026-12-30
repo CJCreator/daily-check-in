@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { saveShiftStandards, validateShiftTimes } from "@/lib/shift.functions";
 import { DEFAULT_SHIFT, shiftSettingsQuery, shortTime } from "@/lib/worktime";
 
-/** Organization shift standards (moved from the Work Hours dashboard, behavior unchanged). */
+/** Organization shift standards. */
 export function ShiftPolicyPanel({
   onDirtyChange,
 }: {

@@ -1,9 +1,3 @@
-/**
- * Single source of truth for approval-chain rules and the visible status of a
- * leave request / attendance entry. Mark Attendance, Report, My Requests and
- * the Approvals inbox all read from here.
- */
-
 import type { Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import {
@@ -82,7 +76,7 @@ export function validateChain(stages: ChainStage[]): {
         "The last step must be a Manager or HR step. It can't end with a Team Lead.",
     };
   }
-  // The final stage is where a human decides; it can never time out (L6).
+  // The final stage is where a human decides; it can never time out.
   if (last.timeout_days !== null) {
     return {
       ok: false,
@@ -120,7 +114,7 @@ export function isSkipLevelOverrider(
 }
 
 /**
- * "Approved" only once the last actionable stage has been decided (L4). A
+ * "Approved" only once the last actionable stage has been decided. A
  * stage decision by a manager or HR leaves the request "applied" while later
  * stages remain. A skip-level override always signs a request off.
  */
@@ -152,7 +146,6 @@ export const EVENT_ACTION_LABEL: Record<string, string> = {
   needs_review: "Needs HR / Admin review (no eligible approver)",
 };
 
-/** Attendance cell styling with CSS custom properties for dual-theme calibration. */
 export function cellStyle(
   visible: VisibleStatus | null | undefined,
   color: string,
@@ -241,11 +234,6 @@ type CoverageConflictContext = {
   approvedLeaves?: { employee_id: string; date: string }[];
 };
 
-/**
- * Checks whether a leave request has a team coverage conflict.
- * A conflict occurs if another teammate on the same team has a pending request
- * or already has an approved leave on the same date. Requests from different teams do NOT conflict.
- */
 export function hasCoverageConflict(
   request: { id: string; employee_id: string; date: string },
   context: CoverageConflictContext,
@@ -282,10 +270,6 @@ export function hasCoverageConflict(
   return false;
 }
 
-/**
- * Calculates quantitative coverage metrics (team size, pending and approved counts, month-end status)
- * for a leave request to support graded coverage severity evaluation.
- */
 export function getCoverageConflictMetrics(
   request: { id: string; employee_id: string; date: string },
   context: CoverageConflictContext,
@@ -346,8 +330,6 @@ export function pickChain<
   return scoped ?? forCode.find((c) => c.team_id === null) ?? null;
 }
 
-/* --------------------------------------------- F59 policy-warning advisory */
-
 function ordinal(n: number): string {
   const rem100 = n % 100;
   if (rem100 >= 11 && rem100 <= 13) return `${n}th`;
@@ -364,12 +346,7 @@ function ordinal(n: number): string {
 }
 
 /**
- * F59: `leave_rules.policy_warning_threshold` was collected and stored but
- * nothing ever read it, although the glossary documents WFH/On-Duty
- * thresholds alerting approvers. Counts the employee's approved-or-pending
- * requests for this code in the request's calendar month (including the
- * request itself) and, once that count exceeds the configured threshold,
- * returns an advisory string for the approver — never a block.
+ * Counts the employee's approved-or-pending requests for this code in the given calendar month.
  */
 export function countMonthlyCodeRequests<
   T extends {
@@ -394,11 +371,7 @@ export function countMonthlyCodeRequests<
 }
 
 /**
- * Returns an advisory string like "3rd WFH day this month (limit 2)" once
- * the count exceeds the threshold, or null when there's nothing to warn
- * about (no threshold configured, or the count is still at or under it).
- * Never returns anything that should block a decision — this is advisory
- * only, per F59's resolution.
+ * Advisory warning once the count exceeds the threshold, or null. Never blocks a decision.
  */
 export function policyWarningAdvisory(params: {
   codeLabel: string;
@@ -411,14 +384,6 @@ export function policyWarningAdvisory(params: {
   return `${ordinal(monthlyCount)} ${codeLabel} day this month (limit ${threshold})`;
 }
 
-/**
- * F59 pure helper: given just `{ threshold, currentCount }` (no label),
- * returns an ordinal advisory string like "3rd day this month (limit 2)"
- * once currentCount exceeds threshold, otherwise null.
- *
- * Use `policyWarningAdvisory` when a code label is available; use this in
- * unit tests and contexts where label is not needed.
- */
 export function computeLeaveThresholdWarning(params: {
   threshold: number | null;
   currentCount: number;

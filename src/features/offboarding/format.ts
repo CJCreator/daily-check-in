@@ -32,7 +32,7 @@ export function formatMoney(
 }
 
 /**
- * EMP-07: why a typed clearance recovery amount can't be saved, or null when it can. Empty is an
+ * Why a typed clearance recovery amount can't be saved, or null when it can. Empty is an
  * error, not zero, so clearing the box never silently saves ₹0.
  */
 export function recoveryAmountError(value: string): string | null {

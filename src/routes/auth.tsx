@@ -49,7 +49,7 @@ export const Route = createFileRoute("/auth")({
 
 const FORM_ERROR_ID = "auth-form-error";
 
-// ISS-17 / REQ-008 AC-7: there is no self-service sign-up. Accounts are created by HR
+// There is no self-service sign-up. Accounts are created by HR
 // (onboarding), and the first admin of a fresh environment by scripts/grant-admin.ts; the
 // auth.users trigger refuses anyone without an employee record (migration 0115).
 // After the password, HR and Admin are sent to /mfa for two-step sign-in by the
@@ -92,7 +92,6 @@ function AuthPage() {
     setMode(next);
   }
 
-  // F27: there was no self-service recovery for a locked-out account —
   // resetPasswordForEmail is a public Supabase Auth call (it never reveals
   // whether the email exists, by design); redirectTo is the page's own
   // origin, never client-editable input, so no sanitizeRedirectUrl-style
@@ -106,7 +105,7 @@ function AuthPage() {
         redirectTo: `${window.location.origin}/set-password`,
       });
       if (error) throw error;
-      // AUTH-07: a lasting panel instead of a toast that disappears.
+      // A lasting panel instead of a toast that disappears.
       setMode("sent");
     } catch (err) {
       setFormError(
@@ -138,7 +137,7 @@ function AuthPage() {
     }
   }
 
-  // AUTH-01: one inline error under the form, linked from each field.
+  // One inline error under the form, linked from each field.
   const invalid = formError ? true : undefined;
   const describedBy = formError ? FORM_ERROR_ID : undefined;
 
@@ -236,7 +235,7 @@ function AuthPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password">Password</Label>
-                {/* AUTH-06: 44px tall on phones; the ::after layer widens the hit area on desktop. */}
+                {/* 44px tall on phones; the ::after layer widens the hit area on desktop. */}
                 <button
                   type="button"
                   onClick={() => switchMode("forgot")}
@@ -260,7 +259,7 @@ function AuthPage() {
                     setFormError(null);
                   }}
                 />
-                {/* AUTH-03: a toggle button, so the name stays fixed and aria-pressed says the state. */}
+                {/* Toggle button, so the name stays fixed and aria-pressed says the state. */}
                 <Button
                   type="button"
                   variant="ghost"

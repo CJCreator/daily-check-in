@@ -40,7 +40,7 @@ import { useReportEdits } from "@/features/reports/useReportEdits";
 
 export const Route = createFileRoute("/_authenticated/report")({
   validateSearch: (search: Record<string, unknown>) => ({
-    // FE-08: a malformed ?month= (e.g. abc, 2026-13) is dropped so the page falls back to the current month.
+    // A malformed ?month= (e.g. abc, 2026-13) is dropped so the page falls back to the current month.
     month: sanitizeMonthParam(search["month"]),
     teamId:
       typeof search["teamId"] === "string"
@@ -151,7 +151,6 @@ function ReportPage() {
 
   const [drawerEmployee, setDrawerEmployee] = useState<Employee | null>(null);
 
-  // The grid waits on both the employee list and the month's entries.
   const gridQuery = {
     data: rows,
     isPending: employeesQ.isPending || entriesQ.isPending,
@@ -362,7 +361,6 @@ function ReportPage() {
         </div>
       }
     >
-      {/* Scope banner: who this report covers */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 surface px-4 py-2.5 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <Activity className="size-3.5 text-primary" />

@@ -18,7 +18,7 @@ type Props = {
   year: number;
   compOffCredits?: CompOffCreditRow[] | undefined;
   /**
-   * When given, only this employee's rows are summarised (UIS-03). Callers that already use
+   * When given, only this employee's rows are summarised. Callers that already use
    * `myLeaveBalancesQuery` may omit it; it is a guard against an unscoped list being passed in.
    */
   employeeId?: string | null;
@@ -41,8 +41,8 @@ function chipFor(line: LeaveBalanceLine): {
 
 /**
  * How much of each leave type the employee has left this year. Advisory only: a request beyond the
- * balance is still accepted, and payroll pays the excess as LOP (see the 2026-09-17 audit).
- * Displays individual expiring comp-off tokens with expiry dates (Ticket 09 / ADR-0031).
+ * balance is still accepted, and payroll pays the excess as LOP.
+ * Displays individual expiring comp-off tokens with expiry dates (ADR-0031).
  */
 export function LeaveBalanceSummary({
   balances,

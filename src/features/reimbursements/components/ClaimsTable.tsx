@@ -14,7 +14,6 @@ import { ClaimStatusChip } from "@/features/reimbursements/components/ClaimStatu
 import { approvalProgress, formatClaimAmount } from "@/lib/reimbursements";
 import type { ClaimRow } from "@/lib/reimbursements.functions";
 
-/** Possible Duplicate Claim and two-approval flags for one claim. Used wherever claims are listed. */
 export function ClaimFlags({ claim }: { claim: ClaimRow }) {
   const progress = approvalProgress(claim);
   if (!claim.possible_duplicate_of && !progress && !claim.taxable) return null;
@@ -42,7 +41,6 @@ export function ClaimFlags({ claim }: { claim: ClaimRow }) {
   );
 }
 
-/** Claims as a table. Used for "my claims" (with withdraw) and the HR view (with the employee). */
 export function ClaimsTable({
   claims,
   showEmployee = false,

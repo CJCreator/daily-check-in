@@ -1,8 +1,3 @@
-/**
- * Pure logic for the audit log viewer: filters, the (created_at, id) cursor, IST date ranges,
- * redaction of metadata and the CSV export. No database or framework code lives here so it
- * can be tested directly.
- */
 import type { Json } from "@/integrations/supabase/types";
 import { sanitizeCsvField } from "@/lib/csv";
 import { addDaysIso } from "@/lib/timezone";
@@ -48,7 +43,6 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Trims every field and drops anything that is not a plausible value. */
 export function normalizeFilters(input: Partial<AuditFilters>): AuditFilters {
   const text = (v: unknown, max = 120) =>
     String(v ?? "")
@@ -92,7 +86,6 @@ export function encodeCursor(cursor: AuditCursor): string {
   return btoa(encodeURIComponent(JSON.stringify(cursor)));
 }
 
-/** Returns null for anything that is not a cursor this module produced. */
 export function decodeCursor(
   value: string | null | undefined,
 ): AuditCursor | null {
@@ -108,7 +101,7 @@ export function decodeCursor(
       return { createdAt: parsed.createdAt, id: parsed.id };
     }
   } catch {
-    // fall through
+    // Malformed cursor treated as absent.
   }
   return null;
 }
@@ -118,7 +111,6 @@ export function escapeLike(term: string): string {
   return term.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
-/** The slice of the Supabase filter builder that applyAuditFilters uses. */
 export interface AuditQueryBuilder<Self> {
   eq(column: string, value: string): Self;
   ilike(column: string, pattern: string): Self;
@@ -154,8 +146,6 @@ export function applyAuditFilters<Q extends AuditQueryBuilder<Q>>(
   }
   return q;
 }
-
-/* ------------------------------------------------------------------ redaction */
 
 export const REDACTED = "[redacted]";
 
@@ -253,9 +243,6 @@ export function redactPayAmounts(value: unknown, depth = 0): unknown {
   return out;
 }
 
-/* -------------------------------------------------------------------- display */
-
-/** `calculate_payroll_run` becomes `Calculate payroll run`. */
 export function humanizeAction(action: string): string {
   const text = action.replace(/[_.]+/g, " ").trim().toLowerCase();
   return text ? text[0]!.toUpperCase() + text.slice(1) : action;
@@ -311,8 +298,6 @@ export function formatIstTimestamp(iso: string): string {
   const time = `${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())}:${pad(ist.getUTCSeconds())}`;
   return `${date}, ${time} IST`;
 }
-
-/* ------------------------------------------------------------------------ CSV */
 
 export const AUDIT_CSV_HEADER = [
   "Time (IST)",

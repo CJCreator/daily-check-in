@@ -137,11 +137,9 @@ export function CockpitHome() {
     ...ownCompOffCreditsQuery(employeeId),
     enabled: !!employeeId,
   });
-  // Split shifts: query all sessions for today
   const { data: todaySessions = [], isSuccess: sessionsKnown } = useQuery(
     myWorkSessionsQuery(today, employeeId),
   );
-  // Yesterday's sessions for auto-checkout anomaly detection (F-05 / E-03)
   const yesterday = useMemo(() => addDaysIso(today, -1), [today]);
   const { data: yesterdaySessions = [] } = useQuery({
     ...myWorkSessionsQuery(yesterday, employeeId),
@@ -195,17 +193,14 @@ export function CockpitHome() {
     [month, monthEntries, today, isWeekOffDay],
   );
 
-  // Entries for today (supports slot-based half days)
   const todayEntries = useMemo(
     () => monthEntries.filter((e) => e.date === today),
     [monthEntries, today],
   );
-  // Individual attendance entry for today
   const myTodayEntry = useMemo(() => todayEntries[0] ?? null, [todayEntries]);
 
   const [selectedSlot, setSelectedSlot] = useState<AttendanceSlot>("full_day");
 
-  // Intelligent default: check today's entries from monthEntries
   useEffect(() => {
     const hasFirst = todayEntries.some((e) => e.slot === "first_half");
     const hasSecond = todayEntries.some((e) => e.slot === "second_half");
@@ -224,7 +219,6 @@ export function CockpitHome() {
   );
   const { data: breaks = [] } = useQuery(workBreaksQuery(today, sessionIds));
 
-  // Multi-session daily work derivation (split shifts + auto-checkout)
   const dailyWork = useMemo(
     () =>
       deriveDailyWorkSessions(todaySessions, breaks, settings.max_daily_hours),
@@ -237,7 +231,6 @@ export function CockpitHome() {
   const totalBreaks = dailyWork.breakMinutes;
   const hasAutoCheckedOut = dailyWork.hasAutoCheckedOut;
 
-  // Active open break on currently open session
   const openBreak =
     breaks.find(
       (b) => activeSession && b.session_id === activeSession.id && !b.ended_at,
@@ -265,7 +258,6 @@ export function CockpitHome() {
     "office" | "wfh" | null
   >(null);
 
-  // Attendance regularization state for yesterday's auto-checkout anomaly (F-05 / E-03)
   const [regularizationDay, setRegularizationDay] = useState<string | null>(
     null,
   );
@@ -302,7 +294,7 @@ export function CockpitHome() {
     setRegularizationReason("");
   };
 
-  // FE-17: one punch action at a time. The ref blocks a second click that lands before React
+  // One punch action at a time. The ref blocks a second click that lands before React
   // re-renders with the disabled buttons; the state drives the disabled and busy UI.
   const punchInFlight = useRef(false);
   const [punchPending, setPunchPending] = useState(false);
@@ -325,14 +317,12 @@ export function CockpitHome() {
     queryClient.invalidateQueries({ queryKey: ["work-breaks"] });
   }
 
-  // Check for approved leave for today
   const approvedTodayLeave = useMemo(
     () =>
       requests.find((r) => r.date === today && r.status === "approved") ?? null,
     [requests, today],
   );
 
-  // Check in (office or work from home)
   const handleStartDay = async (
     mode: "office" | "wfh",
     confirmedLeaveCollision = false,
@@ -346,7 +336,6 @@ export function CockpitHome() {
       return;
     }
 
-    // Guard: Approved leave collision requires explicit confirmation
     if (approvedTodayLeave && !confirmedLeaveCollision) {
       setPendingPunchMode(mode);
       setLeaveCollisionOpen(true);
@@ -425,7 +414,6 @@ export function CockpitHome() {
     }
   };
 
-  // Check out of the active session
   const handleCheckOut = async () => {
     if (!activeSession || !isSessionOpen) return;
     if (isOffline()) {
@@ -518,7 +506,6 @@ export function CockpitHome() {
 
   return (
     <div className="space-y-6">
-      {/* Yesterday Auto-checkout Urgent Anomaly Banner (F-05 / E-03) */}
       {showYesterdayAnomalyBanner && (
         <div
           data-testid="yesterday-anomaly-banner"
@@ -551,7 +538,6 @@ export function CockpitHome() {
         </div>
       )}
 
-      {/* Auto-checkout Explanation Banner */}
       {hasAutoCheckedOut && (
         <div className="flex items-start gap-2.5 rounded-md border border-warning/30 bg-warning/10 p-3.5 text-sm text-foreground">
           <AlertTriangle
@@ -571,7 +557,6 @@ export function CockpitHome() {
         </div>
       )}
 
-      {/* WFH Awaiting approval Notice */}
       {isWfhPending && (
         <div className="flex items-center gap-2 rounded-md border border-info/30 bg-info/10 px-4 py-2 text-sm text-foreground">
           <Hourglass
@@ -652,9 +637,8 @@ export function CockpitHome() {
 
           {/* Tall enough for the check-in controls, so loading does not move the page. */}
           <div className="min-h-44 min-[400px]:min-h-30">
-            {/* One-action check-in controls and split shifts */}
             {monthEntriesResult.isError ? (
-              // FE-12: after a failed load the day state is unknown, so do not offer check in.
+              // After a failed load the day state is unknown, so do not offer check in.
               <div
                 role="alert"
                 className="flex flex-col items-center gap-2 py-4 text-center"
@@ -747,7 +731,6 @@ export function CockpitHome() {
                 </div>
               </div>
             ) : (
-              /* Checked out: allow a second session (split shift) */
               <div className="space-y-2">
                 <div
                   role="status"
@@ -785,7 +768,6 @@ export function CockpitHome() {
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Interactive Schedule Rail & Inline Hub (7 cols) */}
         <ScheduleRail
           rollingDays={rollingDays}
           balances={balances}
@@ -800,14 +782,12 @@ export function CockpitHome() {
         />
       </div>
 
-      {/* Leave Collision Confirmation Dialog */}
       <LeaveCollisionDialog
         open={leaveCollisionOpen}
         onOpenChange={setLeaveCollisionOpen}
         onConfirm={handleConfirmLeaveCancelAndStart}
       />
 
-      {/* Attendance Regularization Dialog (F-05 / E-03) */}
       <CorrectionDialog
         correctionDay={regularizationDay}
         setCorrectionDay={setRegularizationDay}

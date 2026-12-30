@@ -52,7 +52,6 @@ export class ErrorBoundary extends Component<
     this.state = { ...this.state, errorInfo };
     this.setState({ errorInfo });
 
-    // Diagnostic logging
     const boundaryName = this.props.boundaryName || "ErrorBoundary";
     const pathname =
       typeof window !== "undefined" ? window.location.pathname : "unknown";
@@ -71,7 +70,6 @@ export class ErrorBoundary extends Component<
   }
 
   override componentDidUpdate(prevProps: ErrorBoundaryProps) {
-    // Automatically reset error boundary if resetKeys change (e.g. route navigation)
     if (this.state.hasError && this.props.resetKeys && prevProps.resetKeys) {
       const hasChanged = this.props.resetKeys.some(
         (key, index) => !Object.is(key, prevProps.resetKeys?.[index]),
@@ -159,7 +157,6 @@ export class ErrorBoundary extends Component<
           send them to your HR admin.
         </p>
 
-        {/* Primary Action Buttons */}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <Button
             variant="default"
@@ -201,7 +198,6 @@ export class ErrorBoundary extends Component<
           </Button>
         </div>
 
-        {/* Collapsible Diagnostic Details */}
         <div className="mt-6 w-full border-t border-border pt-4">
           <button
             type="button"

@@ -1,5 +1,5 @@
 /**
- * Professional Tax (CONTEXT.md): a state-level employment tax, governed by the state of the
+ * Professional Tax: a state-level employment tax, governed by the state of the
  * employee's work location and returned separately per state.
  *
  * PT slabs are attached to a state (`salary_rules.pt_state_rules` on the org row, migration
@@ -23,12 +23,12 @@ import { sanitizeCsvField } from "@/lib/csv";
 
 export type PtSlabMonthOverride = {
   month: number; // 1-12 (e.g. 2 for February)
-  amount: number; // e.g. 300
+  amount: number;
 };
 
 export type PtSlabGenderExemption = {
-  gender: string; // e.g. 'female'
-  max_gross: number; // e.g. 25000
+  gender: string;
+  max_gross: number;
 };
 
 export type PtSlab = {
@@ -39,13 +39,11 @@ export type PtSlab = {
   gender_exemption?: PtSlabGenderExemption | null | undefined;
 };
 
-/** One state's PT set-up. `no_pt: true` means the state levies no PT, so PT is 0. */
 export type PtStateRule = {
   no_pt?: boolean | null | undefined;
   slabs?: PtSlab[] | null | undefined;
 };
 
-/** State name (as in INDIAN_STATES) -> that state's PT set-up. */
 export type PtStateRules = Record<string, PtStateRule>;
 
 /** Where an employee works, for PT. `null` = no work location on the employee. */
@@ -59,7 +57,6 @@ export type PtBasis =
   | "default_state_not_set_up"
   | "company_default";
 
-/** Indian states and union territories, with their two-letter codes. */
 export const INDIAN_STATES: { code: string; name: string }[] = [
   { code: "AN", name: "Andaman and Nicobar Islands" },
   { code: "AP", name: "Andhra Pradesh" },
@@ -132,7 +129,6 @@ export function canonicalState(raw: string | null | undefined): string | null {
   return trimmed;
 }
 
-/** The set-up for a state, matched on its standard name (case and spelling variants ignored). */
 export function findStateRule(
   rules: PtStateRules | null | undefined,
   state: string | null | undefined,
@@ -148,14 +144,12 @@ export function findStateRule(
   return undefined;
 }
 
-/** A state counts as set up when it is marked "no PT" or has at least one slab. */
 function isStateSetUp(rule: PtStateRule | undefined): boolean {
   if (!rule) return false;
   if (rule.no_pt) return true;
   return Array.isArray(rule.slabs) && rule.slabs.length > 0;
 }
 
-/** Reads `pt_state_rules` from a row or snapshot; anything malformed becomes null. */
 export function parsePtStateRules(value: unknown): PtStateRules | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const out: PtStateRules = {};
@@ -170,10 +164,6 @@ export function parsePtStateRules(value: unknown): PtStateRules | null {
   return out;
 }
 
-/**
- * Checks PT-by-state settings before they are saved and returns them with standard state names.
- * Throws a plain-English message on the first problem.
- */
 export function validatePtStateRules(input: unknown): PtStateRules {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("PT by state settings are not in the expected format.");
@@ -301,7 +291,6 @@ export function matchPtSlab(
   return undefined;
 }
 
-/** PT from a slab table for one month, applying the month override and gender exemption. */
 function ptFromSlabs(args: {
   slabs: PtSlab[];
   gross: number;
@@ -330,7 +319,6 @@ function ptFromSlabs(args: {
   return round2(slab.amount);
 }
 
-/** The company default: `pt_slabs` when set, else the flat amount at or above the threshold. */
 function companyDefaultPt(args: {
   ptSlabs: PtSlab[] | null | undefined;
   ptAmount: number;
@@ -353,11 +341,8 @@ function companyDefaultPt(args: {
 type PtResult = {
   amount: number;
   basis: PtBasis;
-  /** Standard state name the PT was worked out for; null when the company default was used. */
   state: string | null;
-  /** True when HR should fix the employee's location or the state's set-up. */
   needsFixing: boolean;
-  /** Plain-English reason, set when needsFixing. */
   reason: string | null;
 };
 
@@ -458,15 +443,12 @@ export function computeProfessionalTax(args: {
   };
 }
 
-/* ------------------------------------------------------------ PT return export */
-
 const inr = (n: number) =>
   n.toLocaleString("en-IN", {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
 
-/** Plain-English slab label for a PT rate, read from that state's own slabs. */
 export function slabLabelFor(
   slabs: PtSlab[] | null | undefined,
   rate: number,
@@ -506,7 +488,6 @@ export type PtReturnPayslip = {
 
 export type PtReturnEmployee = {
   name: string | null;
-  /** null = no work location. */
   location: PtWorkLocation;
 };
 
@@ -528,11 +509,8 @@ type PtNeedsFixingRow = {
 
 type PtReturnByState = {
   files: PtReturnStateFile[];
-  /** Employees whose PT used the company default because their state is missing or not set up. */
   needsFixing: PtNeedsFixingRow[];
-  /** CSV listing needsFixing, or null when everyone's state is set up. */
   needsFixingFile: { filename: string; content: string } | null;
-  /** States marked "no PT" that had employees this month (no return needed). */
   noPtStates: string[];
 };
 

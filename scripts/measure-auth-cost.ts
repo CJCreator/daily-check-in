@@ -4,10 +4,10 @@
  * Measures:
  * 1. Symmetric HS256 JWT signature verification & claims parsing.
  * 2. Asymmetric RS256 JWT signature verification (simulated alternative).
- * 3. Database query overhead (simulated or real connection roundtrip).
+ * 3. Database query overhead (simulated 20 ms roundtrip).
  * 4. Percentage of request latency consumed by token validation.
  *
- * Usage: bun scripts/measure-auth-cost.ts [--iterations=500]
+ * Usage: bun scripts/measure-auth-cost.ts
  */
 
 import * as crypto from "node:crypto";
@@ -112,7 +112,6 @@ async function runBenchmark() {
 
   const hs256Token = createHs256Token(samplePayload, jwtSecret);
 
-  // Generate RSA 2048 keypair for asymmetric comparison
   const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
     modulusLength: 2048,
     publicKeyEncoding: { type: "spki", format: "pem" },
@@ -120,13 +119,11 @@ async function runBenchmark() {
   });
   const rs256Token = createRs256Token(samplePayload, privateKey);
 
-  // Warm-up JIT
   for (let i = 0; i < 50; i++) {
     verifyHs256Token(hs256Token, jwtSecret);
     verifyRs256Token(rs256Token, publicKey);
   }
 
-  // 1. Benchmark Symmetric HS256 Validation
   const hs256Samples: number[] = [];
   for (let i = 0; i < iterations; i++) {
     const t0 = performance.now();
@@ -136,7 +133,6 @@ async function runBenchmark() {
     hs256Samples.push(t1 - t0);
   }
 
-  // 2. Benchmark Asymmetric RS256 Validation
   const rs256Samples: number[] = [];
   for (let i = 0; i < iterations; i++) {
     const t0 = performance.now();
@@ -146,8 +142,7 @@ async function runBenchmark() {
     rs256Samples.push(t1 - t0);
   }
 
-  // 3. Simulated DB roundtrip baseline (typical Supabase pooled query ~15-35ms)
-  // We simulate a fast 20ms database roundtrip to calculate relative cost proportion
+  // Simulated DB roundtrip baseline (typical Supabase pooled query ~15-35ms).
   const dbOverheadMs = 20.0;
 
   const hs256Stats = calculateStats(hs256Samples);

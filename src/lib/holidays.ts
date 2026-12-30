@@ -1,11 +1,6 @@
 /**
- * Holiday calendars per location (WP 6.8). Pure.
- *
- * A holiday row with `location_id` null applies to every location; a row with a
- * location id applies to that location only. An employee's holiday set for a
- * date is the union of both kinds. Every consumer (payroll, leave day counting,
- * attendance, reports, home screens) must resolve holidays through
- * `holidaysForEmployee` rather than filtering ad hoc.
+ * Pure per-location holiday calendar helpers. `location_id === null` applies to
+ * all locations; resolve employee calendars via `holidaysForEmployee`.
  */
 
 export type LocatedHoliday = {
@@ -14,7 +9,6 @@ export type LocatedHoliday = {
   location_id?: string | null | undefined;
 };
 
-/** The holidays that apply to an employee at `locationId` (all-location rows plus that location's rows). */
 export function holidaysForEmployee<
   T extends { location_id?: string | null | undefined },
 >(holidays: readonly T[], locationId: string | null | undefined): T[] {
@@ -23,7 +17,7 @@ export function holidaysForEmployee<
   );
 }
 
-/** Dates of the holidays that apply to the employee. Optional holidays are excluded unless asked for. */
+/** Optional holidays are excluded unless requested. */
 export function holidayDatesForEmployee(
   holidays: readonly LocatedHoliday[],
   locationId: string | null | undefined,

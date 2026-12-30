@@ -61,7 +61,6 @@ export function getNotificationDestination(
     case "request_stage":
     case "request_approved":
     case "request_rejected": {
-      // Expects leave_request entity
       if (hasId && entityType === "leave_request") {
         return {
           to: "/requests",
@@ -74,7 +73,6 @@ export function getNotificationDestination(
 
     case "approval_waiting":
     case "approval_escalated": {
-      // Expects leave_request or approval stage entity
       if (
         hasId &&
         (entityType === "leave_request" || entityType === "approval")
@@ -89,7 +87,6 @@ export function getNotificationDestination(
     }
 
     case "payslip_published": {
-      // Expects payslip or payroll_run entity
       if (hasId && (entityType === "payslip" || entityType === "payroll_run")) {
         return {
           to: "/my-payslips",
@@ -101,7 +98,6 @@ export function getNotificationDestination(
     }
 
     case "payroll_ready": {
-      // Expects payroll_run entity
       if (hasId && entityType === "payroll_run") {
         return {
           to: "/payroll-runs",
@@ -113,7 +109,6 @@ export function getNotificationDestination(
     }
 
     case "account_first_login": {
-      // Expects employee entity
       if (hasId && entityType === "employee") {
         return {
           to: "/employees",
@@ -166,7 +161,6 @@ export const notificationsHistoryQuery = queryOptions({
   },
 });
 
-/** Keeps the unread items when `unreadOnly` is on. */
 export function filterNotifications(
   items: Notification[],
   unreadOnly: boolean,

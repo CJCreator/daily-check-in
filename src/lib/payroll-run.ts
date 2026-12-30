@@ -57,12 +57,12 @@ export function assertPayrollRunCalculated(run: PayrollRunLike): void {
 }
 
 /**
- * F22: a fingerprint of everything a payslip's numbers are derived from
- * (approved attendance, the statutory/salary fields on each scoped employee,
- * the mandatory-holiday calendar for the period, the configured Payroll
- * Treatment/day-weight of every attendance code, and the `leave_rules`
- * table). Computed at calculate time and stored on `payroll_runs.input_hash`;
- * finalize recomputes it fresh and refuses to proceed if it no longer matches.
+ * A fingerprint of everything a payslip's numbers are derived from (approved attendance, the
+ * statutory/salary fields on each scoped employee, the mandatory-holiday calendar for the period,
+ * the configured Payroll Treatment/day-weight of every attendance code, the `leave_rules` table,
+ * and when provided the tax fingerprint and salary history). Computed at calculate time and stored
+ * on `payroll_runs.input_hash`; finalize recomputes it fresh and refuses to proceed if it no
+ * longer matches.
  */
 /** The employee fields a payslip depends on; each may be absent on a partial read. */
 export type FingerprintEmployee = {
@@ -101,7 +101,7 @@ export async function computeInputFingerprint(
     annual_quota?: number | string | null;
     max_carry_forward?: number | string | null;
   }[] = [],
-  /** Tax declarations and year-to-date totals the run's TDS was computed from (WP 6.2). */
+  /** Tax declarations and year-to-date totals the run's TDS was computed from. */
   taxFingerprint = "",
   salaryHistory: {
     employee_id: string;
@@ -119,7 +119,7 @@ export async function computeInputFingerprint(
     .sort()
     .join("\n");
   // Location only matters once a location-specific holiday exists, so single-office
-  // fingerprints (and runs calculated before WP 6.8) are unchanged.
+  // fingerprints (and older runs) are unchanged.
   const hasLocationHolidays = holidayDates.some((h) => h.includes(":"));
   const employeeFingerprint = employees
     .map((e) =>
@@ -161,7 +161,7 @@ export async function computeInputFingerprint(
   hash.update(codeTreatmentFingerprint);
   hash.update("\u0000");
   hash.update(leaveRuleFingerprint);
-  // Only mixed in when given, so hashes of runs calculated before WP 6.2 still match.
+  // Only mixed in when given, so hashes of older runs without tax data still match.
   if (taxFingerprint) {
     hash.update("\u0000");
     hash.update(taxFingerprint);

@@ -11,12 +11,9 @@ interface DataTableFrameProps {
  * Provides horizontal scroll containment so tables never cause page-level overflow
  * at any viewport width. Use this as the direct parent of every <Table> component.
  *
- * Applied to: employees, offboarding, requests, codes, holidays, chains,
- * onboard, settings/organization, my-payslips (9 pages per redesign audit).
- *
- * F72/F83: the scroll region itself needs to be a keyboard-focusable
- * `region` (axe `scrollable-region-focusable`) — a mouse-only scrollbar
- * leaves keyboard users unable to reach clipped columns.
+ * The scroll region itself needs to be a keyboard-focusable `region`
+ * (axe `scrollable-region-focusable`) — a mouse-only scrollbar leaves keyboard
+ * users unable to reach clipped columns.
  */
 export function DataTableFrame({
   children,

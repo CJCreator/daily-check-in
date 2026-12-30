@@ -1,5 +1,3 @@
-/** One place where admin-triggered notification emails are described and rendered. */
-
 export type EmailTemplateKey = "welcome" | "announcement";
 
 type EmailVars = {

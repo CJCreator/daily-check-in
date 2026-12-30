@@ -31,7 +31,7 @@ function when(iso: string | null): string {
 
 /**
  * One row per scheduled job with a verdict, so a job that never started, or stopped, is visible
- * instead of silent (audit R1, ADR 0006).
+ * instead of silent (ADR 0006).
  */
 export function ScheduledJobsHealth() {
   const {

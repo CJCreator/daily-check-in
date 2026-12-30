@@ -1,26 +1,27 @@
-# 0001: Statutory Payroll Deductions Modeling
+# 0001: Statutory payroll deductions modeling
 
-To support Indian statutory payroll compliance (PF, ESI, PT, and TDS) without incurring the overhead of complex multi-component wage structures, we decided to calculate Basic Wage as a configurable percentage (default 50%) of Base Salary, apply statutory standard rates for PF and ESI in application code, parameterize Professional Tax in salary rules, accept flat HR-maintained TDS per employee, allow manual override capability in draft status, and persist itemized deductions and statutory identifiers (PAN, UAN, ESI) as explicit, typed columns on the `payslips` table.
+We calculate Basic Wage as a configurable percentage (default 50%) of Base Salary and persist itemized deductions and statutory identifiers (PAN, UAN, and ESI) as typed columns on `payslips`. Manual overrides remain available while a payroll run is in `draft` status.
 
 ## Status
 
-Accepted
+Accepted (amended by ADR 0016; TDS superseded by ADR 0026)
 
 ## Context
 
-Prior to this decision, the system stored only a single flat `deductions` number on draft payslips, lacking any breakdown for PF, ESI, Professional Tax, or TDS, and omitted employee identity numbers (PAN/UAN/ESI). Real payroll operations require distinct, auditable line items, compliance with statutory wage caps, and immutable historical records on published payslips.
+Previously, the system stored a single `deductions` number on draft payslips. It had no breakdown for PF, ESI, Professional Tax, or TDS, and it omitted employee identifiers (`pan`, `uan`, and `esi_number`). Payroll operations require itemized, auditable line items, statutory wage caps, and immutable historical records on published payslips.
 
-## Considered Options
+## Considered options
 
-1. **Full component salary structure**: Introduce tables for earnings components (Basic, HRA, Special Allowance, etc.). Rejected for phase 1 due to high migration and operational complexity before the first real run.
-2. **Generic JSONB deduction breakdown**: Store line items in an unconstrained JSON field on `payslips`. Rejected because statutory reporting and tax filing exports require strict database schema enforcement and typed aggregations.
-3. **Derived Basic wage ratio with explicit payslip columns**: Store configuration ratios in `salary_rules`, statutory toggles/IDs on `employees`, and dedicated columns on `payslips`.
+1. **Full component salary structure**: Add separate tables for Basic, HRA, and Special Allowance. Rejected in phase 1 to avoid high migration and operational complexity before the first payroll run.
+2. **Generic JSONB deduction breakdown**: Store line items in an unconstrained JSON column on `payslips`. Rejected because statutory reports and tax exports require strict schema enforcement and typed aggregations.
+3. **Derived Basic wage ratio with explicit payslip columns**: Store configuration ratios in `salary_rules`, statutory flags and IDs on `employees`, and dedicated columns on `payslips`.
 
 ## Consequences
 
-- `employees` requires new fields: `pan`, `uan`, `esi_number`, `is_pf_eligible`, `pf_capped`, `is_esi_eligible`, and `monthly_tds`.
-- `salary_rules` parameterizes: `basic_percentage`, `pt_amount`, and `pt_threshold_gross`.
-- Standard statutory rates for PF (12% of basic wage, capped at ₹15,000 wage ceiling) and ESI (0.75% of gross pay for gross <= ₹21,000) are hardcoded standard statutory constants in `src/lib/payroll.ts`; updating these rates or wage ceilings requires an application code change if Indian statutory labor laws change.
-- TDS is not dynamically calculated from income tax slabs, but is maintained by HR as a flat monthly deduction (`monthly_tds`) on the employee record.
-- `payslips` requires explicit columns: `deduction_pf`, `deduction_esi`, `deduction_pt`, `deduction_tds`, `deduction_other`, `total_deductions`, plus snapshotted `pan`, `uan`, and `esi_number`.
-- Payslip PDFs and UI views will render the full statutory breakdown.
+- `employees` stores `pan`, `uan`, `esi_number`, `is_pf_eligible`, `pf_capped`, `is_esi_eligible`, and `monthly_tds`.
+- `salary_rules` stores `basic_percentage`, `pt_amount`, and `pt_threshold_gross`. Under ADR 0016 (migration `0018`), PF and ESI rates and ceilings also moved to `salary_rules` instead of remaining hardcoded in `src/lib/payroll.ts`.
+- The EPF wage ceiling is date-aware through `src/lib/epf-ceiling.ts` (migration `0138`): ₹15,000 before 2026-09-17 and ₹25,000 on or after 2026-09-17 (S.O. 5109(E)).
+- Professional Tax supports both `salary_rules` fields and state rules in `pt_state_rules` (migration `0125`).
+- Under ADR 0026, the system computes TDS automatically from income tax declarations and slabs. `employees.monthly_tds` acts as a manual override only.
+- `payslips` stores `deduction_pf`, `deduction_esi`, `deduction_pt`, `deduction_tds`, `deduction_other`, and `total_deductions`, plus snapshotted `pan`, `uan`, and `esi_number`.
+- Payslip PDFs and UI views render the itemized statutory breakdown.

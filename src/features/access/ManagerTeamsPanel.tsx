@@ -5,7 +5,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 import { managerTeamsQuery, useSetManagerTeam } from "./useAccess";
 
-/** Pick the teams each Manager looks after. Needs the permission to manage teams. */
 export function ManagerTeamsPanel() {
   const query = useQuery(managerTeamsQuery);
   const set = useSetManagerTeam();

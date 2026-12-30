@@ -30,6 +30,10 @@ export const MIGRATION_FILE = /^\d{4}_.*\.sql$/;
  * next to them. Replaying them on a fresh database fails (e.g. 0066 re-adds
  * leave_requests_status_check), so a from-scratch replay skips them. Shared with
  * tests/integration/apply-migrations.test.ts so the two lists cannot drift.
+ * Intentionally differs from scripts/migrate-supabase.ts (17 entries) and
+ * scripts/build-prod-catch-up.ts (12 entries): e2e replays 0071 and
+ * 0074_employee_documents_asset_register because 0078 expects their columns.
+ * Do not merge these three lists.
  */
 export const SQUASHED_SYNC_MIGRATIONS: ReadonlySet<string> = new Set([
   "0065_scope_company_profile_shift_reads.sql",
@@ -142,9 +146,7 @@ export function describeMigration(
   return `${file} creates: ${objects.map((o) => `${o.kind.toLowerCase()} ${o.name}`).join(", ")}`;
 }
 
-// ---------------------------------------------------------------------------------------------
 // Database side
-// ---------------------------------------------------------------------------------------------
 
 type Sql = {
   unsafe: (query: string) => Promise<unknown>;

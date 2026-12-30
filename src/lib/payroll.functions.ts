@@ -103,7 +103,7 @@ export type PayslipDeductionInput = {
 /** Checks every amount that was sent, itemised ones too, and rounds them to paise. */
 export function parsePayslipDeductionInput(input: PayslipDeductionInput) {
   if (!input?.payslipId) throw new Error("Missing payslip.");
-  // F6: a deduction may never be negative, and must be a real number.
+  // A deduction may never be negative, and must be a real number.
   for (const [label, value] of Object.entries({
     Deductions: input.deductions,
     PF: input.pf,

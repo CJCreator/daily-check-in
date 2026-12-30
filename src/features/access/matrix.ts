@@ -23,7 +23,6 @@ function asScope(value: string): Scope | null {
   return SCOPE_VALUES.includes(value) ? (value as Scope) : null;
 }
 
-/** Joins the permission catalogue with the role grants into one row per permission. */
 export function buildMatrix(
   catalogue: readonly CatalogueRow[],
   grants: readonly GrantRow[],

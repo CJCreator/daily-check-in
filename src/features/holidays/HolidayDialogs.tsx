@@ -55,7 +55,6 @@ export function HolidayDialogs({
 }) {
   return (
     <>
-      {/* Edit / Add Dialog */}
       <Dialog open={!!draft} onOpenChange={(open) => !open && setDraft(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -134,7 +133,6 @@ export function HolidayDialogs({
         </DialogContent>
       </Dialog>
 
-      {/* Bulk Import Preview Dialog */}
       <Dialog
         open={!!importPreview}
         onOpenChange={(open) => !open && setImportPreview(null)}

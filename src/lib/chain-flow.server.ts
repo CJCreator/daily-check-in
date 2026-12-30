@@ -92,14 +92,12 @@ export async function syncRequest(
   if (updateError) throw dbError(updateError, "Could not update the request.");
 
   if (status === "rejected" || status === "withdrawn") {
-    // F88: Clean up pending/applied attendance entry on reject or withdraw
     const { error: deleteError } = await db
       .from("attendance_entries")
       .delete()
       .eq("leave_request_id", requestId);
     if (deleteError) throw dbError(deleteError, "Could not update attendance.");
   } else if (status === "approved" || visible === "approved") {
-    // F88: When approved, upsert attendance entry with approval_state = 'approved'
     const { data: req, error: reqError } = await db
       .from("leave_requests")
       .select("employee_id, date, slot, code_id, note")
@@ -165,7 +163,7 @@ export async function findActionableStage(
     const approvers = await activeApproverUserIds(db, stage, targetEmployeeId);
     if (approvers.length > 0) return { stage, skipped };
     if (stage.approver_role === "hr_admin") {
-      // No active HR admin other than requester exists (F92)
+      // No active HR admin other than requester exists.
       return { stage: null, skipped, needsOwnerReview: true };
     }
     skipped.push(stage);
@@ -268,8 +266,7 @@ export async function notifyAfterTransition(
       (s) => s.stage_order === result.stage_order_completed,
     );
     if (action === "timeout" && completed) {
-      // A timed-out HR stage goes to every HR and Admin user except the requester
-      // (spec §5.1, ISS-15). Other stages tell the people who could have acted.
+      // Timed-out HR stages notify every HR and Admin user except the requester.
       const skippedApprovers =
         completed.approver_role === "hr_admin"
           ? await hrEscalationUserIds(db, request.employee_id)
@@ -294,9 +291,7 @@ export async function notifyAfterTransition(
     ]);
 
     if (result.needs_review) {
-      // The HR stage has nobody to act on it. HR / Admin must look at it (L5),
-      // never the requester; Admin users receive it even when the requester is
-      // the only HR user (spec §5.1, ISS-15).
+      // Unstaffed HR stage: notify HR and Admin (including Admins when requester is sole HR), never requester.
       const reviewerIds = await hrEscalationUserIds(db, request.employee_id);
       await send(
         reviewerIds.map((uid) => ({
@@ -368,10 +363,9 @@ async function notifyClaimed(
 
 /**
  * A pending request sitting on an HR stage that nobody but the requester could
- * act on cannot move: transition_request leaves it where it is (0077, F92), even
- * after the stage times out. Record a needs_review event and tell every HR and
- * Admin user except the requester, once per stage (spec §5.1, ISS-15). Returns
- * true when it escalated.
+ * act on cannot move: transition_request leaves it where it is (migration 0077), even
+ * after the stage times out. Record a needs_review event and notify every HR and
+ * Admin user except the requester, once per stage. Returns true when it escalated.
  */
 async function escalateStuckHrStage(
   db: Db,
@@ -711,7 +705,7 @@ async function handleStalledStage(
 /**
  * The Approval Sweep. Each timeout step is one call to transition_request,
  * which only moves a stage that is overdue, has a timeout and is not the final
- * stage (L6). Before calling it, the sweep escalates to HR Admin anything that
+ * stage. Before calling it, the sweep escalates to HR Admin anything that
  * would otherwise be auto-approved or left stuck: a final step past
  * FINAL_STAGE_ESCALATION_DAYS, a step whose approvers have left (skipped at
  * once when a later step can act), and a timeout that would run off the end of
@@ -750,7 +744,7 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
         }
 
         if (!existingEvents || existingEvents.length === 0) {
-          // HR and Admin users, never the requester (spec §5.1, ISS-15). Read before the claim is written.
+          // HR and Admin users, never the requester. Read before the claim is written.
           const hrUserIds = await hrEscalationUserIds(
             db,
             request.employee_id as string,
@@ -810,8 +804,7 @@ export async function sweepApprovalTimeouts(db: Db): Promise<number> {
       for (let guard = 0; guard < 20; guard++) {
         const result = await callTransition(db, request.id, "timeout", null);
         if (result.stage_order_completed === null) {
-          // Nothing moved. An HR stage only the requester could act on would
-          // otherwise sit here unseen (spec §5.1, ISS-15).
+          // Nothing moved; surface an HR stage only the requester could act on.
           if (
             guard === 0 &&
             result.status === "pending" &&

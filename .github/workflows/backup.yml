@@ -1,6 +1,6 @@
 name: Complete Backup
 
-# Nightly Complete Backup (CONTEXT.md): every table, every sign-in account and every stored file
+# Nightly Complete Backup: every table, every sign-in account and every stored file
 # (payslips, employee documents, logo), encrypted file by file and uploaded to a PRIVATE bucket.
 # Nothing unencrypted is uploaded or kept as an artifact. Runbook: docs/runbooks/backup-and-restore.md
 #

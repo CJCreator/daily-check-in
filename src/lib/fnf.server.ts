@@ -43,11 +43,11 @@ import { dbError } from "@/lib/server-utils.server";
 import { holdsAtLeast, ROLE_KEYS, type RoleKey } from "@/lib/permissions";
 import type { PtWorkLocation } from "@/lib/professional-tax";
 import type {
+  Json,
   Tables,
   TablesInsert,
   TablesUpdate,
 } from "@/integrations/supabase/types";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 type AdminClient = Awaited<
   typeof import("@/integrations/supabase/client.server")
@@ -55,9 +55,7 @@ type AdminClient = Awaited<
 
 type EmployeeRow = Tables<"employees">;
 type SettlementRow = Tables<"fnf_settlements">;
-/** computePayslip's figures for the exit month, when it is priced here. */
 type ExitMonthSlip = ReturnType<typeof computePayslip>;
-/** A payslip of a finalised run that already paid the exit month, plus that run's period end. */
 type LockedSlip = Pick<
   Tables<"payslips">,
   | "id"
@@ -78,20 +76,8 @@ type AttendanceCodeRow = {
   is_encashable?: boolean | null;
 };
 
-/**
- * Tables, columns and functions that migrations add but the generated types do not list yet
- * (payroll_owners, finalize_fnf_settlement, attendance_codes.is_encashable). Only these calls go
- * through the untyped client; everything else keeps the typed admin client.
- */
-function untypedClient(db: AdminClient): SupabaseClient {
-  return db as unknown as SupabaseClient;
-}
+// Takes the DB client as first argument and never reads env vars, so unit tests pass an in-memory double.
 
-// Plain F&F settlement calculation. It takes the database client as its first
-// argument and never reads the environment (REM-007 D1/D2), so unit tests drive
-// it with the in-memory client.
-
-/** True when a database error says a column does not exist yet (a migration not applied). */
 export function isMissingColumnError(error: unknown, column: string): boolean {
   if (!error || typeof error !== "object") return false;
   const e = error as { code?: unknown; message?: unknown };
@@ -104,17 +90,13 @@ export function isMissingColumnError(error: unknown, column: string): boolean {
   );
 }
 
-/** Settlement column added by migration 0128. Before it runs the deadline is computed, not stored. */
+/** Added by migration 0128; before it runs the deadline is computed, not stored. */
 const FINAL_DUES_DEADLINE_COLUMN = "final_dues_deadline";
 
 const FNF_SECOND_EXIT_NEEDS_UPDATE =
   "This person already has a finalised settlement from an earlier exit. Offboarding them again needs a database update (0128) that has not been applied yet.";
 
-/**
- * Final Dues Deadline (CONTEXT.md) for one employee: Exit Date plus two working days, skipping the
- * employee's week-offs (their team's salary rule) and the company holidays that apply to their
- * location. Dates are IST calendar dates.
- */
+/** Exit date plus two working days (IST), skipping team week-offs and applicable holidays. */
 async function finalDuesDeadlineFor(
   db: AdminClient,
   employee: { team_id?: string | null; location_id?: string | null },
@@ -152,16 +134,9 @@ async function finalDuesDeadlineFor(
 }
 
 /**
- * REM-019 (SRV-28): the scaffold step of initiateOffboarding. Re-running it
- * for the same exit updates the draft in place. `prepared_by_user_id` is
- * part of that update; the existing preparation no longer covers a changed
- * offboarding, so the four-eyes step must be taken again.
- *
- * Wave 4 item 2: a rehired person can be offboarded again. The unfinalised settlement is updated
- * when there is one, otherwise a new settlement is added (a finalised one from an earlier exit is
- * never touched). Migration 0128 replaces the one-settlement-per-employee rule with one
- * *unfinalised* settlement per employee; before it, a second exit is refused in plain English.
- * The Final Dues Deadline is stored with the settlement after 0128.
+ * Scaffolds or updates an employee's unfinalised settlement draft in place, resetting
+ * `prepared_by_user_id` so the four-eyes step must be redone. After migration 0128, one
+ * unfinalised settlement is allowed per employee so rehires keep earlier finalised rows intact.
  */
 export async function upsertOffboardingSettlementCore(
   db: AdminClient,
@@ -188,7 +163,6 @@ export async function upsertOffboardingSettlementCore(
   const row: Record<string, unknown> = {
     employee_id: input.employee_id,
     status: "draft",
-    // SRV-28: a re-run changes the offboarding, so an earlier preparation no longer covers it.
     prepared_by_user_id: null,
     resignation_date: input.resignation_date,
     last_working_day: input.last_working_day,
@@ -227,7 +201,6 @@ export async function upsertOffboardingSettlementCore(
 
   let { data: settlement, error: setErr } = await write(row);
   if (setErr && isMissingColumnError(setErr, FINAL_DUES_DEADLINE_COLUMN)) {
-    // Before migration 0128: the deadline is shown from the calculation instead.
     const { [FINAL_DUES_DEADLINE_COLUMN]: _omit, ...withoutDeadline } = row;
     ({ data: settlement, error: setErr } = await write(withoutDeadline));
   }
@@ -240,26 +213,12 @@ export async function upsertOffboardingSettlementCore(
   return { id: String((settlement as { id: string }).id ?? existing?.id) };
 }
 
-/**
- * F46: factored out of calculateFnfDraft's handler so finalizeAndSettleFnfCore
- * can recompute-and-compare against the stored draft using the *same* `db`
- * it was given (an in-memory test double in unit tests, the real admin
- * client in production) instead of each caller reaching for its own
- * ambient/module-level client.
- */
-/**
- * Figures the HR user has just entered on the draft form. They take effect in the
- * computation, not only in the saved row (REM-019, SRV-01/SRV-02).
- */
+/** Form inputs applied during computation, not only on save. */
 type FnfDraftOverrides = {
   noticeWaived?: boolean | undefined;
   gratuityWaived?: boolean | undefined;
   settlementTds?: number | undefined;
-  /**
-   * Death or Disability Exit entered on the form. `undefined` uses the stored exit_cause; `null`
-   * means the form cleared it. Without this a first save read the old (empty) cause, so a death
-   * or disability gratuity was taxed in full.
-   */
+  /** `undefined` keeps stored exit_cause; `null` clears it (avoids taxing death/disability gratuity on first save). */
   exitCause?: string | null | undefined;
 };
 
@@ -298,21 +257,14 @@ export async function calculateFnfDraftCore(
   if (clearancesErr)
     throw dbError(clearancesErr, "Could not load fnf clearances.");
 
-  // F38: summing every leave_balances row for the employee double-counted
-  // a day carried into the next year (once in that year's closing balance,
-  // once as the next year's carried-forward) and included lapsed years.
-  // A day is only ever "current" in the calendar year of the exit date —
-  // use only that year's row per code (F15's composite key).
-  // Ticket 09: Comp-Off days (CCL / is_comp_off_credit_target) are strictly
-  // excluded from leave encashment calculations.
-  // Wave 4 item 2: only Encashable Leave Types are paid (attendance_codes.is_encashable, 0128).
-  // Before 0128 the column is missing and the old rule (all but Comp-Off) applies.
+  // Use only the exit year's row per code to avoid double-counting carried-forward days.
+  // Only is_encashable codes are paid after 0128; Comp-Off is never encashable.
   const exitYear = Number(settlement.last_working_day.slice(0, 4));
-  let { data: allCodes, error: codesErr } = await untypedClient(db)
+  let { data: allCodes, error: codesErr } = await db
     .from("attendance_codes")
     .select("id, short_code, label, is_comp_off_credit_target, is_encashable");
   if (codesErr && isMissingColumnError(codesErr, "is_encashable")) {
-    ({ data: allCodes, error: codesErr } = await untypedClient(db)
+    ({ data: allCodes, error: codesErr } = await db
       .from("attendance_codes")
       .select("id, short_code, label, is_comp_off_credit_target"));
   }
@@ -349,7 +301,6 @@ export async function calculateFnfDraftCore(
   }
   totalLeaveBalance = round2(totalLeaveBalance);
 
-  // Fetch salary rules and resolve the employee's team rule (O2)
   const { data: salaryRules, error: rulesErr } = await db
     .from("salary_rules")
     .select("*");
@@ -361,9 +312,7 @@ export async function calculateFnfDraftCore(
   const basicPercentage = employeeRule.basic_percentage;
   const standardDays = employeeRule.standard_days_per_period;
 
-  // Dated salary, as in a payroll run: the salary in force on the Last Working Day decides
-  // gratuity, encashment and notice; the exit month is split at a mid-month revision below.
-  // A revision dated after the Last Working Day never counts.
+  // Dated salary as in payroll; revisions after LWD are ignored.
   const { data: salaryHistoryRows, error: historyErr } = await db
     .from("employee_salary_history")
     .select("effective_from, effective_to, base_salary")
@@ -384,7 +333,6 @@ export async function calculateFnfDraftCore(
   });
   const basicWage = round2((baseSalary * basicPercentage) / 100);
 
-  // 1. Notice period calculation
   const resDate = new Date(settlement.resignation_date + "T00:00:00Z");
   const lwdDate = new Date(settlement.last_working_day + "T00:00:00Z");
   const servedDays = Math.max(
@@ -393,12 +341,12 @@ export async function calculateFnfDraftCore(
       (lwdDate.getTime() - resDate.getTime()) / (1000 * 60 * 60 * 24),
     ) + 1,
   );
-  // SRV-07: an explicit 0 contractual notice is a real value, not "unset".
+  // Explicit 0 contractual notice is a real value, not unset.
   const requiredDays =
     settlement.notice_required_days ?? settings.default_notice_days;
   const shortfallDays = computeNoticeShortfall(requiredDays, servedDays);
 
-  // "Calendar days" means the days in the exit month (it used to read the standard days instead).
+  // Calendar days = days in the exit month.
   const lwdMonthKey = settlement.last_working_day.slice(0, 7);
   const calendarDaysInExitMonth =
     Math.round(
@@ -411,14 +359,12 @@ export async function calculateFnfDraftCore(
     standardDays,
     calendarDaysInMonth: calendarDaysInExitMonth,
   });
-  // Wave 4 item 2: notice pay has its own divisor setting (0128), defaulting to the encashment one.
   const noticeDivisor = resolveDivisor({
     divisorType: noticeDivisorType(settings),
     standardDays,
     calendarDaysInMonth: calendarDaysInExitMonth,
   });
 
-  // SRV-01: a waiver entered on the form applies to this save, not the previous one.
   const noticeWaived = overrides.noticeWaived ?? settlement.notice_waived;
   const gratuityWaived = overrides.gratuityWaived ?? settlement.gratuity_waived;
   const exitCause = exitCauseOf(
@@ -435,8 +381,7 @@ export async function calculateFnfDraftCore(
     waived: noticeWaived,
   });
 
-  // 2. Gratuity calculation. Tenure counts from the current period of service: after a Rehire
-  // that is the new start date (owner decision), otherwise the join date.
+  // Tenure counts from the current service period (new start date after a rehire, owner decision).
   const serviceStart = currentServiceStartDate(employee) ?? employee.join_date;
   const { completedYears, roundedYears } = computeCompletedYears(
     serviceStart,
@@ -454,8 +399,6 @@ export async function calculateFnfDraftCore(
     exitCause,
   });
 
-  // 3. Prorated salary for exit month up to LWD (O1: Single source for exit month)
-  // Check whether an issued payslip in a finalized/published payroll run covers the exit period up to LWD
   const { data: lockedRuns, error: lockedRunsErr } = await db
     .from("payroll_runs")
     .select("id, period_end")
@@ -488,12 +431,7 @@ export async function calculateFnfDraftCore(
 
   const exitMonthAlreadyPaid = Boolean(lockedSlip);
 
-  // F25/D1: the exit month's pay used to be a flat
-  // min(standardDays, day-of-LWD)/standardDays fraction of base, with no
-  // regard for Loss of Pay or unpaid leave in that stretch — unlike every
-  // other month, which goes through computePayslip. Feed it the same
-  // attendance and code-treatment inputs calculatePayrollRun uses so the
-  // exit month is priced identically to a normal payroll month.
+  // Price the exit month via computePayslip with the same inputs as a payroll run.
   let proratedPayableDays = 0;
   let proratedSalary = 0;
   let exitMonthSlip: any = null;
@@ -563,9 +501,7 @@ export async function calculateFnfDraftCore(
       .map((e) => shortById.get(e.code_id))
       .filter((c): c is string => Boolean(c));
 
-    // SRV-03: payroll adds the implicit PH (holiday) and WO (week-off) codes for
-    // unmarked days (calculatePayrollRun, payroll.functions.ts). Without them
-    // every unmarked weekend in the exit month was priced as Loss of Pay.
+    // Add implicit PH/WO codes for unmarked days, matching payroll runs.
     const { data: exitMonthHolidays, error: exitHolidaysErr } = await db
       .from("company_holidays")
       .select("date, location_id")
@@ -611,9 +547,7 @@ export async function calculateFnfDraftCore(
     });
     const exitMonthCodesAll = [...approvedCodes, ...calendar.implicitCodes];
 
-    // The same inputs a payroll run gives computePayslip (payroll-inputs.server.ts): each leave
-    // code's balance (approved leave the person has balance for is paid, not Loss of Pay), dated
-    // attendance with half-day slots (a half day counts as half), and approved overtime.
+    // Match payroll-run inputs to computePayslip (balances, dated half-day slots, approved OT).
     const {
       loadLeavePools,
       leaveAvailableForEmployee,
@@ -642,7 +576,6 @@ export async function calculateFnfDraftCore(
       pools,
       employeeId: employee.id,
       codes: exitMonthCodesAll,
-      // Bug 6: half-day leave slots count 0.5, as in a payroll run.
       datedAttendance,
       codeTreatmentMap,
       shortCodeById,
@@ -662,8 +595,7 @@ export async function calculateFnfDraftCore(
     pendingOvertimeHours =
       exitOvertime.pendingHoursByEmployee.get(employee.id) ?? 0;
 
-    // W2-6: Professional Tax follows the state of the employee's work location, the same as a
-    // payroll run. No location reads as null (company default, flagged for HR to fix).
+    // PT follows the employee's work location state; null uses company default.
     let workLocation: PtWorkLocation = null;
     if (employee.location_id) {
       const { data: loc, error: locErr } = await db
@@ -722,7 +654,6 @@ export async function calculateFnfDraftCore(
     proratedSalary = exitMonthSlip.gross_pay;
   }
 
-  // 4. Leave encashment
   const encashmentWageBasis =
     settings.encashment_wage_basis === "gross_salary" ? baseSalary : basicWage;
   const leaveEncashment = computeLeaveEncashment({
@@ -731,7 +662,6 @@ export async function calculateFnfDraftCore(
     divisor,
   });
 
-  // 5. Total clearances recovery
   const assetRecovery = (clearances ?? []).reduce(
     (sum, c) => sum + Number(c.recovery_amount || 0),
     0,
@@ -751,7 +681,6 @@ export async function calculateFnfDraftCore(
   const deductionPt = round2(Number(exitMonthSlip?.deduction_pt ?? 0));
   const statutoryDeductions = round2(deductionPf + deductionEsi + deductionPt);
 
-  // 8. TDS from the full tax engine, projecting the year including the settlement.
   const gratuityUnderAct = gratuityPaidUnderAct({
     gratuity,
     completedYears,
@@ -773,10 +702,8 @@ export async function calculateFnfDraftCore(
       lumpSums.taxableEncashment + lumpSums.taxableGratuity + oneTime.credits,
     ),
   });
-  // SRV-02: an HR figure entered on the form (or saved with the draft) replaces the engine's.
   const settlementTds = round2(overrides.settlementTds ?? tax.tds);
 
-  // 9. Overall settlement numbers
   const totals = computeFnfSettlement({
     proratedSalary,
     leaveEncashment,
@@ -789,7 +716,6 @@ export async function calculateFnfDraftCore(
     oneTimeDeductions: oneTime.deductions,
   });
 
-  // 10. Final Dues Deadline: stored with the settlement after 0128, computed otherwise.
   const finalDuesDeadlineDate =
     (settlement as SettlementRow & { final_dues_deadline?: string | null })[
       FINAL_DUES_DEADLINE_COLUMN
@@ -829,7 +755,6 @@ export async function calculateFnfDraftCore(
     prorated_payable_days: proratedPayableDays,
     prorated_salary_amount: proratedSalary,
     exit_month_already_paid: exitMonthAlreadyPaid,
-    /** Monthly salary in force on the Last Working Day. */
     base_salary: baseSalary,
     basic_percentage: basicPercentage,
     standard_days: standardDays,
@@ -844,7 +769,6 @@ export async function calculateFnfDraftCore(
     total_recoveries: totals.totalRecoveries,
     clearances: clearances ?? [],
     exit_month_payslip: exitMonthSlip,
-    // Wave 4 item 2
     service_start_date: serviceStart,
     excluded_leave: excludedLeave,
     notice_divisor: noticeDivisor,
@@ -874,8 +798,6 @@ export async function calculateFnfDraftCore(
   };
 }
 
-/* ------------------------------------------------ one-time lines of a leaver */
-
 type LeaverOneTimeLine = {
   id: string;
   payroll_run_id: string;
@@ -885,7 +807,6 @@ type LeaverOneTimeLine = {
   reason: string;
 };
 
-/** Draft runs that cover the Last Working Day. */
 async function draftRunIdsCovering(
   db: AdminClient,
   lastWorkingDay: string,
@@ -987,8 +908,6 @@ async function removeLeaverOneTimeLines(
   });
   return removed;
 }
-
-/* ------------------------------------------------ settlement TDS */
 
 /**
  * Settlement TDS from the full tax engine (calculateProjectedMonthlyTds). A leaver has no months
@@ -1146,21 +1065,14 @@ async function settlementTdsFromEngine(
   };
 }
 
-/**
- * REM-019 review 3: the TDS a saved draft carries, as an override for the
- * preview. `settlement_tds` is NOT NULL in the schema, so the stored figure is
- * always a number and is read back as the override the draft was saved with.
- */
+/** Read back stored `settlement_tds` (NOT NULL in schema) as the preview override. */
 function tdsOverrideFromRow(stored: unknown): number | undefined {
   if (stored === null || stored === undefined) return undefined;
   const value = Number(stored);
   return Number.isFinite(value) ? value : undefined;
 }
 
-/**
- * REM-019 review 3: the preview a reloaded draft shows. It uses the TDS stored
- * with the draft, so it matches the net that finalize recomputes with.
- */
+/** Preview using the draft's stored TDS so it matches the finalize recompute. */
 export async function previewFnfDraftCore(
   db: AdminClient,
   settlementId: string,
@@ -1171,8 +1083,7 @@ export async function previewFnfDraftCore(
     .eq("id", settlementId)
     .single();
   if (setErr) throw dbError(setErr, "Could not load F&F settlements.");
-  // Wave 4 item 2: a draft never saved (all figures still the 0 defaults) has no TDS of its own
-  // yet, so the preview shows the tax engine's figure instead of a silent 0.
+  // An unsaved draft (all zero defaults) has no stored TDS yet; show the engine figure instead of 0.
   const neverSaved =
     Number(settlement?.settlement_tds ?? 0) === 0 &&
     Number(settlement?.gross_settlement ?? 0) === 0 &&
@@ -1184,10 +1095,7 @@ export async function previewFnfDraftCore(
   });
 }
 
-/**
- * The drafted figures finalize compares with a fresh recompute (REM-019, SRV-02,
- * REM-019 review 4). A figure the draft never stored (null) is not compared.
- */
+/** Columns compared against a fresh recompute at finalize; null means unset and skipped. */
 export const DRAFT_FIGURES = [
   { column: "net_settlement", computed: "net_settlement", label: "net" },
   {
@@ -1224,11 +1132,8 @@ export const DRAFT_FIGURES = [
   },
 ] as const;
 
-/* ------------------------------------------------ separation payslip */
-
 type FnfDraft = Awaited<ReturnType<typeof calculateFnfDraftCore>>;
 
-/** The settlement figures the Synthesized Separation Payslip is built from. */
 type SeparationPayslipDraft = Pick<
   FnfDraft,
   | "last_working_day"
@@ -1255,20 +1160,12 @@ const SEPARATION_PAYSLIP_0127_COLUMNS = [
 ] as const;
 
 /**
- * The Synthesized Separation Payslip (CONTEXT.md) for a settlement, complete: exit-month wages,
- * leave encashment, gratuity, the recoveries and TDS actually taken, and net pay equal to the
- * settlement's net. The payout reads:
+ * Synthesized Separation Payslip:
  *   gross_pay + leave_encashment + gratuity - total_deductions = net_pay = net_settlement.
  *
- * Amounts are taken in computeFnfSettlement's order: the exit month's employee PF, ESI and PT,
- * then TDS, then recoveries (notice, assets, one-time deduction lines). When they exceed the
- * earnings, the slip shows what was taken and the rest stays on the settlement as its recovery
- * demand.
- *
- * Wave 4 item 2: deduction_pf, deduction_esi and deduction_pt are now withheld by the settlement
- * and are part of total_deductions, so the slip, the ECR and the settlement net all agree.
- * One-time credit lines paid in the settlement are added to gross_pay (they are taxable salary
- * paid with the exit month); one-time deduction lines are in deduction_other.
+ * Amounts follow computeFnfSettlement's order (employee PF/ESI/PT, then TDS, then recoveries);
+ * excess stays on the settlement as Recovery Demand. One-time credits are in gross_pay and
+ * one-time deductions in deduction_other.
  */
 export function buildSeparationPayslip(args: {
   settlementId: string;
@@ -1392,8 +1289,6 @@ function preMigrationSeparationPayslip(
   return out;
 }
 
-/* ------------------------------------------------ finalize helpers */
-
 const FINALIZE_RPC = "finalize_fnf_settlement";
 
 export const FNF_PREPARE_HR_ONLY =
@@ -1444,7 +1339,6 @@ export async function assertNotOwnSettlement(
   if (own && own === actorUserId) throw new Error(FNF_OWN_SETTLEMENT_REFUSED);
 }
 
-/** Prepare step: HR only (people.offboard at org scope). The actor id comes from the session. */
 export async function assertCanPrepareFnf(
   db: AdminClient,
   actorUserId: string,
@@ -1470,7 +1364,7 @@ export async function readFnfOwnerFlag(
   db: AdminClient,
   userId: string,
 ): Promise<boolean | null> {
-  const { data, error } = await untypedClient(db)
+  const { data, error } = await db
     .from("payroll_owners")
     .select("user_id")
     .eq("user_id", userId)
@@ -1490,7 +1384,7 @@ export async function readFnfOwnerFlag(
   return !!data;
 }
 
-/** Whether a finalized or published payroll run already paid the exit month (no separation slip then). */
+/** Whether a finalized or published payroll run already paid the exit month (pre-0127 completion path). */
 async function exitMonthPaidInLockedRun(
   db: AdminClient,
   employeeId: string,
@@ -1534,6 +1428,8 @@ async function separationSlipExists(
 /** A refusal raised inside the database function carries a plain-English message (code P0001). */
 function rpcError(error: Parameters<typeof dbError>[0]): Error {
   if (error?.code === "P0001" && typeof error.message === "string") {
+    // P0001 messages in this RPC are written specifically for end users.
+    // eslint-disable-next-line no-restricted-syntax
     return new Error(error.message);
   }
   return dbError(
@@ -1542,7 +1438,6 @@ function rpcError(error: Parameters<typeof dbError>[0]): Error {
   );
 }
 
-/** After the transaction commits: tell HR about draft runs the withdrawn leave touched. Best effort. */
 async function notifyAfterLeaveWithdrawn(
   db: AdminClient,
   cancelled: { employee_id: string; date: string }[],
@@ -1566,20 +1461,13 @@ type FinalizeResult = {
 };
 
 /**
- * Finalizing and settling an F&F settlement (Ticket 05, wave 4 item 1).
+ * Finalizes an F&F settlement under four-eyes control: first call prepares (HR only,
+ * people.offboard at org scope); second call by a different HR/Admin confirms, unless the
+ * preparer holds the Owner Override (payroll_owners, 0123).
  *
- * Two people: the first call prepares (HR only, people.offboard at org scope); a second call by a
- * different HR or Admin user confirms. The preparer may confirm their own settlement only under the
- * Owner Override, when they are the designated owner in payroll_owners (0123). That flag replaced
- * the old "only one active HR user" exception, so one owner switch covers payroll and settlements.
- *
- * Confirming locks the settlement, purges the employee from the draft payroll run, writes the
- * Synthesized Separation Payslip, archives the employee and withdraws their pending leave after the
- * Last Working Day. With migration 0127 this is one database transaction (finalize_fnf_settlement):
- * all of it happens or none of it does. Before 0127 the steps run one by one, the settlement lock
- * first, and a retry finishes whatever is missing.
- *
- * Calling it again on a settled settlement returns success and writes nothing twice.
+ * Migration 0127 runs lock, draft purge, separation slip, archive, and leave withdrawal in one
+ * transaction (`finalize_fnf_settlement`). Pre-0127 falls back to step-by-step, lock first.
+ * Idempotent once settled.
  */
 export async function finalizeAndSettleFnfCore(
   db: AdminClient,
@@ -1593,7 +1481,6 @@ export async function finalizeAndSettleFnfCore(
     .single();
   if (setErr) throw dbError(setErr, "Could not load this F&F settlement.");
 
-  // Nobody prepares or confirms their own exit (the Owner Override included).
   await assertNotOwnSettlement(db, settlement.employee_id, actorUserId);
 
   if (settlement.status === "settled") {
@@ -1602,7 +1489,6 @@ export async function finalizeAndSettleFnfCore(
     }
     return completeSettledFnf(db, settlement, actorUserId);
   }
-  // Wave 4 item 6: a Notice Buyout above zero needs its approval line before finalising.
   const { assertNoticeBuyoutApproved } =
     await import("@/lib/offboarding.server");
   assertNoticeBuyoutApproved(settlement);
@@ -1631,7 +1517,6 @@ export async function finalizeAndSettleFnfCore(
     );
   }
 
-  // Clearance gate: refuse while any fnf_clearances row is pending
   const { data: clearances, error: clearancesErr } = await db
     .from("fnf_clearances")
     .select("id, checkpoint_name, status")
@@ -1649,7 +1534,6 @@ export async function finalizeAndSettleFnfCore(
     );
   }
 
-  // Block settle with pending leave on or before LWD
   const { data: pendingPreLwd, error: pendingPreLwdErr } = await db
     .from("leave_requests")
     .select("id, date")
@@ -1686,7 +1570,6 @@ export async function finalizeAndSettleFnfCore(
     );
   }
 
-  // Wave 4 item 2: exit-month attendance still awaiting approval would be priced as unpaid.
   if (recomputed.pending_attendance.length > 0) {
     throw new Error(fnfPendingAttendanceMessage(recomputed.pending_attendance));
   }
@@ -1695,7 +1578,6 @@ export async function finalizeAndSettleFnfCore(
     throw new Error("Sign in to finalize a full and final settlement.");
   }
 
-  // First step: record the preparer. HR only; Admin confirms, never prepares.
   if (settlement.prepared_by_user_id == null) {
     await assertCanPrepareFnf(db, actorUserId);
     const { error: prepErr } = await db
@@ -1759,16 +1641,13 @@ export async function finalizeAndSettleFnfCore(
       settlement[column] == null ? null : Number(settlement[column]);
   }
 
-  const { data: rpcData, error: rpcErr } = await untypedClient(db).rpc(
-    FINALIZE_RPC,
-    {
-      _settlement_id: settlement.id,
-      _actor_user_id: actorUserId,
-      _expected: expected,
-      _payslip: payslip,
-      _owner_override: selfConfirm,
-    },
-  );
+  const { data: rpcData, error: rpcErr } = await db.rpc(FINALIZE_RPC, {
+    _settlement_id: settlement.id,
+    _actor_user_id: actorUserId,
+    _expected: expected as Json,
+    _payslip: payslip as Json,
+    _owner_override: selfConfirm,
+  });
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       settled_at?: string;
@@ -1862,7 +1741,6 @@ async function completeSettledFnf(
     (futurePending ?? []).length === 0 &&
     slipDone
   ) {
-    // A retry finishes the one-time line clean-up if it did not run the first time.
     await removeLeaverOneTimeLines(db, settlement, actorUserId);
     return {
       ok: true as const,
@@ -1872,7 +1750,6 @@ async function completeSettledFnf(
     };
   }
 
-  // Unfinished. Rebuild the slip only from figures that still match the locked settlement.
   let payslip: SeparationPayslip | null = null;
   let recomputed: FnfDraft | null = null;
   if (!slipDone) {
@@ -1899,16 +1776,13 @@ async function completeSettledFnf(
     });
   }
 
-  const { data: rpcData, error: rpcErr } = await untypedClient(db).rpc(
-    FINALIZE_RPC,
-    {
-      _settlement_id: settlement.id,
-      _actor_user_id: actorUserId,
-      _expected: {},
-      _payslip: payslip,
-      _owner_override: false,
-    },
-  );
+  const { data: rpcData, error: rpcErr } = await db.rpc(FINALIZE_RPC, {
+    _settlement_id: settlement.id,
+    _actor_user_id: actorUserId,
+    _expected: {} as Json,
+    _payslip: payslip as Json,
+    _owner_override: false,
+  });
   if (!rpcErr) {
     const result = (rpcData ?? {}) as {
       cancelled?: { employee_id: string; date: string }[];
@@ -1957,7 +1831,6 @@ async function finalizeStepByStep(
   const { settlement, actorUserId } = args;
   let settledAt = String(settlement.settled_at ?? new Date().toISOString());
 
-  // 1. Lock settlement
   if (args.lockFirst) {
     settledAt = new Date().toISOString();
     const { error: lockErr } = await db
@@ -1972,7 +1845,6 @@ async function finalizeStepByStep(
     if (lockErr) throw dbError(lockErr, "Could not update F&F settlements.");
   }
 
-  // 2. Purge the departing employee's regular slips and blockers from draft runs in that period
   const { data: draftRuns, error: runErr } = await db
     .from("payroll_runs")
     .select("id")
@@ -1998,7 +1870,6 @@ async function finalizeStepByStep(
     if (ovErr) throw dbError(ovErr, "Could not update payroll run overrides.");
   }
 
-  // 3. Synthesized Separation Payslip, once
   if (
     args.payslip &&
     !(await separationSlipExists(
@@ -2024,7 +1895,6 @@ async function finalizeStepByStep(
     if (slipErr) throw dbError(slipErr, "Could not save payslips.");
   }
 
-  // 4. Deactivate the employee and open the alumni window
   const { data: current, error: currentErr } = await db
     .from("employees")
     .select("offboarding_status")
@@ -2055,7 +1925,6 @@ async function finalizeStepByStep(
       throw dbError(alumniErr, "Could not update employee details.");
   }
 
-  // 5. Auto-withdraw pending leave requests after LWD
   const { data: pendingRequests, error: pendingErr } = await db
     .from("leave_requests")
     .select("id, employee_id, date")
@@ -2084,7 +1953,6 @@ async function finalizeStepByStep(
     );
   }
 
-  // 6. The leaver's one-time lines were paid in the settlement: take them out of the draft run.
   await removeLeaverOneTimeLines(db, settlement, actorUserId);
 
   const { recordAuditLog } = await import("@/lib/security");
@@ -2117,9 +1985,6 @@ async function finalizeStepByStep(
       };
 }
 
-/* ------------------------------------------------ pending attendance and the deadline alert */
-
-/** Plain-English refusal listing exit-month days still awaiting approval. */
 function fnfPendingAttendanceMessage(
   days: { date: string; code: string }[],
 ): string {
@@ -2131,7 +1996,6 @@ function fnfPendingAttendanceMessage(
   return `Attendance in the exit month is still awaiting approval: ${list}. Approve or reject these days first, so they are not counted as unpaid days by mistake.`;
 }
 
-/** 2026-06-15 -> "15 Jun 2026" (an IST calendar date; no time zone conversion). */
 export function formatIstDay(iso: string): string {
   const [y, m, d] = iso.split("-");
   const months = [
@@ -2209,17 +2073,13 @@ export async function listOverdueFnfSettlementsCore(
   return out;
 }
 
-/** The IST calendar date of a timestamp. */
 function istDateOf(timestamp: string): string {
   const ms = Date.parse(timestamp);
   if (Number.isNaN(ms)) return "";
   return new Date(ms + 330 * 60_000).toISOString().slice(0, 10);
 }
 
-/**
- * Alerts every HR and Admin user about each overdue settlement, at most once per settlement per
- * IST day. Meant for a daily scheduled job. Returns how many settlements were alerted.
- */
+/** Alerts HR/Admin about each overdue settlement at most once per settlement per IST day. */
 export async function alertOverdueFnfSettlementsCore(
   db: AdminClient,
   todayIst: string,

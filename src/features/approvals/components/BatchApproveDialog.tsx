@@ -34,7 +34,6 @@ interface BatchApproveDialogProps {
   }) => boolean;
 }
 
-/** Bulk approval dialog for the selected requests with inline coverage conflict deselection (F-14). */
 export function BatchApproveDialog({
   batchModalOpen,
   setBatchModalOpen,

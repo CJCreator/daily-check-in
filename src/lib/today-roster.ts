@@ -101,26 +101,22 @@ export function filterTodayRoster({
     list.push(e);
     entriesByEmployee.set(e.employee_id, list);
   }
-  // WP 6.8: holidays that fall today, resolved per employee location below.
+  // Holidays that fall today, resolved per employee location below.
   const todaysHolidays = holidays.filter((h) => h.date === today);
 
-  // 1. Filter employees active on `today` (exclude future joiners & past leavers)
   const activeEmployees = employees.filter((e) => {
     if (!e.active || isArchivedStatus(e.offboarding_status)) {
       return false;
     }
-    // Future joiner
     if (e.join_date && e.join_date > today) {
       return false;
     }
-    // Past exit date or last working day
     if (e.exit_date && e.exit_date < today) {
       return false;
     }
     if (e.last_working_day && e.last_working_day < today) {
       return false;
     }
-    // Team scoping
     if (teamIds && teamIds.length > 0) {
       if (!e.team_id || !teamIds.includes(e.team_id)) {
         return false;
@@ -166,7 +162,6 @@ export function filterTodayRoster({
       continue;
     }
 
-    // No attendance entry present: check if scheduled week-off or holiday
     const empRule =
       salaryRules.find((r) => r.team_id === emp.team_id) ??
       salaryRules.find((r) => !r.team_id);

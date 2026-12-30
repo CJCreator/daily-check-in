@@ -106,7 +106,6 @@ export const listOnboardingTasks = createServerFn({ method: "GET" })
     return { canManage, tasks: (rows ?? []) as unknown as OnboardingTaskRow[] };
   });
 
-/** The signed-in employee's own tasks that they are the owner of. */
 export const listMyOnboardingTasks = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<OnboardingTaskRow[]> => {
@@ -207,7 +206,6 @@ export const updateOnboardingTask = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-/** People on probation (or extended), soonest end date first. */
 export const listProbation = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ProbationOverview> => {

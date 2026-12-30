@@ -1,5 +1,5 @@
 /**
- * Data retention runs (WP 6.9). The deletion, the run record and the audit row happen inside the
+ * Data retention runs. The deletion, the run record and the audit row happen inside the
  * database function `retention_run` (migration 0092), so they commit or fail together.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -36,7 +36,6 @@ export async function runRetention(
   return { runId: row.run_id, mode: row.mode, counts: row.counts ?? {} };
 }
 
-/** Everyone whose roles grant settings.manage at company scope. */
 export async function retentionAdminUserIds(db: Db): Promise<string[]> {
   const { data: grants, error: grantsError } = await db
     .from("role_permissions")

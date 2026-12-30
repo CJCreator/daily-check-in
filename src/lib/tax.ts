@@ -59,7 +59,7 @@ export type TaxDeclarations = {
   annual_rent_paid: number;
   metro_city: boolean;
   other_exemptions: number;
-  // Two-tier verified amounts (Ticket 11)
+  // Two-tier verified amounts
   section_80c_verified?: number;
   section_80d_verified?: number;
   section_80ccd_1b_verified?: number;
@@ -125,9 +125,6 @@ export function calculateHraExemption(params: {
   return Math.min(annualHra, excessRent, salaryLimit);
 }
 
-/**
- * Calculates progressive tax across slabs.
- */
 export function calculateProgressiveTax(
   taxableIncome: number,
   slabs: TaxSlab[],
@@ -242,9 +239,6 @@ export function professionalTaxDeduction(
   );
 }
 
-/**
- * Computes full annual income tax liability for an employee for FY 2025-26.
- */
 export function calculateAnnualIncomeTax(params: {
   grossSalary: number;
   regime: TaxRegime;
@@ -343,7 +337,6 @@ export function calculateAnnualIncomeTax(params: {
     Math.round(grossSalary - totalDeductions),
   );
 
-  // Slab tax computation
   const slabs =
     regime === "new" ? NEW_REGIME_SLABS_FY2025_26 : OLD_REGIME_SLABS_FY2025_26;
   const slabTax = calculateProgressiveTax(netTaxableIncome, slabs);
@@ -464,7 +457,6 @@ export function calculateProjectedMonthlyTds(params: {
     }
   }
 
-  // Two-tier tax declaration (Ticket 11):
   // Post-cutoff, switch from provisional declared amounts to HR-audited verified amounts.
   // Any declared deductions without verified proofs automatically drop to zero.
   let effectiveDeclarations = declarations;
@@ -483,13 +475,8 @@ export function calculateProjectedMonthlyTds(params: {
     };
   }
 
-  // Months remaining in financial year including current month
-  // E.g., for April (monthsCompleted = 0), monthsRemaining = 12
-  // For March (monthsCompleted = 11), monthsRemaining = 1
   const monthsRemaining = Math.max(1, 12 - monthsCompleted);
 
-  // Annualize projected gross income:
-  // Actual YTD earnings + (current month's gross * remaining months)
   const projectedAnnualGross = ytdGross + currentMonthGross * monthsRemaining;
 
   const basicMonthly =
@@ -520,8 +507,6 @@ export function calculateProjectedMonthlyTds(params: {
     annualTaxResult.totalAnnualTax - ytdTdsDeducted,
   );
 
-  // Spread remaining tax over the remaining months
-  // If final month (monthsRemaining === 1), deduct exact remaining amount
   const monthlyTds =
     monthsRemaining === 1
       ? remainingTaxToDeduct
@@ -538,9 +523,6 @@ export function calculateProjectedMonthlyTds(params: {
   };
 }
 
-/**
- * Form 16 Part A and Part B data structures and generator.
- */
 export type Form16EmployerDetails = {
   legalName: string;
   pan: string;

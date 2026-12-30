@@ -30,17 +30,12 @@ async function admin(): Promise<AdminClient> {
   return mod.supabaseAdmin;
 }
 
-/** A settlement row as the offboarding list returns it: the domain shape plus the preparer id. */
 type OffboardingSettlement = FnfSettlement & {
   prepared_by_user_id: string | null;
 };
 
 type ErrorLike = { code?: string | null; message?: string | null } | null;
 
-/**
- * Writes to fnf columns added by migrations 0128 and 0129, which the generated database types do
- * not list yet. Only the calls that touch those columns use this view of the client.
- */
 type LooseFnfWrites = {
   from(table: "fnf_settings"): {
     upsert(row: Record<string, unknown>): PromiseLike<{ error: ErrorLike }>;
@@ -62,15 +57,14 @@ function looseFnfWrites(db: AdminClient): LooseFnfWrites {
 }
 
 /**
- * Wave 4: preparing or editing a Full & Final Settlement is HR only (people.offboard at org
- * scope). The actor comes from the session. An Admin may still confirm what HR prepared.
+ * Preparing or editing an F&F settlement is HR only (people.offboard at org scope);
+ * an Admin may still confirm what HR prepared.
  */
 async function requireHrPreparer(db: AdminClient, userId: string) {
   const { assertCanPrepareFnf } = await import("@/lib/fnf.server");
   await assertCanPrepareFnf(db, userId);
 }
 
-/** Nobody saves, prepares, approves or confirms anything on their own settlement. */
 async function refuseOwnSettlement(
   db: AdminClient,
   settlementId: string,
@@ -90,12 +84,8 @@ async function refuseOwnSettlement(
 const NOTICE_DIVISORS = ["standard_days", "calendar_days", "fixed_30_days"];
 
 /**
- * F56: an employee could generate their F&F statement, relieving/experience
- * certificate and no-dues certificate at any offboarding stage (even in
- * notice period, before anything is final) and forever after the D9 access
- * window. Only HR should ever see a draft; a non-HR caller may only pull
- * these once their own settlement is `settled` and their alumni access
- * window is still active.
+ * Non-HR callers may only pull their own F&F statement, relieving/experience
+ * certificate, or no-dues certificate once settled and within the alumni access window.
  */
 async function verifyHrOrSelf(
   context: { userId: string },
@@ -153,8 +143,6 @@ function formatMoney(amount: number): string {
   }).format(amount);
 }
 
-// ---------------------- ALUMNI / SELF SETTLEMENT ----------------------
-
 export const getMyFnfSettlement = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -209,13 +197,10 @@ export const getMyFnfSettlement = createServerFn({ method: "GET" })
     };
   });
 
-// ---------------------- SETTINGS ----------------------
-
 export const getFnfSettings = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    // F66: settings reads should require the same HR check as the
-    // neighbouring writes — a plain login was enough before this.
+    // Require the same HR check as neighbouring writes.
     await requirePermission(
       context.supabase,
       "fnf.settle",
@@ -236,7 +221,7 @@ export const getFnfSettings = createServerFn({ method: "GET" })
       ...data,
       gratuity_min_years: Number(data.gratuity_min_years),
       gratuity_statutory_cap: Number(data.gratuity_statutory_cap),
-      // Migration 0128; absent before it, which means "same as encashment".
+      // Absent before migration 0128; null means "same as encashment".
       notice_divisor:
         typeof storedDivisor === "string" &&
         NOTICE_DIVISORS.includes(storedDivisor)
@@ -245,10 +230,7 @@ export const getFnfSettings = createServerFn({ method: "GET" })
     } as FnfSettings;
   });
 
-/**
- * REM-019 review 2: a notice period typed as blank or as text is not a real
- * value. It becomes the 60-day default; an explicit 0 is kept (SRV-07).
- */
+/** Blank or non-numeric notice periods become the 60-day default; an explicit 0 is kept. */
 function noticeDaysInput(value: unknown): number {
   const DEFAULT_NOTICE_DAYS = 60;
   if (value === null || value === undefined) return DEFAULT_NOTICE_DAYS;
@@ -267,11 +249,9 @@ export function normalizeFnfSettingsInput(input: Partial<FnfSettings>) {
         ? ("gross_salary" as const)
         : ("basic_only" as const),
     encashment_divisor: input.encashment_divisor || ("standard_days" as const),
-    // Wave 4 item 2: notice pay has its own divisor; blank (null) means "same as encashment".
     notice_divisor: NOTICE_DIVISORS.includes(input.notice_divisor as string)
       ? (input.notice_divisor as FnfSettings["notice_divisor"])
       : null,
-    // SRV-07: 0 is a valid default notice period (REM-019 review 2: blank is not).
     default_notice_days: noticeDaysInput(input.default_notice_days),
     gratuity_min_years: Math.max(0, Number(input.gratuity_min_years || 5.0)),
     gratuity_statutory_cap: Math.max(
@@ -302,11 +282,9 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
     const db = await admin();
     await requireHrPreparer(db, context.userId);
     const row = { id: 1, ...data, updated_at: new Date().toISOString() };
-    // notice_divisor (0128) is not in the generated database types yet.
     let { error } = await looseFnfWrites(db).from("fnf_settings").upsert(row);
     const { isMissingColumnError } = await import("@/lib/fnf.server");
     if (error && isMissingColumnError(error, "notice_divisor")) {
-      // Before migration 0128: the notice divisor follows the encashment divisor.
       const { notice_divisor: _skip, ...rest } = row;
       ({ error } = await db.from("fnf_settings").upsert(rest));
     }
@@ -321,8 +299,6 @@ export const saveFnfSettings = createServerFn({ method: "POST" })
     });
     return { ok: true as const };
   });
-
-// ---------------------- CLEARANCE CATALOG ----------------------
 
 export const listClearanceCatalog = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -440,8 +416,6 @@ export const deleteClearanceCheckpoint = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-// ---------------------- OFFBOARDING WORKFLOW ----------------------
-
 export const listOffboardingEmployees = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -474,7 +448,6 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
     // After a Rehire a person can have several settlements: prefer the unfinalised one, else the
     // newest.
     const settlementMap = new Map<string, OffboardingSettlement>();
-    // The generated row type lags the 0128/0129 columns, so it is read as the domain shape here.
     for (const s of (settlements ?? []) as OffboardingSettlement[]) {
       const current = settlementMap.get(s.employee_id);
       if (!current) {
@@ -497,11 +470,7 @@ export const listOffboardingEmployees = createServerFn({ method: "GET" })
     }));
   });
 
-/**
- * EMP-06: why a pair of dates can't start an offboarding, or null when it's fine. The last
- * working day can be the resignation day itself, never earlier. Plain YYYY-MM-DD strings
- * compare correctly as text. Shared by the dialog and the server validator.
- */
+/** Last working day may equal resignation day, never earlier (YYYY-MM-DD text compare). */
 export function lastWorkingDayError(
   resignationDate: string,
   lastWorkingDay: string,
@@ -533,7 +502,6 @@ export function normalizeInitiateOffboardingInput(input: {
     resignation_date: String(input.resignation_date),
     last_working_day: String(input.last_working_day),
     exit_reason: input.exit_reason ? String(input.exit_reason).trim() : null,
-    // SRV-07: an explicit 0-day notice period is kept (REM-019 review 2: blank is not).
     notice_period_days: noticeDaysInput(input.notice_period_days),
   };
 }
@@ -576,7 +544,6 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       todayStr,
     );
 
-    // 1. Update employee record
     const { error: empErr } = await db
       .from("employees")
       .update({
@@ -590,7 +557,6 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       .eq("id", data.employee_id);
     if (empErr) throw dbError(empErr, "Could not update employee details.");
 
-    // 2. Scaffold F&F settlement draft
     const { upsertOffboardingSettlementCore } =
       await import("@/lib/fnf.server");
     const settlement = await upsertOffboardingSettlementCore(db, {
@@ -601,7 +567,6 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       notice_period_days: data.notice_period_days,
     });
 
-    // 3. Populate clearances from catalog if not already populated
     const { data: existingClearances, error: existingClearErr } = await db
       .from("fnf_clearances")
       .select("id")
@@ -637,7 +602,6 @@ export const initiateOffboarding = createServerFn({ method: "POST" })
       }
     }
 
-    // 4. Every asset the employee still holds becomes a "Return <asset>" checkpoint.
     const { error: assetSyncErr } = await db.rpc("sync_asset_clearances", {
       _employee: data.employee_id,
     });
@@ -670,9 +634,8 @@ const CLEARANCE_STATUSES: readonly ClearanceStatus[] = [
 ];
 
 /**
- * EMP-07: the input of a clearance save. A recovery amount must be a real number of zero or
- * more: an empty or non-numeric value is refused instead of being saved as 0. Notes are only
- * written when sent; leaving them out keeps what is stored (they were wiped to null before).
+ * Empty/non-numeric recovery amounts are refused instead of saved as 0.
+ * Omitting `notes` preserves the stored value.
  */
 export function normalizeClearanceUpdateInput(input: {
   clearance_id: string;
@@ -714,10 +677,7 @@ type ClearancePatch = {
   notes?: string | null;
 };
 
-/**
- * EMP-07: what a clearance save really changes. Amounts are compared to the paisa, because the
- * database returns numeric values as strings. An empty result means nothing changed.
- */
+/** Postgres returns numeric columns as strings, so amounts are compared to the paisa. */
 export function clearanceChanges(
   current: {
     status: string;
@@ -755,7 +715,6 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     await requireHrPreparer(db, context.userId);
     await refuseOwnSettlement(db, data.settlement_id, context.userId);
 
-    // Only a clearance that belongs to the settlement being acted on.
     const { data: current, error: curErr } = await db
       .from("fnf_clearances")
       .select("id, status, recovery_amount, notes")
@@ -768,7 +727,6 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
 
     const patch = clearanceChanges(current, data);
     const changed = Object.keys(patch).length > 0;
-    // Status or amount: the settlement figures (or its clearance gate) changed.
     const figuresChanged = "status" in patch || "recovery_amount" in patch;
 
     if (changed) {
@@ -783,7 +741,6 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
         throw new Error("That clearance does not belong to this settlement.");
     }
 
-    // Recalculate total asset recovery on settlement
     const { data: allClearances, error: allErr } = await db
       .from("fnf_clearances")
       .select("recovery_amount")
@@ -795,7 +752,6 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
       0,
     );
 
-    // Nothing changed: no write, no audit row, and a prepared settlement stays prepared.
     if (!changed) {
       return { ok: true as const, totalAssetRecovery, changed: false };
     }
@@ -834,8 +790,6 @@ export const updateClearanceCheckpoint = createServerFn({ method: "POST" })
     return { ok: true as const, totalAssetRecovery, changed: true };
   });
 
-// ---------------------- SETTLEMENT CALCULATION ----------------------
-
 export const calculateFnfDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: { settlement_id: string }) => {
@@ -851,14 +805,9 @@ export const calculateFnfDraft = createServerFn({ method: "POST" })
     const db = await admin();
     await requireHrPreparer(db, context.userId);
     const { previewFnfDraftCore } = await import("@/lib/fnf.server");
-    // REM-019 review 3: the preview uses the TDS stored with the draft.
     return previewFnfDraftCore(db, data.settlement_id);
   });
 
-/**
- * Wave 4 item 3: the inputs of a settlement draft. A waiver needs a reason, and a Death or
- * Disability Exit needs the nominee or legal heir who receives the gratuity.
- */
 function normalizeSaveFnfDraftInput(input: {
   settlement_id: string;
   notice_waived?: boolean;
@@ -898,7 +847,6 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     const db = await admin();
     await requireHrPreparer(db, context.userId);
 
-    // Which 0129 columns exist: read the row as it is, the same way the Notice Buyout check does.
     const { data: current, error: curErr } = await db
       .from("fnf_settlements")
       .select("*")
@@ -916,20 +864,18 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
     // preview and the finalise recompute (which read the stored flag) give the same figure.
     const tenureSkipped = data.gratuity_waived || data.exit_cause !== null;
 
-    // 1. Recalculate with the flags and TDS entered on this form (SRV-01, SRV-02).
     const { calculateFnfDraftCore } = await import("@/lib/fnf.server");
     const calculated = await calculateFnfDraftCore(db, data.settlement_id, {
       noticeWaived: data.notice_waived,
       gratuityWaived: tenureSkipped,
       settlementTds: data.settlement_tds,
-      // The cause entered on this form, not the one stored before this save (null clears it).
+      // Use the form's cause, not the stored one (null clears it).
       exitCause: has0129 ? data.exit_cause : undefined,
     });
 
-    // 2. Persist updated draft
     const update: Record<string, unknown> = {
       status: "draft",
-      // Figures changed: an earlier preparation no longer covers them.
+      // Figures changed: invalidate any prior preparation.
       prepared_by_user_id: null,
       notice_served_days: calculated.served_days,
       notice_shortfall_days: calculated.shortfall_days,
@@ -957,7 +903,6 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
       update["nominee_relationship"] = data.nominee_relationship;
       update["gratuity_waiver_reason"] = data.gratuity_waiver_reason;
     }
-    // The 0129 columns are not in the generated database types yet.
     const { error: updErr } = await looseFnfWrites(db)
       .from("fnf_settlements")
       .update(update)
@@ -965,7 +910,6 @@ export const saveFnfDraft = createServerFn({ method: "POST" })
 
     if (updErr) throw dbError(updErr, "Could not update F&F settlements.");
 
-    // 3. Advance employee status to settlement_drafted
     const { data: emp, error: empErr } = await db
       .from("employees")
       .select("id, offboarding_status")
@@ -1023,8 +967,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }) => {
-    // REM-041 (finding a): org scope, not "any scope". The service-role write below cannot have the
-    // database re-check the scope (auth.uid() is NULL there), so a team-scope grant must not pass.
+    // Org scope required: auth.uid() is NULL under service role, so DB cannot re-check scope.
     await requireOrgPermission(
       context.supabase,
       "fnf.settle",
@@ -1033,9 +976,7 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
     await (await import("@/lib/mfa.server")).requireTwoStepSession(context);
     const db = await admin();
 
-    // Wave 4: the preparer confirming their own settlement (payroll owner only) gives a reason,
-    // stored while the row is still a draft (a settled row is locked). Before 0129 it is kept in
-    // the audit log only. finalizeAndSettleFnfCore still decides whether the self-confirm is allowed.
+    // Stored while still a draft because settled rows are locked; before 0129, audit log only.
     const { data: current, error: currentErr } = await db
       .from("fnf_settlements")
       .select("*")
@@ -1088,8 +1029,8 @@ export const finalizeAndSettleFnf = createServerFn({ method: "POST" })
   });
 
 /**
- * Notice Buyout approval line (CONTEXT.md: Notice Buyout). Company-scope fnf.settle; who approved
- * comes from the session. The figure approved is the one stored on the draft.
+ * Notice Buyout approval. Company-scope fnf.settle; approver comes from the
+ * session and approves the figure stored on the draft.
  */
 export const approveNoticeBuyout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1116,8 +1057,6 @@ export const approveNoticeBuyout = createServerFn({ method: "POST" })
       actorUserId: context.userId,
     });
   });
-
-// ---------------------- PDF RENDERERS ----------------------
 
 export const renderFnfStatementPdf = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

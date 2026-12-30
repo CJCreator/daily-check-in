@@ -24,7 +24,6 @@ export type OverrideBalanceDelta = {
 
 const NO_MOVE: OverrideBalanceDelta = { restore: null, consume: null };
 
-/** A code moves balance only when it is a leave code with a positive weight. */
 function moveFor(code: OverrideCodeRef | null): BalanceMove | null {
   if (!code || !code.requiresApproval) return null;
   const days = weightOf(code.shortCode);

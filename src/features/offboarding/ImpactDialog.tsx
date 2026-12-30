@@ -13,7 +13,7 @@ import { formatIstDay, formatMoney } from "./format";
 import type { OffboardingState } from "./types";
 
 /**
- * EMP-04: the last check before the two settlement steps. The first step (prepare) only records
+ * The last check before the two settlement steps. The first step (prepare) only records
  * who prepared it; nothing is locked and any change sends it back to draft. The second step
  * (confirm, by a different HR or Admin user) locks it for good and ends the person's access.
  * The copy and the button follow the step, and the alumni window is the one set in F&F settings.
@@ -69,7 +69,6 @@ export function ImpactDialog({ o }: { o: OffboardingState }) {
 
           {activeCalculation && (
             <div className="space-y-4 py-1 text-xs">
-              {/* Employee and date summary */}
               <div className="grid grid-cols-2 gap-2 rounded-md border bg-muted/30 p-3">
                 <div>
                   <span className="text-muted-foreground block text-xs">
@@ -91,7 +90,6 @@ export function ImpactDialog({ o }: { o: OffboardingState }) {
                 </div>
               </div>
 
-              {/* Impact breakdown */}
               <div className="space-y-2">
                 <div className="rounded-md border p-2.5 space-y-1">
                   <div className="font-semibold text-foreground flex items-center justify-between">

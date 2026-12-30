@@ -25,10 +25,6 @@ const PHONE_SPECS = [
 /** Screenshot comparisons. They have their own project so no other run can fail on a pixel. */
 const VISUAL_SPECS = ["**/tests/visual/**/*.spec.ts"];
 
-/**
- * Playwright Test Configuration for Daily Check-In
- * Covers E2E User Journeys (Tier 3, ~5%) and Accessibility Testing (NFR-7)
- */
 export default defineConfig({
   testDir: "./tests",
   testMatch: ["**/*.spec.ts"],
@@ -87,8 +83,6 @@ export default defineConfig({
       grep: /@flaky|@quarantine/,
     },
     {
-      // A 360px-wide phone (check-in, leave request, payslip, approvals): the layout checks in
-      // tests/e2e/mobile and the accessibility scan of the same screens. Run with --project=mobile.
       name: "mobile",
       use: {
         ...devices["Pixel 5"],

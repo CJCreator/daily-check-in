@@ -1,5 +1,5 @@
 /**
- * Single source of truth for navigation (spec 4.1 principle 5).
+ * Single source of truth for navigation.
  *
  * One registry, `NAV_ROUTES`, lists every authenticated screen with the permission that opens it,
  * where it is listed (primary bar, a Manage hub, or nowhere), its alumni label and its content width.
@@ -73,16 +73,13 @@ export type HubId = "team" | "people" | "payroll" | "policies" | "admin" | "me";
 /** Desktop content width: `wide` uses the full shell width (as the header), `narrow` a reading column. */
 type ContentLayout = "wide" | "narrow";
 
-/** A permission at a minimum scope. */
 type NavGrant = readonly [PermissionKey, Scope];
 
 type NavRoute = {
   path: NavPath;
-  /** Label in the header, hubs and drawer. */
   label: string;
   /** Longer label for the command palette, where there is no surrounding context. */
   paletteLabel?: string;
-  /** Extra words the command palette matches on. */
   keywords?: readonly string[];
   /**
    * Who opens the route: any one of the grants, or every signed-in person who is not alumni.
@@ -111,7 +108,7 @@ const ORG = (...perms: PermissionKey[]): readonly NavGrant[] =>
 
 /**
  * The registry. Array order is display order inside the primary bar and inside each hub.
- * Grants follow spec 4.3 and `ROLE_PERMISSIONS`; never name a role here.
+ * Grants follow `ROLE_PERMISSIONS`; never name a role here.
  */
 const BASE_ROUTES: readonly NavRoute[] = [
   // Primary bar: daily destinations.
@@ -241,7 +238,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
     layout: "wide",
   },
 
-  // People hub.
   {
     path: "/employees",
     label: "People",
@@ -333,7 +329,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
     layout: "wide",
   },
 
-  // Payroll hub.
   {
     path: "/payroll-runs",
     label: "Payroll runs",
@@ -366,7 +361,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
     layout: "wide",
   },
 
-  // Policies hub.
   {
     path: "/policies",
     settings: {
@@ -427,7 +421,6 @@ const BASE_ROUTES: readonly NavRoute[] = [
     layout: "narrow",
   },
 
-  // Admin hub (spec 6: roles & access, organization, data retention, system health, audit log).
   {
     path: "/access",
     settings: {
@@ -571,7 +564,6 @@ const HUB_META: Record<HubId, { label: string; description: string }> = {
   },
 };
 
-/** Hub display order in the Manage launcher, the drawer and grouped nav. */
 const HUB_ORDER: readonly HubId[] = [
   "team",
   "people",
@@ -581,7 +573,6 @@ const HUB_ORDER: readonly HubId[] = [
   "me",
 ];
 
-/** Legacy route redirects for backward-compatibility without 404s. */
 export const LEGACY_REDIRECTS: Record<string, NavPath> = {
   "/dashboard": "/home",
   "/attendance": "/mark",
@@ -589,7 +580,6 @@ export const LEGACY_REDIRECTS: Record<string, NavPath> = {
   "/payroll": "/payroll-runs",
 };
 
-/** True when the person (roles plus alumni and skip-level state) may open the registry entry. */
 function opens(route: NavRoute, roles: Role[], opts?: NavOptions): boolean {
   if (opts?.isSettledAlumni) return route.alumniLabel !== undefined;
   if (route.skipLevel && opts?.skipLevelOverride) return true;
@@ -605,12 +595,10 @@ function labelFor(route: NavRoute, opts?: NavOptions): string {
     : route.label;
 }
 
-/** Every registry entry the person may open, in registry order (listed and unlisted). */
 function getReachableRoutes(roles: Role[], opts?: NavOptions): NavRoute[] {
   return NAV_ROUTES.filter((route) => opens(route, roles, opts));
 }
 
-/** The paths settled alumni may open: exactly the alumni nav (Alumni Vault, payslips, documents, profile). */
 export const ALUMNI_PATHS: readonly NavPath[] = NAV_ROUTES.filter(
   (route) => route.alumniLabel !== undefined,
 ).map((route) => route.path);
@@ -641,7 +629,6 @@ export function getPrimaryNav(roles: Role[], opts?: NavOptions): NavItem[] {
     }));
 }
 
-/** The mobile bottom bar: the first four primary items (alumni: their four items). */
 export function getMobileBarNav(roles: Role[], opts?: NavOptions): NavItem[] {
   return getPrimaryNav(roles, opts).slice(0, 4);
 }
@@ -671,7 +658,6 @@ export function getManageHubs(roles: Role[], opts?: NavOptions): ManageHub[] {
   return hubs;
 }
 
-/** Whether the launcher holds management hubs ("Manage") or only self-service ("More"). */
 export function getLauncherLabel(hubs: ManageHub[]): "Manage" | "More" {
   return hubs.some((hub) => hub.id !== "me") ? "Manage" : "More";
 }
@@ -695,7 +681,6 @@ export function getNavForRole(roles: Role[], opts?: NavOptions): NavItem[] {
   return items;
 }
 
-/** Normalises a location: drops the query string and a trailing slash. */
 function cleanPathOf(path: string): string {
   return (path.split("?")[0] ?? path).replace(/\/$/, "") || "/";
 }
@@ -713,12 +698,10 @@ export function findNavRoute(path: string): NavRoute | undefined {
   return best;
 }
 
-/** Pilot reconciliation and its server function need `payroll.run` at org scope. */
 export function canViewPilotReconciliation(roles: Role[]): boolean {
   return holdsAtLeast(roles, "payroll.run", "org");
 }
 
-/** Roles & access opens for `roles.assign` or `teams.manage` at org scope; each tab checks its own. */
 export function canOpenAccess(roles: Role[]): boolean {
   return (
     holdsAtLeast(roles, "roles.assign", "org") ||
@@ -726,17 +709,14 @@ export function canOpenAccess(roles: Role[]): boolean {
   );
 }
 
-/** The audit log viewer and its server functions need `audit.view` at org scope. */
 export function canViewAuditLog(roles: Role[]): boolean {
   return holdsAtLeast(roles, "audit.view", "org");
 }
 
-/** The go-live readiness page and its server function need `system.health` at org scope. */
 export function canViewGoLive(roles: Role[]): boolean {
   return holdsAtLeast(roles, "system.health", "org");
 }
 
-/** The HR reports screen and its server functions need `reports.hr` at org scope. */
 export function canViewHrReports(roles: Role[]): boolean {
   return holdsAtLeast(roles, "reports.hr", "org");
 }
@@ -797,7 +777,6 @@ export function getPageTitle(
   return route ? labelFor(route, opts) : undefined;
 }
 
-/** Team leads, managers, and HR edit attendance reports in their respective scopes. */
 export function canEditReport(roles: Role[]): boolean {
   return (
     roleGrantsAtLeast(roles, "team_lead", "attendance.correct", "team") ||
@@ -826,7 +805,6 @@ export function canManageTeam({
   return set.has(teamId);
 }
 
-/** Determine whether an authenticated caller can edit attendance cells for a specific employee. */
 export function canEditEmployeeAttendance({
   roles,
   myEmployeeId,

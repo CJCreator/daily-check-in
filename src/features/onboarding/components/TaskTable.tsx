@@ -21,7 +21,6 @@ export function TaskStatusChip({
   return <StatusChip tone="warning" label="Pending" />;
 }
 
-/** Tasks across people. HR can also waive and reopen; others can only finish tasks they are allowed to. */
 export function TaskTable({
   tasks,
   today,

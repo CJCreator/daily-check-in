@@ -66,13 +66,11 @@ type UploadInput = {
   title: string;
   fileName: string;
   contentType: string;
-  /** File content, base64. */
   base64: string;
   issuedOn: string | null;
   expiresOn: string | null;
 };
 
-/** The raw upload body as it arrives from the client; every field is checked before use. */
 type RawUploadInput = {
   typeKey?: unknown;
   title?: unknown;
@@ -100,7 +98,7 @@ function parseUpload(input: RawUploadInput | null | undefined): UploadInput {
 }
 
 /**
- * Validates file magic bytes (%PDF-, PNG, JPEG) and 10MB ceiling before uploading to Supabase Storage (F-10).
+ * Validates file magic bytes (%PDF-, PNG, JPEG) and 10MB ceiling before uploading to Supabase Storage.
  */
 export function validateFileMagicBytes(bytes: Uint8Array): void {
   if (bytes.byteLength === 0) throw new Error("The file is empty.");
@@ -109,18 +107,18 @@ export function validateFileMagicBytes(bytes: Uint8Array): void {
 
   const isPdf =
     bytes.byteLength >= 5 &&
-    bytes[0] === 0x25 && // %
-    bytes[1] === 0x50 && // P
-    bytes[2] === 0x44 && // D
-    bytes[3] === 0x46 && // F
-    bytes[4] === 0x2d; // -
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46 &&
+    bytes[4] === 0x2d;
 
   const isPng =
     bytes.byteLength >= 4 &&
     bytes[0] === 0x89 &&
-    bytes[1] === 0x50 && // P
-    bytes[2] === 0x4e && // N
-    bytes[3] === 0x47; // G
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47;
 
   const isJpeg =
     bytes.byteLength >= 3 &&
@@ -153,7 +151,6 @@ export const listDocumentTypes = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
-/** The signed-in employee's own, non-archived documents. */
 export const listMyDocuments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<EmployeeDocumentRow[]> => {
@@ -174,7 +171,6 @@ export const listMyDocuments = createServerFn({ method: "GET" })
     return (data ?? []) as unknown as EmployeeDocumentRow[];
   });
 
-/** HR: every document of one employee, archived ones included. */
 export const listEmployeeDocuments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator((input: { employeeId: string }) => ({
@@ -195,7 +191,6 @@ export const listEmployeeDocuments = createServerFn({ method: "GET" })
     return (rows ?? []) as unknown as EmployeeDocumentRow[];
   });
 
-/** HR: current documents across the company that expire within the next 60 days (or already have). */
 export const listExpiringDocuments = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<EmployeeDocumentRow[]> => {
@@ -242,7 +237,6 @@ export const uploadEmployeeDocument = createServerFn({ method: "POST" })
     });
   });
 
-/** Uploads a new version of a document and archives the old one. The type and owner carry over. */
 export const replaceEmployeeDocument = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: UploadInput & { documentId: string }) => ({

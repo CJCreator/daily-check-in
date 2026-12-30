@@ -1,78 +1,51 @@
-# 0028: Least-Privilege Database Access
+# 0028: Least-privilege database access
 
-Browser-facing database roles get exactly the privileges the application uses, no more, and the
-guarantee is checked against a real Postgres rather than assumed from reading policies.
+Browser-facing database roles get only the privileges the application uses, verified against real Postgres rather than assumed from policy text.
 
 ## Status
 
-Accepted (2026-09-29)
+Accepted (2026-09-29; extended by `0075`, `0098`, `0103`, `0113`, `0141`, `0143`, and `0156`)
 
 ## Context
 
-Row-level security decides which rows a signed-in user can touch, and the first audit relied on it. A
-follow-up pass replayed every migration onto an empty Postgres and tried to get around each rule as a
-manager, a team lead, an employee and an anonymous visitor. Four things sat outside what RLS protects,
-or were wrongly believed to be closed:
+Row-level security (RLS) controls which rows a signed-in user reads or writes, but an audit against real Postgres found four gaps outside RLS:
 
-- **Function execute (N7).** Postgres grants `EXECUTE` on every new function to `PUBLIC`, and `anon`
-  inherits it. Migration 0030 ran `REVOKE ... FROM anon` on eight helpers, which removes only anon's
-  explicit entry, so 28 `SECURITY DEFINER` functions stayed callable through `/rest/v1/rpc` without
-  signing in. One of them, `trigger_scheduled_route()`, builds `app_base_url || path` and sends the
-  job's bearer token with the request; a path such as `@attacker.example/x` turns the host into the
-  attacker's. It would have been armed the moment operations set `app_base_url`.
-- **"Admin" that meant manager (N6).** `is_admin()` is `hr_admin OR manager`. Migration 0016 stopped
-  using it on the tables it audited; 0050 and 0051 used it again, exposing every employee's tax
-  declaration, year-to-date tax, payout batches, bank transactions and the general ledger to any
-  team manager, and letting managers change tax declarations and payout batches.
-- **Write privileges the app never uses (N5).** `authenticated` could `INSERT`, `DELETE` and `UPDATE`
-  a dozen `employees` columns. Every real write goes through a server function using the service role,
-  after a role check, validation, an audit entry and the offboarding and payroll rules. The row
-  policies let a team's manager through, so a manager could change a report's `join_date`,
-  notice period, reporting lines, or delete the record, directly and unaudited.
-- **Privileges RLS does not govern (N3).** `TRUNCATE` is not subject to row-level security, and
-  Supabase's default privileges grant it to the browser roles on every new table.
+- **Default function execute grants.** Postgres grants `EXECUTE` on new functions to `PUBLIC`, so `anon` inherits it. Running `REVOKE ... FROM anon` alone leaves `PUBLIC` intact, which kept 28 `SECURITY DEFINER` functions callable through `/rest/v1/rpc` without signing in. `trigger_scheduled_route()` built `app_base_url || path` and attached the cron bearer token, creating a server-side request risk if `app_base_url` was set.
+- **Overbroad `is_admin()` helper.** `is_admin()` originally matched both `hr_admin` and `manager`. Migrations `0050` and `0051` reused it, exposing tax declarations, YTD tax data, and the dropped payout and ledger tables to managers.
+- **Unused write privileges.** `authenticated` could `INSERT`, `DELETE`, and `UPDATE` many `employees` columns directly, bypassing server validation, audit logging, offboarding checks, and payroll locks.
+- **Table privileges outside RLS.** Supabase default privileges granted `TRUNCATE`, `TRIGGER`, and `REFERENCES` to browser roles, and RLS does not govern `TRUNCATE`.
 
 ## Decision
 
-1. **Browser roles hold only what the application uses.** `employees`: `UPDATE (shift_start_time,
-shift_end_time)` only, no `INSERT` or `DELETE`. `audit_logs`: `SELECT` only. No `TRUNCATE`,
-   `TRIGGER` or `REFERENCES` on any public table (migrations 0053, 0055).
-2. **`is_admin()` means HR admin and nothing wider.** Nothing in the application calls it; there is no
-   finance role. Where managers legitimately need to see their own people's data (work patterns,
-   corrections) the policy says so with `can_view_employee()`, which is scoped to their teams (0054).
-3. **Functions are private by default.** `EXECUTE` is revoked from `PUBLIC` and `anon` on every function
-   the application defines in `public`, granted to `authenticated` (policies call these helpers) and
-   `service_role`. The only anonymous function is `signup_open()`. Scheduler functions are service-role
-   only, and `trigger_scheduled_route()` accepts only `/api/public/cron/<name>` paths (0056). Functions that
-   belong to an extension (`btree_gist` puts about 200 in `public`) are left alone, by 0056, by check B04 and
-   by the exposure test: on a hosted database a superuser owns them, so the migration role cannot revoke
-   from them, and they are not the application's surface. Found when the production catch-up script was
-   rehearsed as a non-superuser (`scripts/prod-catch-up-0039-0059.sql`).
-4. **The guarantee is tested against real Postgres, at two levels.** Targeted tests as each role
-   (`real-db-write-matrix`, `real-db-read-matrix`, `real-db-finance-access`,
-   `real-db-fnf-notifications-access`, `real-db-column-security`, `real-db-function-exposure`) and
-   schema-wide invariants read from the catalog (`real-db-catalog-invariants`): RLS on every table, no
-   policy for `anon` or `PUBLIC`, no anonymous function beyond the allow-list, no truncate privilege, an
-   HR-only `is_admin()`. Each was shown to fail when the protection is removed.
+1. **Grant browser roles only what the application uses.**
+   - Remove `INSERT` and `DELETE` on `employees` and `INSERT`, `UPDATE`, and `DELETE` on `audit_logs` for browser roles.
+   - Remove `TRUNCATE`, `TRIGGER`, and `REFERENCES` on all public tables (migrations `0053` and `0055`).
+   - Initially `authenticated` kept `UPDATE (shift_start_time, shift_end_time)` on `employees`. Migration `0098_revoke_role_guarded_and_shift_write.sql` revoked that grant too; shift updates now go through the server function `setEmployeeShift` (`src/lib/shift.functions.ts`).
+2. **Replace `is_admin()` with `can()`.**
+   - Migration `0054` restricted `is_admin()` to `hr_admin` and switched manager visibility policies to `can_view_employee()`.
+   - Migrations `0067` through `0074` moved policies onto `can()`, and migration `0075_drop_unused_access_helpers.sql` dropped `is_admin()` and `accessible_employee_ids()`.
+3. **Make functions private by default.**
+   - Revoke `EXECUTE` from `PUBLIC` and `anon` on application functions in `public`, then grant only to `authenticated` or `service_role` as needed.
+   - The only anonymous function is `signup_open()`.
+   - Scheduler functions are `service_role` only, and `trigger_scheduled_route()` accepts only `/api/public/cron/<name>` paths (migration `0056`).
+   - Extension-owned functions (such as `btree_gist` functions in `public`) are excluded because non-superuser migration roles cannot revoke privileges from them.
+4. **Enforce grants, column reads, MFA, and invoker reads in later migrations.**
+   - `0103_grant_matrix_as_code.sql`: encodes role and table grant expectations in SQL.
+   - `0113_browser_column_grants.sql`: grants browser `SELECT` explicitly on non-sensitive columns added after column-scoped grants on `company_profile` and `employees`.
+   - `0141_require_aal2_sensitive_rpcs.sql`: enforces `aal2` (two-step sign-in) inside sensitive `SECURITY DEFINER` RPCs granted to `authenticated`.
+   - `0143_security_permission_reads_and_trigger_execute.sql`: drops an older permissive `role_permissions` read policy and tightens trigger function execute grants.
+   - `0156_home_bootstrap.sql` (may not be applied in production yet): implements `home_bootstrap()` as `SECURITY INVOKER`, so caller RLS and column grants apply automatically.
+5. **Verify against real Postgres.**
+   - Role tests (`real-db-write-matrix`, `real-db-read-matrix`, `real-db-finance-access`, `real-db-fnf-notifications-access`, `real-db-column-security`, `real-db-function-exposure`) and catalog checks (`real-db-catalog-invariants`) fail if RLS is missing, `anon` or `PUBLIC` gains access, or `TRUNCATE` is granted.
 
 ## Consequences
 
-- A new table or function is checked without anyone writing a test for it. The cost is that a
-  function used by a row policy needs an explicit `GRANT EXECUTE ... TO authenticated`, and a table that
-  the browser writes to needs an explicit grant; forgetting either fails a test at once.
-- `REVOKE ... FROM anon` is a no-op when `PUBLIC` holds the privilege. Revoke from `PUBLIC`, then grant
-  to the roles that need it. This is the lesson of finding F10, whose "fix" did nothing for 28 functions.
-- A manager can still edit a teammate's shift times through the data API (two columns, no pay effect),
-  because the work-hours screen writes them from the browser. This is recorded as an allowed case in
-  `real-db-write-matrix.test.ts`.
-- Operations must apply migrations 0053-0056 before setting `app_config.app_base_url`.
+- New tables and functions require explicit `GRANT EXECUTE` or table grants when used by browser sessions; missing grants fail real-DB tests right away.
+- Always revoke from `PUBLIC` before granting to specific roles; revoking from `anon` alone has no effect while `PUBLIC` retains the privilege.
+- Shift-time edits are audited and permission-checked through `setEmployeeShift` instead of direct browser writes.
+- Operations must keep migrations `0053` through `0056` applied before setting `app_config.app_base_url`.
 
 ## Considered options
 
-1. **Rely on RLS alone.** Rejected: it does not cover `TRUNCATE`, definer functions, or a table nobody
-   remembered to enable it on.
-2. **Rewrite each policy that used `is_admin()` instead of redefining the function.** Rejected as the
-   main fix: redefining it also protects any policy added later. Two policies that needed manager
-   visibility were rewritten as well.
-3. **Move the shift-time write to a server function and drop browser writes entirely.** A reasonable
-   future step; not needed to close the exposure, and it would touch the HR dashboard.
+1. **Rely on RLS alone.** Rejected. RLS does not protect `TRUNCATE`, `SECURITY DEFINER` functions, or tables where RLS was omitted.
+2. **Keep browser writes on employee shift columns.** Replaced in `0098_revoke_role_guarded_and_shift_write.sql` by `setEmployeeShift`.

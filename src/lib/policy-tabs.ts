@@ -29,7 +29,6 @@ export function isPolicyTabId(value: unknown): value is PolicyTabId {
   return POLICY_TABS.some((t) => t.id === value);
 }
 
-/** The tabs this user may open, in display order. */
 export function getPolicyTabs(roles: readonly Role[]): PolicyTab[] {
   return POLICY_TABS.filter((t) => holdsAtLeast(roles, t.permission, "org"));
 }

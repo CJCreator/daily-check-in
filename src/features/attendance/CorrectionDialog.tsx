@@ -20,7 +20,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AttendanceCode } from "@/lib/attendance";
 import { formatDayShortIst } from "@/lib/format";
 
-/** Attendance correction dialog (WP 4.3): the day being corrected, and its form. */
 export function CorrectionDialog({
   correctionDay,
   setCorrectionDay,

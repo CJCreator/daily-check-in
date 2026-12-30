@@ -19,7 +19,6 @@ import type { ChainStage } from "@/lib/approval";
 // Typed as any: unit tests pass hand-written fakes to these functions, and a generated client type would reject them.
 type Db = any;
 
-/** One row of the payable-claims read (PAYABLE_COLUMNS, plus taxable when the migration exists). */
 type PayableClaimRow = {
   id: string;
   employee_id: string;
@@ -104,7 +103,6 @@ export async function loadRunReimbursements(
   return { byEmployee, attention: receiptAttentionItems(payable) };
 }
 
-/** After a finalize: tell each employee which of their claims the run paid. */
 export async function notifyClaimsPaid(db: Db, runId: string): Promise<void> {
   const { data, error } = await db
     .from("reimbursement_claims")
@@ -132,7 +130,6 @@ export async function notifyClaimsPaid(db: Db, runId: string): Promise<void> {
   await notify(db, rows);
 }
 
-/** The paid claims a run settled; read before a reopen moves them back to approved. */
 export async function claimsPaidByRun(
   db: Db,
   runId: string,
@@ -150,7 +147,6 @@ export async function claimsPaidByRun(
   }[];
 }
 
-/** Owner's choice: tell each employee when a reopened run moves their paid claim back. */
 export function claimReversedMessage(amount: number): string {
   return `Your reimbursement of ${formatClaimAmount(amount)} will now be paid in a later payroll run.`;
 }
@@ -174,7 +170,6 @@ export async function notifyClaimsReversed(
   await notify(db, rows);
 }
 
-/** Everyone who can decide a claim for this employee (their managers and lead, and HR). */
 export async function claimApproverUserIds(
   db: Db,
   employeeId: string,
@@ -195,7 +190,7 @@ export async function claimApproverUserIds(
   return [...new Set([...scoped, ...hr])].filter((id) => id !== own);
 }
 
-/** In-app only (owner's choice): the approver message for a new claim, with its flags. */
+/** In-app only: the approver message for a new claim, with its flags. */
 export function claimSubmittedMessage(
   employeeName: string,
   amount: number,

@@ -40,7 +40,6 @@ export type DatedRequest = Pick<
   "id" | "employee_id" | "code_id" | "date" | "status"
 >;
 
-/** Pending and approved requests in the given months ("2026-08"), for coverage warnings and monthly counts. */
 export function requestsInMonthsQuery(months: string[]) {
   const sorted = [...new Set(months)].sort();
   return queryOptions({
@@ -71,7 +70,6 @@ export function requestsInMonthsQuery(months: string[]) {
   });
 }
 
-/** Pending and approved requests on one day. */
 export function requestsOnDateQuery(date: string) {
   return queryOptions({
     queryKey: queryKeys.requests.day(date),

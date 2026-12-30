@@ -36,7 +36,6 @@ function hasRole(people: StagePeople, userId: string | null, role: Role) {
   return !!userId && (people.rolesByUser.get(userId) ?? []).includes(role);
 }
 
-/** Names of the people who can act on one stage for one employee's team. */
 export function approversForStage(
   people: StagePeople,
   stage: ChainStage,
@@ -180,7 +179,6 @@ export function getStageSummary(
     return `Approved by ${actor}`;
   }
 
-  // Pending status
   const approvalEvents = events.filter((e) => e.action === "approved");
   const skipEvents = events.filter((e) => e.action === "skipped");
   const escalated = events.find((e) => e.action === "escalated_to_admin");

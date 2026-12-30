@@ -1,5 +1,5 @@
 /**
- * F49: Server-side validation and audit trail for approval chains configuration.
+ * Server-side validation and audit trail for approval chains configuration.
  *
  * Prevents:
  * 1. Wipe-and-replace of chain stages that could leave chains empty on failure or orphan in-flight requests.
@@ -128,10 +128,8 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       throw new Error(validation.message ?? "Invalid approval chain stages.");
     }
 
-    // Determine or create chain
     let chainId = data.chainId;
     if (!chainId) {
-      // Check if chain already exists for this (code_id, team_id)
       let query = db
         .from("approval_chains")
         .select("id")
@@ -158,15 +156,15 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
           .select("id")
           .single();
         if (createErr || !createdChain) {
-          throw new Error(
-            createErr?.message || "Failed to create approval chain.",
-          );
+          throw createErr
+            ? dbError(createErr, "Failed to create approval chain.")
+            : new Error("Failed to create approval chain.");
         }
         chainId = createdChain.id;
       }
     }
 
-    // F49: Check pending requests linked to this chain to avoid orphaning requests
+    // Check pending requests linked to this chain to avoid orphaning requests
     const { data: pendingRequests, error: reqErr } = await db
       .from("leave_requests")
       .select("id, current_stage")
@@ -186,7 +184,7 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
       );
     }
 
-    // F49: Keep stage IDs stable across saves instead of delete-all-then-insert
+    // Keep stage IDs stable across saves instead of delete-all-then-insert
     const { data: existingStages, error: fetchErr } = await db
       .from("approval_chain_stages")
       .select("id, stage_order")
@@ -215,7 +213,6 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         throw dbError(insErr, "Could not save approval chain stages.");
     }
 
-    // Update matching existing stages
     for (
       let i = 0;
       i < Math.min(existingList.length, data.stages.length);
@@ -236,7 +233,6 @@ export const saveApprovalChain = createServerFn({ method: "POST" })
         throw dbError(updErr, "Could not update approval chain stages.");
     }
 
-    // Delete excess stages if the new chain is shorter
     if (existingList.length > data.stages.length) {
       const excessIds = existingList.slice(data.stages.length).map((s) => s.id);
       const { error: delErr } = await db
@@ -280,7 +276,6 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
     const db = await admin();
     const userId = context.userId;
 
-    // Check for pending requests on this chain
     const { count: pendingCount, error: pendingError } = await db
       .from("leave_requests")
       .select("id", { count: "exact", head: true })
@@ -296,7 +291,6 @@ export const deleteApprovalChain = createServerFn({ method: "POST" })
       );
     }
 
-    // Delete stages then chain
     const { error: stagesError } = await db
       .from("approval_chain_stages")
       .delete()

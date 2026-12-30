@@ -7,13 +7,10 @@ type RelievingLetterInput = {
   employeeName: string;
   employeeCode?: string | null;
   companyName?: string | null | undefined;
-  /** Joining date: "YYYY-MM-DD" or a Date. */
   joinDate: string | Date;
-  /** Relieving date (last working day): "YYYY-MM-DD" or a Date. */
   relievingDate: string | Date;
   /** Company recovery demand on the settlement. Missing or invalid counts as owed. */
   recoveryDemandAmount: number | string | null | undefined;
-  /** Status of every clearance row on the settlement. */
   clearanceStatuses: ReadonlyArray<string | null | undefined>;
 };
 
@@ -23,7 +20,6 @@ type RelievingLetterText = {
   paragraphs: string[];
 };
 
-/** Formats a date in India time as "1 December 2026". */
 export function formatLetterDate(value: string | Date): string {
   let date: Date;
   if (typeof value === "string") {
@@ -43,7 +39,6 @@ export function formatLetterDate(value: string | Date): string {
   }).format(date);
 }
 
-/** True only when nothing is owed and no clearance was waived. */
 export function canStateNoLiabilities(
   recoveryDemandAmount: number | string | null | undefined,
   clearanceStatuses: ReadonlyArray<string | null | undefined>,

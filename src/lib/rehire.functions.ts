@@ -1,5 +1,5 @@
 /**
- * Resignation Withdrawal and Rehire (CONTEXT.md). HR only.
+ * Resignation Withdrawal and Rehire. HR only.
  *
  * Withdrawing a pending exit needs people.offboard and rehiring needs people.edit, both held
  * company-wide (a manager's team-scoped grants never pass). The person doing it always comes from

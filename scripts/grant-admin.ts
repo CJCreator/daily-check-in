@@ -103,7 +103,6 @@ export function planBreakGlass(input: {
   return { ok: true, rolesToGrant, rolesNew, reactivate: false, warnings };
 }
 
-/** Minimal shape of the Supabase admin client calls this script makes. */
 export async function runGrantAdmin(
   client: SupabaseClient,
   rawEmail: string,

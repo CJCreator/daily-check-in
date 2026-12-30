@@ -13,7 +13,6 @@ export type ImportRow = {
   is_optional: boolean;
 };
 
-/** One approved leave day on a date that has just become a holiday. */
 type LeaveOnHoliday = { employeeName: string; date: string };
 
 /**

@@ -8,7 +8,7 @@ type AdminClient = Awaited<
 >["supabaseAdmin"];
 
 /**
- * Daily alert for Full & Final settlements past their final-dues deadline (wave 4 item 2).
+ * Daily alert for Full & Final settlements past their final-dues deadline.
  * Notifies HR and Admin at most once per settlement per IST day.
  */
 export const Route = createFileRoute("/api/public/cron/fnf-overdue")({

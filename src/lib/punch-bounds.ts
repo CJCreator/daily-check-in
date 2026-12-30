@@ -1,5 +1,5 @@
 /**
- * Punch bounds (spec 4.5): no attendance punch before the employee's
+ * Punch bounds: no attendance punch before the employee's
  * join date or after their last working day. Dates are YYYY-MM-DD, so
  * string comparison is chronological. Both bounds are inclusive.
  */
@@ -27,7 +27,7 @@ type SelfPunchInput = {
 };
 
 /**
- * Business rule for a self-marked punch (FE-46): only today, only before the last working
+ * Business rule for a self-marked punch: only today, only before the last working
  * day, never after Full & Final, never over a leave request or a pending approval, and only
  * for self-punchable codes that do not need approval. The database trigger (migration 0036)
  * enforces the code rule too; this keeps the client rule testable and in one place.

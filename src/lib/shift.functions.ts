@@ -185,8 +185,16 @@ export async function saveShiftStandardsCore(
       })
       .eq("id", 1);
     if (restoreError) {
+      console.error(
+        "[saveShiftStandards] Could not restore previous shift standards:",
+        restoreError,
+      );
+      const cause =
+        auditError instanceof Error
+          ? auditError.message
+          : "Could not record audit log.";
       throw new Error(
-        `${(auditError as Error).message} The previous shift standards could not be restored: ${restoreError.message}`,
+        `${cause} The previous shift standards could not be restored.`,
       );
     }
     throw auditError;

@@ -13,9 +13,9 @@ import { formatDateTimeIst } from "@/lib/format";
 import { queryKeys } from "@/lib/queryKeys";
 
 /**
- * Bank Detail Change (CONTEXT.md): pending new bank details for one employee, with Approve and
- * Reject. Shown only to people with salary permission. The person who asked for a change can't
- * approve it; they can reject (withdraw) it.
+ * Pending new bank details for one employee, with Approve and Reject. Shown only to people with
+ * salary permission. The person who asked for a change can't approve it; they can reject
+ * (withdraw) it.
  */
 export function BankDetailChangesPanel({
   employeeId,

@@ -1,5 +1,5 @@
 /**
- * Server side of the onboarding checklist and probation (WP 6.5): creating a new hire's checklist
+ * Server side of the onboarding checklist and probation: creating a new hire's checklist
  * and probation dates, and the daily reminders. Nothing here checks who the caller is; the server
  * functions in onboarding-checklist.functions.ts do that before they call in.
  */
@@ -138,8 +138,6 @@ export async function createOnboardingChecklist(
     };
   }
 }
-
-// ------------------------------------------------------------------ reminders
 
 type ReminderDeps = {
   notify: (...args: Parameters<typeof notify>) => Promise<boolean | void>;

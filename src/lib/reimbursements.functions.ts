@@ -82,8 +82,8 @@ type AdminClient = Awaited<
 >["supabaseAdmin"];
 
 /**
- * The generated Database types lack the reimbursement settings table and the claim-rule columns
- * (migration 0136 may not be applied yet), so these queries use the untyped client and typed rows.
+ * Uses the untyped client and typed rows so queries stay compatible when migration 0136 is not
+ * applied yet.
  */
 type UntypedDb = SupabaseClient;
 type ClaimQuery = ReturnType<ReturnType<UntypedDb["from"]>["select"]>;
@@ -98,7 +98,7 @@ type CategoryDbRow = {
   taxable?: boolean | null;
 };
 
-/** Row boundary for results read through the untyped client (its select types are not generated). */
+/** Row boundary for results read through the untyped client. */
 function rowsAs<T>(data: unknown): T[] {
   return (data ?? []) as T[];
 }
@@ -256,7 +256,6 @@ export const listReimbursementCategories = createServerFn({ method: "GET" })
     }));
   });
 
-/** The signed-in employee's own claims, newest first. */
 export const listMyClaims = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<ClaimRow[]> => {
@@ -301,7 +300,6 @@ export const listClaimsToApprove = createServerFn({ method: "GET" })
     );
   });
 
-/** HR view: every claim, optionally by status and employee. Possible duplicates are marked. */
 export const listAllClaims = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .validator(
@@ -520,7 +518,9 @@ export const submitClaim = createServerFn({ method: "POST" })
           },
         }).catch(() => undefined);
       }
-      throw new Error(error?.message ?? "Could not file the claim.");
+      throw error
+        ? dbError(error, "Could not file the claim.")
+        : new Error("Could not file the claim.");
     }
 
     const { recordAuditLog } = await import("@/lib/security");
@@ -678,7 +678,6 @@ export const withdrawClaim = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
-// ------------------------------------------------------------------ claim rules (HR)
 type ClaimRulesCategory = {
   id: string;
   label: string;

@@ -115,8 +115,7 @@ export async function storeEmployeeDocument(
       contentType: input.contentType,
       upsert: false,
     });
-  if (uploadErr)
-    throw new Error(`Could not store the document: ${uploadErr.message}`);
+  if (uploadErr) throw dbError(uploadErr, "Could not store the document.");
 
   const { data: row, error: insertErr } = await db
     .from("employee_documents")
@@ -141,9 +140,9 @@ export async function storeEmployeeDocument(
       .remove([storagePath]);
     if (removeErr)
       console.error("Could not remove the orphaned document file", removeErr);
-    throw new Error(
-      `Could not record the document: ${insertErr?.message ?? "unknown error"}`,
-    );
+    throw insertErr
+      ? dbError(insertErr, "Could not record the document.")
+      : new Error("Could not record the document.");
   }
 
   const { recordAuditLog } = await import("@/lib/security");
@@ -218,34 +217,11 @@ export async function userIdsWithOrgPermission(
   db: AdminClient,
   permission: string,
 ): Promise<string[]> {
-  // role_permissions is not in the generated types, so the query is typed by hand.
-  const { data: grants, error: grantsErr } = (await (
-    db as unknown as {
-      from: (t: "role_permissions") => {
-        select: (c: string) => {
-          eq: (
-            c: string,
-            v: string,
-          ) => {
-            eq: (
-              c: string,
-              v: string,
-            ) => PromiseLike<{
-              data: { role_key: string }[] | null;
-              error: { code?: string | null; message?: string | null } | null;
-            }>;
-          };
-        };
-      };
-    }
-  )
+  const { data: grants, error: grantsErr } = await db
     .from("role_permissions")
     .select("role_key")
     .eq("permission_key", permission)
-    .eq("scope", "org")) as {
-    data: { role_key: string }[] | null;
-    error: { code?: string | null; message?: string | null } | null;
-  };
+    .eq("scope", "org");
   if (grantsErr)
     throw dbError(grantsErr, "Could not load the permission grants.");
   const roleKeys = [...new Set((grants ?? []).map((g) => g.role_key))];

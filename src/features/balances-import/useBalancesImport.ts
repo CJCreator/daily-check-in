@@ -37,7 +37,6 @@ type BalancesImportFns = {
   finish: FinishFn;
 };
 
-/** The import as a small state machine: choose file, preview, commit in chunks, report. */
 export function useBalancesImport(fns: BalancesImportFns) {
   const [phase, setPhase] = useState<ImportPhase>("choose");
   const [error, setError] = useState<string | null>(null);

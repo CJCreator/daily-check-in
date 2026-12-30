@@ -24,7 +24,7 @@ import {
 import { plural } from "@/lib/format";
 import { toUserMessage } from "@/lib/user-message";
 
-// Two-step sign-in (CONTEXT.md). Lives outside /_authenticated because that gate
+// Two-step sign-in. Lives outside /_authenticated because that gate
 // sends HR and Admin here until their session reaches aal2; a guard here instead
 // sends anyone without a session back to /auth.
 export const Route = createFileRoute("/mfa")({
@@ -164,7 +164,7 @@ function MfaPage() {
       return;
     }
     if (aal.currentLevel === "aal2") {
-      // AUTH-10: this page is also the "Two-step sign-in" entry in the Me menu, so an
+      // This page is also the "Two-step sign-in" entry in the Me menu, so an
       // already-passed sign-in gets a status page with backup codes, not a dead end.
       setStage({ kind: "done" });
       void loadRemaining();
@@ -245,7 +245,7 @@ function MfaPage() {
       );
       goHome();
     } catch (err) {
-      // AUTH-09: keep the code, explain inline and put focus back to retype.
+      // Keep the code, explain inline and put focus back to retype.
       const message = toUserMessage(
         err,
         "That code did not work. Try the newest code in your app.",
@@ -261,7 +261,7 @@ function MfaPage() {
     }
   }
 
-  // AUTH-08: a backup code removes the lost authenticator app. This browser is then signed
+  // A backup code removes the lost authenticator app. This browser is then signed
   // out; they sign in again and set up two-step sign-in on their new phone.
   // Spending a code can't be undone, so the form only opens the confirm dialog.
   function onRedeemSubmit(e: React.FormEvent) {

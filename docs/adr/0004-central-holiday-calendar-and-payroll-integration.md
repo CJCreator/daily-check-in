@@ -1,6 +1,6 @@
-# 0004: Central Holiday Calendar and Payroll Integration
+# 0004: Central holiday calendar and payroll integration
 
-To eliminate the operational risk of employees forgetting to log paid public holidays and being penalized with Loss of Pay, we decided to introduce a central `company_holidays` roster supporting both mandatory and optional (floating) holidays with Excel bulk-upload capability, and auto-credit mandatory holidays as paid days during payroll runs.
+We store public holidays in `company_holidays` with mandatory and optional flags, support Excel bulk upload, and auto-credit mandatory holidays as paid days during payroll runs.
 
 ## Status
 
@@ -8,17 +8,18 @@ Accepted
 
 ## Context
 
-Previously, `PH` (Paid Holiday) was only an attendance short code. Every employee had to manually submit a `PH` attendance entry for every public holiday. If an employee omitted this entry, the payroll calculation interpreted the day as an unapproved absence, penalizing the employee with Loss of Pay.
+Previously, `PH` (Paid Holiday) was only an attendance code. Employees had to submit `PH` manually for every public holiday. If an employee missed a submission, payroll treated the day as an unapproved absence and deducted Loss of Pay.
 
-## Considered Options
+## Considered options
 
-1. **Manual employee marking (Status Quo)**: Continue requiring employees to mark holidays individually. Rejected due to recurring payroll errors, high HR friction, and unfair pay deductions.
-2. **Bulk pre-populating attendance rows**: Run a cron job to insert `PH` entries for all employees in advance. Rejected because it pollutes `attendance_entries`, creates sync issues when dates change, and complicates edge cases like mid-period joiners and employees who actually worked on the holiday.
-3. **Central holiday calendar with implicit payroll integration and Excel upload**: Store holidays in a dedicated `company_holidays` table with an `is_optional` flag and support Excel import via `BulkUploadFlow`. Mandatory holidays falling within an employee's `scopedDays` automatically count towards payable days in payroll unless an explicit attendance entry (e.g. worked for comp-off) is present.
+1. **Manual employee marking**: Keep requiring employees to log holidays individually. Rejected because missed entries caused payroll errors and manual HR fixes.
+2. **Pre-populating attendance rows**: Run a cron job to insert `PH` rows for every employee in advance. Rejected because it clutters `attendance_entries`, drifts when dates change, and complicates mid-period joiners or employees who work on a holiday.
+3. **Holiday calendar with implicit payroll credit and Excel upload**: Store holidays in `company_holidays` with `is_optional` and import schedules via `BulkUploadFlow`. Mandatory holidays within `scopedDays` count as payable days unless an explicit attendance entry exists.
 
 ## Consequences
 
-- New `company_holidays` table with `id`, `date`, `name`, `is_optional`, `year`, `created_at`.
-- Admin UI for managing holidays and uploading holiday schedules via Excel.
-- `computePayslip` checks `company_holidays` for mandatory holidays within `scopedDays` and auto-credits them as `paid_holiday`.
-- Optional holidays require employee application and approval before being credited.
+- `company_holidays` stores `id`, `date`, `name`, `is_optional`, `year`, and `created_at`.
+- Admin UI manages holidays and supports Excel uploads.
+- `computePayslip` auto-credits mandatory holidays inside `scopedDays` as `paid_holiday`.
+- Optional holidays require an employee request and approval before payroll credits them.
+- Migrations `0076` and `0095` (`locations_holiday_calendars`) generalized holidays beyond a single central roster to support location-specific calendars.

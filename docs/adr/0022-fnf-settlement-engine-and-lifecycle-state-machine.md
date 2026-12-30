@@ -1,6 +1,8 @@
-# 0022. Full & Final (F&F) Settlement Engine and Lifecycle State Machine
+# 0022: Full and Final settlement engine and lifecycle state machine
 
 Date: 2026-09-16
+
+We isolated Full and Final (F&F) settlements from monthly payroll runs in `fnf_settlements` and modeled employee exit as a 6-stage state machine on `employees.offboarding_status`.
 
 ## Status
 
@@ -8,46 +10,58 @@ Accepted
 
 ## Context
 
-Employees exiting an organization require mid-period salary settlement, leave encashment, statutory gratuity, and notice period reconciliation. In many Indian jurisdictions, Payment of Wages acts mandate disbursing final dues within 2 to 7 working days following the employee's Last Working Day (LWD).
+Exiting employees need mid-period salary settlement, leave encashment, statutory gratuity, and notice reconciliation. Payment of Wages laws require final dues soon after the Last Working Day (LWD), often within 2 working days.
 
-Prior to this decision, exiting employees had an `exit_date` field on the `employees` table, but mid-period salary calculations were forced into the standard monthly company-wide `payroll_runs` batch. This caused severe operational compromises:
+Previously, `employees.exit_date` existed, but mid-period calculations ran inside the monthly `payroll_runs` batch:
 
-1. Delaying an employee's settlement until the regular month-end payroll run violates statutory disbursement windows.
-2. Running the entire organization's monthly payroll early to settle a single departing employee disrupts ongoing attendance recording and monthly reporting.
-3. Departing employees remained active in the system on day LWD+1 without clear lifecycle gates, allowing continued check-ins or unapproved leave requests.
+1. Waiting for month-end payroll violates disbursement deadlines.
+2. Running monthly payroll early for one exit disrupts ongoing attendance and reporting.
+3. Exiting employees had no lifecycle gate after LWD to block check-ins or new leave requests.
 
 ## Decision
 
-1. **Dedicated Isolated F&F Settlement Entity**:
-   Introduce a dedicated settlement workflow and table (`fnf_settlements`) separate from monthly `payroll_runs`. An F&F settlement can be initiated, calculated, approved, and finalized immediately upon an employee's LWD without altering or blocking the org-wide monthly payroll batch.
-
-2. **5-Stage Offboarding Lifecycle State Machine**:
-   Every departing employee transitions through an authoritative 5-stage state machine tracked via `employees.offboarding_status`:
-   - `active`: Standard employment. Full attendance marking, leave application, and team access.
-   - `notice_period`: Resignation submitted and LWD assigned. Daily check-in and leave applications remain active; exit countdown visible.
-   - `clearance_pending`: LWD reached. Daily attendance check-in access is permanently frozen. Departmental asset and dues clearance is initiated.
-   - `settlement_drafted`: Departmental clearances reviewed. Prorated salary, leave encashment, notice period shortfall, and gratuity are calculated into a draft settlement sheet for HR review.
-   - `settled_and_archived`: Settlement finalized, net pay disbursed (or recovery demand issued), exit documents generated, and account archived into a restricted read-only Alumni Vault.
-
-3. **Pending Leaves & Attendance Reconciliation**:
-   - Any pending leave requests for dates $\le \text{LWD}$ must be approved or rejected before finalizing the settlement draft.
-   - Any pending leave requests for dates $> \text{LWD}$ are automatically cancelled with status `withdrawn_due_to_exit`.
-   - Unmarked calendar days between period start and LWD are treated as Loss of Pay (absent) unless covered by approved leave, company holiday, or scheduled week-off.
+1. **Dedicated `fnf_settlements` entity.** Track each F&F settlement in `fnf_settlements`, separate from monthly `payroll_runs`. HR can draft, review, and finalize an exit immediately after LWD without touching monthly payroll.
+2. **6-stage offboarding lifecycle state machine.** Track status on `employees.offboarding_status`:
+   - `active`: Standard employment with full attendance, leave, and team access.
+   - `notice_period`: Resignation recorded and LWD set. Check-in and leave remain active.
+   - `clearance_pending`: LWD reached. Attendance check-in stops. Departmental clearances open.
+   - `settlement_drafted`: Clearances reviewed. Prorated salary, encashment, notice recovery, and gratuity are computed in a draft settlement.
+   - `alumni`: Settlement finalized. Access narrows to the read-only Alumni Vault until `employees.alumni_access_until` expires (added by migration `0081_alumni_state.sql`; see ADR 0025).
+   - `settled_and_archived`: Alumni window ended. Supabase sign-in is banned and the record is archived.
+3. **Pending leave and attendance reconciliation.**
+   - Pending leave requests for dates on or before LWD must be approved or rejected before finalization.
+   - Pending leave requests for dates after LWD are cancelled with status `withdrawn_due_to_exit`.
+   - Unmarked calendar days between period start and LWD count as LOP unless covered by approved leave, a holiday, or a scheduled week-off.
+4. **Guards and operational rules.**
+   - Second-person confirmation and no-self-settle checks prevent an employee from preparing or confirming their own exit (migrations `0084_fnf_second_person.sql` and `0140_fnf_no_self_settle.sql`).
+   - Finalization runs atomically in one database function (migration `0127_fnf_finalize_atomic.sql`).
+   - Only encashable leave codes are paid out, and `fnf_settlements.final_dues_deadline` records LWD plus 2 working days (migration `0128_encashable_and_deadline.sql`).
+   - Resignation withdrawal clears draft settlements and clearances; rehire starts a new service period using `service_start_date` while keeping `join_date` (migration `0130_withdraw_rehire.sql`).
+   - A daily `pg_cron` job flags overdue settlements (migration `0139_fnf_overdue_schedule.sql`).
 
 ## Consequences
 
 ### Positive
 
-- Strict statutory compliance with separation disbursement timelines without forcing artificial company-wide payroll cycles.
-- Clear administrative boundaries preventing departing staff from continuing attendance marking past LWD.
-- Deterministic reconciliation of pending leaves eliminating distorted encashment payouts.
+- F&F settlements meet disbursement deadlines without running monthly payroll early.
+- Lifecycle states stop departing employees from marking attendance after LWD.
+- Atomic finalization and second-person checks reduce partial writes and self-approval risk.
 
-### Negative / Trade-offs
+### Trade-offs
 
-- Requires dedicated settlement UI and isolated database tables alongside standard monthly payroll runs.
+- The application maintains separate settlement tables and UI alongside monthly payroll runs.
 
-## Implementation status (2026-09-29)
+## Implementation status
 
-- **Applied in:** migration 0019 (`fnf_settlements`, `fnf_clearances`), 0042 (lifecycle and work-session lockout). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
-- **Verified by:** `tests/unit/fnf*.test.ts`; the `notice_period` to `clearance_pending` step is now automatic (`src/lib/offboarding.server.ts`, `tests/unit/offboarding-advance.test.ts`, migration 0057); re-initiating never moves someone back out of `settlement_drafted`.
-- **Caveat:** Finalising is refused while any clearance is pending (`src/lib/fnf.functions.ts`); drafting is allowed so the numbers can be seen, by design.
+- **Applied in:**
+  - Migration `0019`: `fnf_settlements` and `fnf_clearances`.
+  - Migration `0042`: lifecycle checks and work-session lockout.
+  - Migration `0057`: automatic `notice_period` to `clearance_pending` transition (`src/lib/offboarding.server.ts`).
+  - Migration `0081_alumni_state.sql`: added `alumni` stage between `settlement_drafted` and `settled_and_archived`.
+  - Migration `0084_fnf_second_person.sql` and `0140_fnf_no_self_settle.sql`: second-person confirmation and no self-settle guard.
+  - Migration `0127_fnf_finalize_atomic.sql`: atomic finalization RPC.
+  - Migration `0128_encashable_and_deadline.sql`: `attendance_codes.is_encashable`, `fnf_settings.notice_divisor`, `fnf_settlements.final_dues_deadline`, and one unfinalized settlement per employee.
+  - Migration `0130_withdraw_rehire.sql`: resignation withdrawal and rehire (`employees.service_start_date`, `employees.rehired_at`).
+  - Migration `0139_fnf_overdue_schedule.sql`: daily overdue F&F alert schedule (`/api/public/cron/fnf-overdue`).
+- **Verified by:** `tests/unit/fnf*.test.ts` and `tests/unit/offboarding-advance.test.ts`.
+- **Caveat:** Drafting is allowed while clearances remain pending so HR can preview totals. Finalization is refused in `src/lib/fnf.functions.ts` while any clearance is pending.

@@ -18,7 +18,6 @@ export type RoleKey = (typeof ROLE_KEYS)[number];
 const SCOPES = ["self", "team", "managed", "org"] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** Higher rank = wider reach. */
 export const SCOPE_RANK: Record<Scope, number> = {
   self: 0,
   team: 1,
@@ -64,7 +63,6 @@ export const PERMISSIONS = {
 
 export type PermissionKey = keyof typeof PERMISSIONS;
 
-/** Permissions every role holds, scoped to the caller's own records. */
 const SELF_PERMISSIONS = {
   "attendance.mark": "self",
   "leave.apply": "self",
@@ -127,9 +125,8 @@ export const ROLE_PERMISSIONS: Record<
     "system.health": "org",
     "audit.view": "org",
   },
-  // Spec 4.3: self-service like everyone, plus system administration. payroll.publish (0082) and
-  // fnf.settle (0114) are held to confirm as the second person; the database refuses a confirmer
-  // who is also the preparer.
+  // payroll.publish (0082) and fnf.settle (0114) are held to confirm as the second person; the
+  // database refuses a confirmer who is also the preparer.
   admin: {
     ...SELF_PERMISSIONS,
     "announcements.send": "org",
@@ -142,10 +139,6 @@ export const ROLE_PERMISSIONS: Record<
   },
 };
 
-/**
- * Returns the widest scope granted to any of the given roles for a permission,
- * or null when none of them grant it.
- */
 export function widestScope(
   roles: readonly RoleKey[],
   perm: PermissionKey,
@@ -174,7 +167,6 @@ type ScopeRelation = {
   isAnyTarget: boolean;
 };
 
-/** Pure check that a scope reaches a target described by the relation. */
 export function scopeCovers(scope: Scope, relation: ScopeRelation): boolean {
   switch (scope) {
     case "org":
@@ -219,9 +211,9 @@ export function roleGrantsAtLeast(
 }
 
 /**
- * How a person may use a maker-checker screen (CONTEXT.md, Owner Override):
+ * How a person may use a maker-checker screen:
  * "full" prepares and edits, "confirm" only confirms or publishes what someone else prepared
- * (Admin, spec 4.3), "none" cannot open it. The UI uses this to hide edit controls; the server
+ * (Admin), "none" cannot open it. The UI uses this to hide edit controls; the server
  * and database refuse edits on their own.
  */
 type ScreenAccess = "full" | "confirm" | "none";

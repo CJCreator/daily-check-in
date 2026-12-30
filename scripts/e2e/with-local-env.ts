@@ -3,7 +3,7 @@
  *
  * Usage: bun --no-env-file scripts/e2e/with-local-env.ts <cmd> [args...]
  *   e.g. bun --no-env-file scripts/e2e/with-local-env.ts bun --no-env-file scripts/seed-company.ts --dry-run
- *        bun --no-env-file scripts/e2e/with-local-env.ts playwright test tests/e2e-seeded
+ *        bun --no-env-file scripts/e2e/with-local-env.ts playwright test tests/e2e
  *
  * The child inherits stdio and its exit code is propagated. The guard refuses (exit 1, naming the
  * variable) before the command starts if anything points at a non-local host.

@@ -86,7 +86,6 @@ export function formatMonthLongIst(
   return fmt(value, { month: "long" });
 }
 
-/** Year in IST as a number (NaN if the value is not a date). */
 export function yearInIst(
   value: Date | string | number | null | undefined,
 ): number {
@@ -134,7 +133,6 @@ export function formatRupees(
   });
 }
 
-/** A plain number with en-IN grouping, for example "1,23,456". */
 export function formatNumberIn(
   amount: number | null | undefined,
   options: { decimals?: number } = {},

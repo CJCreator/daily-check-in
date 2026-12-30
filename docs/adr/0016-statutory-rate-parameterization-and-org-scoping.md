@@ -1,35 +1,33 @@
-# 0016: Statutory Deduction Rate Parameterization and Organization-Wide Scoping
+# 0016: Statutory deduction rate parameterization and org-wide scoping
 
-To eliminate developer deployments when Indian statutory labor authorities revise statutory rates, caps, or contribution wage thresholds, we decided to parameterize Provident Fund (PF) and Employee State Insurance (ESI) rates and ceilings in `salary_rules` with strict input range validation, while constraining PF and ESI customization strictly to the organization-wide default rule.
+We store Provident Fund (PF) and Employee State Insurance (ESI) rates and wage ceilings in `salary_rules` with range validation. Only the organization-wide default rule (`team_id IS NULL`) may edit PF and ESI settings.
 
 ## Status
 
-Accepted (Amends ADR 0001)
+Accepted (amends ADR 0001)
 
 ## Context
 
-ADR 0001 intentionally hardcoded standard statutory rates for PF (12% of basic wage, ₹15,000 ceiling) and ESI (0.75% of gross pay, ₹21,000 threshold) in `src/lib/payroll.ts` to simplify the initial release. However:
+ADR 0001 hardcoded PF (12% of basic wage, ₹15,000 ceiling) and ESI (0.75% of gross pay, ₹21,000 threshold) in `src/lib/payroll.ts`. Statutory labor authorities revise these figures over time, such as the EPFO wage ceiling increase from ₹15,000 to ₹25,000 effective 2026-09-17 (S.O. 5109(E)). Requiring code deploys for statutory updates blocks HR self-service.
 
-1. Statutory ceilings and rates periodically adjust (such as proposed increases to the EPFO ₹15,000 wage ceiling to ₹21,000, or historical ESI contribution rate reductions from 1.75% to 0.75%).
-2. Requiring an application code release and deployment to update statutory numbers violates the principle of administrative self-service.
-3. While Professional Tax (PT) is state-specific and legitimately varies by team or regional office, PF and ESI are Central Government statutory regulations that apply uniformly to all covered employees across the legal entity. Allowing per-team overrides for PF and ESI risks unintentional statutory non-compliance.
+Unlike Professional Tax (PT), which varies by state, PF and ESI apply uniformly across the legal entity. Letting team overrides modify PF or ESI creates legal compliance risk.
 
-## Considered Options
+## Considered options
 
-1. **Retain Hardcoded Constants in Application Code (Status Quo)**: Continue maintaining rates in `src/lib/payroll.ts`. Rejected because it requires developer intervention for routine statutory updates.
-2. **Full Org and Per-Team Statutory Overrides**: Expose PF/ESI rates and ceilings on both org-wide rules and team-level overrides. Rejected because Central statutory rates are not discretionary by department, and letting team leads or departmental admins alter statutory deduction rates creates legal compliance liability.
-3. **Organization-Level Parameterization with Input Guardrails**:
-   - Add four fields to `salary_rules`: `pf_rate_percentage` (default 12.0), `pf_wage_ceiling` (default 15000), `esi_rate_percentage` (default 0.75), and `esi_wage_ceiling` (default 21000).
-   - Constrain editing of these 4 fields strictly to the Organization Default (`team_id IS NULL`). Team overrides inherit these 4 fields from the org level unconditionally.
-   - Enforce UI and backend range clamps: PF rate (0%–30%), PF wage ceiling (≥ ₹0), ESI rate (0%–10%), ESI ceiling (≥ ₹0).
+1. **Keep hardcoded constants**: Maintain statutory rates in `src/lib/payroll.ts`. Rejected because every statutory revision requires a release.
+2. **Allow per-team PF and ESI overrides**: Expose statutory fields on both organization and team rules. Rejected because central statutory rates cannot vary by department.
+3. **Org-level parameterization with range guards**: Store PF and ESI fields in `salary_rules`, restrict editing to `team_id IS NULL`, and enforce range validation in both UI and backend.
 
 ## Consequences
 
-- HR/Admin can update statutory rates and caps directly via the `/salary-rules` settings screen.
-- Existing and past payroll runs remain strictly protected because `payroll_runs` snapshots all rule parameters into `rule_snapshot` at run creation time.
-- Professional Tax remains configurable per team, while PF and ESI remain unified across the organization.
+- `salary_rules` adds four columns: `pf_rate_percentage` (default `12.0`), `pf_wage_ceiling` (default `25000` effective 2026-09-17 under S.O. 5109(E), replacing the earlier `15000` default; date-aware via `src/lib/epf-ceiling.ts` and migration `0138`), `esi_rate_percentage` (default `0.75`), and `esi_wage_ceiling` (default `21000`).
+- Only the organization default (`team_id IS NULL`) can edit these four columns. Team overrides inherit them unconditionally.
+- UI and backend clamp inputs to PF rate 0% to 30%, PF wage ceiling >= ₹0, ESI rate 0% to 10%, and ESI ceiling >= ₹0.
+- Existing and past payroll runs stay protected because `payroll_runs.rule_snapshot` captures all rule columns when a run is created (`src/lib/payroll.functions.ts`).
+- Professional Tax supports team rules and org-wide state rules in `pt_state_rules` (migration `0125`).
 
-## Implementation status (2026-09-29)
+## Implementation status
 
-- **Applied in:** migration 0018 (statutory columns on `salary_rules`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
-- **Verified by:** The run snapshot copies every rule column (F1, `src/lib/payroll.functions.ts`), so the parameterised rates are what payslips use.
+- Statutory columns on `salary_rules` were added in migration `0018`.
+- Date-aware EPF ceiling handling (₹15,000 before 2026-09-17 and ₹25,000 on or after 2026-09-17) was added in migration `0138` and `src/lib/epf-ceiling.ts`.
+- Org-wide state Professional Tax rules live in `pt_state_rules` (migration `0125`).

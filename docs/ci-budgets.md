@@ -1,65 +1,67 @@
-# CI Budgets and Performance Harness
+# CI bundle budgets
 
-This document defines the merge-blocking asset budgets and click-count action budgets enforced in continuous integration for CheckInDaily.
+Reference for the merge-blocking bundle checks enforced by `scripts/check-budgets.ts` (`bun run test:budgets`).
 
-## Ownership
+## Build layouts
 
-- **Owner**: Harness, Shell & Telemetry Engineer (Foundation Team)
-- **Harness Script**: `scripts/check-budgets.ts`
-- **CI Command**: `bun run test:budgets`
+`scripts/check-budgets.ts` checks `BUILD_LAYOUTS` in order and uses the first matching directory:
 
----
+| Preset                     | Assets directory               | Server manifest directory                |
+| -------------------------- | ------------------------------ | ---------------------------------------- |
+| Vercel (default in CI)     | `.vercel/output/static/assets` | `.vercel/output/functions/__server.func` |
+| `NITRO_PRESET=node-server` | `.output/public/assets`        | `.output/server`                         |
 
-## 1. Asset & Bundle Budgets (Merge-Blocking)
+Run the Vercel layout check locally with:
 
-Every production build (`bun run build`) puts client assets in `.vercel/output/static/assets` (or `.output/public/assets` with `NITRO_PRESET=node-server`). `bun run test:budgets` measures them and fails when a limit is passed or when there is no build to measure. The limits live in `PRODUCTION_BUDGETS` in the script:
+```bash
+VERCEL=1 bun run build
+bun run test:budgets
+```
 
-| Metric                               | Budget     | Measured 2026-12-28 |
-| ------------------------------------ | ---------- | ------------------- |
-| **Initial JS** (root route's script) | ≤ 321 KB   | 316.4 KB            |
-| **Other route and component chunks** | ≤ 180 KB   | 143.7 KB (AppShell) |
-| **Supabase and other vendor chunks** | ≤ 450 KB   | 212.5 KB            |
-| **Total JavaScript**                 | ≤ 2,200 KB | 2,004.1 KB          |
-| **Total CSS**                        | ≤ 250 KB   | 87.6 KB             |
+The command exits `1` if neither build directory exists.
 
-The initial JS limit started at 250 KB and was raised to 321 KB with the owner's approval on 2026-12-15.
+## Entry chunk resolution
 
-Any PR that exceeds any merge-blocking threshold fails CI and cannot be merged without explicit architectural optimization or budget approval.
+The script resolves the initial entry chunk from the TanStack Start server manifest (`_tanstack-start-manifest_v-*.mjs`) by reading the first `src: "/assets/*.js"` entry under `__root__: {`. It does not guess the entry chunk by filename. Missing manifests, missing `__root__` routes, or missing asset files fail the check.
 
----
+## Merge-blocking budgets (`PRODUCTION_BUDGETS`)
 
-## 2. Tightening Per Slice
+| Key                   | Limit (KB) | Scope and matching rule                                                              | Notes                                                                                                                                 |
+| --------------------- | ---------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxInitialJsKb`      | `321`      | Entry JS chunk resolved from `__root__` in `_tanstack-start-manifest_v-*.mjs`        | Original limit was `250`. Raised to `311.1` on 2026-11-09, then to `321` on 2026-12-15. Compared unrounded: `stat.size / 1024 > 321`. |
+| `maxCoreRouteChunkKb` | `180`      | Any JS chunk not matched by entry, vendor, `exceljs`, landing, or `KNOWN_EXCEPTIONS` | Original limit was `150`.                                                                                                             |
+| `maxVendorChunkKb`    | `450`      | Vendor chunks matching `dist-*`, `supabase-*`, or `xlsx-*`                           | Checked per file, rounded to one decimal (`sizeKb`).                                                                                  |
+| `maxExceljsChunkKb`   | `0`        | Any chunk matching `exceljs*`                                                        | Fails unconditionally. Workbook generation runs server-side (Ticket 19).                                                              |
+| `maxLandingChunkKb`   | `350`      | Public landing chunks matching `index-*` (when not the resolved entry chunk)         | Checked per file, rounded to one decimal (`sizeKb`).                                                                                  |
+| `maxTotalJsKb`        | `2200`     | Sum of all `.js` files in the assets directory                                       | Rounded to one decimal (`totalJsKb`).                                                                                                 |
+| `maxCssKb`            | `250`      | Sum of all `.css` files in the assets directory                                      | Rounded to one decimal (`totalCssKb`).                                                                                                |
 
-As the UX & Performance Overhaul proceeds through slices, budgets tighten to lock in performance gains:
+## Known chunk exceptions (`KNOWN_EXCEPTIONS`)
 
-1. **Slice 0 (Foundation)**:
-   - Establish CI budget harness and baseline thresholds.
-   - Non-blocking HealthGate and shell prefetching.
-   - Asset optimization: replace 320 KB header image with 8 KB display-appropriate asset; add immutable HTTP cache headers.
-2. **Slice 1 (Employee)**:
-   - Home and Attendance: One-action check-in, remove secondary panels from initial bootstrap.
-   - Tighten Home chunk target to ≤ 90 KB and Mark chunk target to ≤ 90 KB.
-3. **Slice 2 (Approver)**:
-   - Approvals batch-first queue with single-action deferred undo.
-   - Approvals chunk budget ≤ 80 KB.
-4. **Slice 3 (Report)**:
-   - Full-month virtualized spreadsheet with URL state and atomic writes.
-   - Report chunk budget ≤ 90 KB.
-5. **Slice 4 (Payroll + HR)**:
-   - Payroll wizard inline confirmation; statutory columns gated to server functions.
-   - Directory and offboarding chunks ≤ 80 KB.
+These per-chunk ceilings override `maxCoreRouteChunkKb` (`180` KB) so regressions still fail while tracking follow-up decomposition:
 
----
+| Name               | Pattern                               | `maxKb` | Ticket    |
+| ------------------ | ------------------------------------- | ------- | --------- |
+| `data.ts chunk`    | `/^data-[A-Za-z0-9_-]{8}\.js$/`       | `80`    | `PERF-02` |
+| `QueryState chunk` | `/^QueryState-[A-Za-z0-9_-]{8}\.js$/` | `190`   | `PERF-02` |
 
-## 3. Click-Count Budgets & Attachment Points
+## Click-count attachment points (informational only)
 
-Core user jobs must adhere to strict action-count ceilings. The following attachment points are measured across end-to-end user journeys:
+`CLICK_COUNT_ATTACHMENT_POINTS` in `scripts/check-budgets.ts` prints to stdout during `bun run test:budgets`. These entries are **not enforced** and do not fail CI.
 
-| Job                                 | Maximum Allowed Actions                                                                | Target Surface                                                                                                 | Measurement Attachment Points / Selectors                                                             |
-| ----------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Check-in**                        | 1 action                                                                               | Home (Me block)                                                                                                | `[data-testid='quick-punch-today']`, `[data-testid='btn-start-day']`                                  |
-| **Apply for leave**                 | ≤ 3 actions                                                                            | Home (Me block, `[data-testid='btn-apply-leave']`) opening the leave sheet                                     | Preset chips `[data-testid='leave-preset-chip']`, submit button `[data-testid='btn-submit-leave']`    |
-| **Approve one request**             | 1 action (+ 5s Undo)                                                                   | Approvals Queue; Home Team block links in via `/approvals?request=<id>` (`[data-testid='btn-review-request']`) | Keyboard `A` or `[data-testid='btn-approve-single']`                                                  |
-| **Fix missing attendance**          | ≤ 3 actions                                                                            | Attendance Calendar                                                                                            | Day cell `[data-testid='calendar-day-cell']`, code select `[data-testid='code-select']`               |
-| **Complete a payroll run**          | ≤ 5 actions (excl. blockers)                                                           | Payroll Wizard                                                                                                 | Create draft `[data-testid='btn-create-draft']`, finalize `[data-testid='btn-finalize-run']`          |
-| **Bulk mark unmarked team members** | ≤ 3 actions (open, select/confirm) with confirmation dialog listing who and which code | Home (Team block)                                                                                              | `[data-testid='btn-bulk-mark']`, `[data-testid='btn-confirm-bulk-mark']` (reason typed in the dialog) |
+| Job                    | Allowed actions | Listed selector in script                                             | Status in `src/` and `tests/`                                                                               |
+| ---------------------- | --------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Check-in               | `<= 1`          | `[data-testid='quick-punch-today'], [data-testid='btn-start-day']`    | Neither selector exists yet                                                                                 |
+| Apply for leave        | `<= 3`          | `[data-testid='leave-preset-chip'], [data-testid='btn-submit-leave']` | Neither selector exists yet; `btn-apply-leave` exists in `src/features/home/ScheduleRail.tsx`               |
+| Approve one request    | `<= 1`          | `[data-testid='btn-approve-single'], key: 'A'`                        | `btn-approve-single` does not exist yet; `btn-review-request` exists in `src/components/home/TeamBlock.tsx` |
+| Fix missing attendance | `<= 3`          | `[data-testid='calendar-day-cell'], [data-testid='code-select']`      | Neither selector exists yet                                                                                 |
+| Complete a payroll run | `<= 5`          | `[data-testid='btn-create-draft'], [data-testid='btn-finalize-run']`  | Neither selector exists yet                                                                                 |
+
+### Selectors present in `src/` but not in `CLICK_COUNT_ATTACHMENT_POINTS`
+
+- `btn-apply-leave` (`src/features/home/ScheduleRail.tsx`)
+- `btn-review-request` (`src/components/home/TeamBlock.tsx`)
+- `btn-bulk-mark` (`src/components/home/TeamBlock.tsx`)
+- `btn-confirm-bulk-mark` (`src/components/home/TeamBlock.tsx`)
+
+The "Bulk mark unmarked team members" flow is not listed in `CLICK_COUNT_ATTACHMENT_POINTS` in `scripts/check-budgets.ts`.

@@ -1,38 +1,39 @@
-# 0018: Configurable Week-Off Patterns and Implicit Payroll Auto-Credit
+# 0018: Configurable week-off patterns and implicit payroll credit
 
-To eliminate the operational requirement for employees or managers to manually record attendance on weekends and prevent false Loss of Pay (LOP) penalties during payroll generation, we decided to parameterize the recurring working-week schedule in `salary_rules` (org default + team overrides) and automatically credit scheduled week-offs during payroll calculations and calendar displays.
+We parameterized the recurring weekly schedule in `salary_rules` (organization default with team overrides) and auto-credited scheduled week-offs during payroll calculation and calendar rendering.
 
 ## Status
 
-Accepted
+Accepted (interacts with `0104_configurable_sandwich_rule.sql`)
 
 ## Context
 
-In the initial implementation, `WO` (Week Off) was seeded simply as an ordinary attendance status code in `attendance_codes`. There was no scheduled week-off logic:
+In the initial schema, `WO` (Week Off) was an ordinary attendance code in `attendance_codes` with no schedule logic:
 
 1. `scopedDays` in `payroll.functions.ts` counted every calendar date between an employee's period start and end date.
-2. While company holidays were auto-credited in memory via `codes.push("PH")`, no corresponding logic existed for week-offs.
-3. Unless an employee manually logged in on Saturday and Sunday to punch `WO`, or a manager retrospectively recorded 8 weekend entries per employee per month, all un-marked weekend days were automatically converted to Loss of Pay (LOP), docking up to 8 days of pay per month.
-4. Organizations and teams operate on different working cadences (e.g. corporate 5-day week, factory 6-day week, banking alternate 2nd/4th Saturdays).
+2. Company holidays were auto-credited in memory via `codes.push("PH")`, but week-offs were not.
+3. Unless an employee punched `WO` every weekend, or a manager backfilled weekend rows, unmarked weekend days became Loss of Pay (LOP).
+4. Teams follow different work weeks, such as a 5-day corporate week, a 6-day operations week, or alternate 2nd and 4th Saturdays.
 
-## Considered Options
+## Considered options
 
-1. **Manual Marking (Status Quo)**: Require employees or managers to manually mark week-offs. Rejected because it causes massive administrative friction, user dissatisfaction, and frequent payroll calculation errors.
-2. **Scheduled Materialization Cron**: Run a nightly background job to physically insert `WO` rows into `attendance_entries`. Rejected because it creates database table bloat (thousands of redundant rows each month), introduces points of failure if the cron job fails, and creates concurrency issues if an employee works on a weekend for comp-off.
-3. **Configurable Week-Off Pattern in Salary Rules with Implicit Auto-Credit**:
-   - Add `week_off_pattern` to `salary_rules` supporting standard presets (`five_day` [Sat/Sun], `six_day` [Sun only], `alternate_saturday` [2nd & 4th Sat + Sun]) and custom day-of-week bitmasks.
-   - Support organization defaults with sparse team-level overrides (e.g. General team is 5-day; Operations team is 6-day).
-   - Display scheduled week-offs as "Week Off" badges on calendar views (`/home`, `/mark`, `/report`) without requiring database entries.
-   - During payroll generation (`computePayslip`), dynamically credit scheduled week-offs that lack explicit attendance entries as `week_offs` (`codes.push("WO")`).
-   - If an employee actually punches attendance on a week-off (e.g. `P` or comp-off), the explicit entry takes precedence.
+1. **Manual marking.** Require employees or managers to mark week-offs. Rejected. It creates heavy manual work and payroll errors.
+2. **Scheduled materialization cron.** Insert `WO` rows into `attendance_entries` nightly. Rejected. It bloats the table, breaks if a job fails, and conflicts with weekend comp-off punches.
+3. **Configurable week-off pattern with implicit auto-credit.**
+   - Add `week_off_pattern` and `custom_week_off_days` to `salary_rules` with presets (`five_day` for Saturday and Sunday, `six_day` for Sunday, `alternate_saturday` for 2nd and 4th Saturdays plus Sunday) and custom day-of-week sets.
+   - Support an organization default with sparse team overrides.
+   - Show scheduled week-offs as **Week Off** badges on `/home`, `/mark`, and `/report` without inserting database rows.
+   - In `computePayslip`, credit unmarked scheduled week-offs as `WO` (`codes.push("WO")`).
+   - Treat explicit attendance entries on a scheduled week-off (such as `P` or comp-off) as taking precedence over the implicit credit.
 
 ## Consequences
 
-- Employees are not required to log in or record check-ins on non-working days.
-- Payroll generation correctly distinguishes between legitimate un-marked working day absences (LOP) and standard week-offs without manual backfill.
-- Teams with non-standard working weeks (such as 6-day work weeks) can configure their schedule without code changes.
+- Employees do not check in on non-working days.
+- Payroll distinguishes unmarked working-day absences (LOP) from scheduled week-offs without backfill rows.
+- Teams configure non-standard schedules without code changes.
+- When `leave_rules.sandwich_rule_enabled` is `true` (migration `0104_configurable_sandwich_rule.sql`), intervening week-offs and holidays between approved leave dates count as deducted leave days instead of paid rest days.
 
-## Implementation status (2026-09-29)
+## Implementation status
 
-- **Applied in:** migration 0018 (`week_off_pattern`, `custom_week_off_days`). From-scratch replay of migrations 0000 to 0059 succeeds (`tests/integration/apply-migrations.test.ts`). Whether it is applied in production is confirmed only by `scripts/verify-production.sql`.
-- **Verified by:** `isWeekOff` in `src/lib/payroll.ts`; the week-off patterns and the comp-off credit rule are exercised in `tests/unit/money-modules-coverage.test.ts`.
+- **Applied in:** migration `0018` (`week_off_pattern`, `custom_week_off_days`) and migration `0104_configurable_sandwich_rule.sql` (`leave_rules.sandwich_rule_enabled`).
+- **Verified by:** `isWeekOff` in `src/lib/payroll.ts` and tests in `tests/unit/money-modules-coverage.test.ts`.

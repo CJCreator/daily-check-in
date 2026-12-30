@@ -1,5 +1,3 @@
-/** Locations (WP 6.8): the offices a company runs. Pure helpers; the browser read query is in locations.queries.ts. */
-
 export type Location = {
   id: string;
   name: string;
@@ -9,14 +7,12 @@ export type Location = {
   active: boolean;
 };
 
-/** Upper-case, trimmed code as stored. */
 export function normalizeLocationCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
 export const LOCATION_CODE_PATTERN = /^[A-Z0-9_-]{1,20}$/;
 
-/** First problem with a location's fields, or null when they are acceptable. */
 export function validateLocationFields(input: {
   name: string;
   code: string;
@@ -29,7 +25,6 @@ export function validateLocationFields(input: {
   return null;
 }
 
-/** The location a bulk-upload row names by code (case-insensitive); the default office when blank. */
 export function resolveLocationByCode(
   code: string | null | undefined,
   locations: readonly Location[],
@@ -43,7 +38,6 @@ export function resolveLocationByCode(
   return { locationId: found.id };
 }
 
-/** Pick the default office: HO when present, else the first active location. */
 export function defaultLocation(
   locations: readonly Location[],
 ): Location | undefined {

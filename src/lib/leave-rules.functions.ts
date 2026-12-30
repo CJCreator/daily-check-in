@@ -31,8 +31,7 @@ type LeaveRule = {
 export const listLeaveRules = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    // F66: only Settings (HR-only) reads this today; require the same HR
-    // check as the neighbouring writes rather than any signed-in user.
+    // Require the same HR check as neighbouring writes.
     await requirePermission(
       context.supabase,
       "policies.manage",

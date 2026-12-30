@@ -9,7 +9,7 @@
  * - Granting or revoking Team Lead or Manager needs `roles.assign` OR `teams.manage` at org scope.
  * - Employee is held by everyone and cannot be revoked.
  * - Nobody can revoke their own Admin role, and the last active Admin cannot be revoked.
- * - The last active HR Admin cannot be revoked either. public.revoke_role_guarded refuses both (REM-016).
+ * - The last active HR Admin cannot be revoked either. public.revoke_role_guarded refuses both.
  * - Deactivated, archived, settled and alumni employees cannot be granted roles.
  */
 import type { PermissionKey } from "@/lib/permissions";
@@ -17,7 +17,6 @@ import { ROLE_LABEL, type Role } from "@/lib/roles";
 
 export type GrantAction = "grant" | "revoke";
 
-/** Permission keys the actor holds at org scope. Only the two this module cares about matter. */
 export type ActorPermissions = readonly PermissionKey[];
 
 export type RoleChangeCode =
@@ -41,7 +40,6 @@ type RoleChangeVerdict =
 
 export const MAX_REASON_LENGTH = 500;
 
-/** Roles whose changes need `roles.assign` and a reason. */
 const PRIVILEGED_ROLES: readonly Role[] = ["hr_admin", "admin"];
 
 export function isPrivilegedRole(role: Role): boolean {
@@ -52,7 +50,6 @@ export function reasonRequired(role: Role): boolean {
   return isPrivilegedRole(role);
 }
 
-/** The employee facts that decide whether a role can be granted. */
 export type EmployeeStanding = {
   active: boolean | null;
   is_archived?: boolean | null;
@@ -97,14 +94,12 @@ type RoleChangeInput = {
   targetUserId: string;
   targetRole: Role;
   reason?: string | null | undefined;
-  /** The target's standing; null when the employee record cannot be found. */
   targetEmployee: EmployeeStanding | null;
   /**
    * How many active people hold `targetRole` today, counting the target when they are active.
    * Only read for revokes of Admin and HR.
    */
   activeHolderCount?: number;
-  /** Whether the target is among those active holders. */
   targetHoldsRole?: boolean;
 };
 
@@ -112,7 +107,6 @@ function deny(code: RoleChangeCode, error: string): RoleChangeVerdict {
   return { ok: false, code, error };
 }
 
-/** The full rule set for one grant or revoke. */
 export function canGrantRole(input: RoleChangeInput): RoleChangeVerdict {
   const { action, targetRole } = input;
   const label = ROLE_LABEL[targetRole];
@@ -176,7 +170,6 @@ export function canGrantRole(input: RoleChangeInput): RoleChangeVerdict {
   return { ok: true, warnings };
 }
 
-/** True when the target is an active holder and nobody else active holds the role. */
 function lastActiveHolder(input: RoleChangeInput): boolean {
   if (!isEmployeeActive(input.targetEmployee)) return false;
   if (input.targetHoldsRole === false) return false;
@@ -188,13 +181,10 @@ export const WARNING_TEXT: Record<RoleChangeWarning, string> = {
     "This is the last active HR Admin. Grant HR Admin to someone else first.",
 };
 
-/** Normalised reason for storage: trimmed and capped, or null when empty. */
 export function cleanReason(reason: string | null | undefined): string | null {
   const text = (reason ?? "").trim();
   return text ? text.slice(0, MAX_REASON_LENGTH) : null;
 }
-
-/* ------------------------------------------------------------- manager teams */
 
 type ManagerTeamVerdict = { ok: true } | { ok: false; error: string };
 
@@ -230,7 +220,6 @@ export function canAssignManagerTeam({
   return { ok: true };
 }
 
-/** Audit actions this feature writes, shared with the history reader. */
 export const GRANT_AUDIT_ACTIONS = [
   "role_granted",
   "role_revoked",

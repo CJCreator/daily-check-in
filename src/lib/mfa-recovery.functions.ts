@@ -14,7 +14,6 @@ import { fields, parseInput } from "@/lib/validation";
 /** Same text as FEATURE_NOT_READY_PREFIX in mfa-recovery.server.ts and payroll.server.ts. */
 export const FEATURE_NOT_READY_PREFIX = "FEATURE_NOT_READY:";
 
-/** True when a server function refused because its database update is not applied yet. */
 export function isFeatureNotReady(error: unknown): boolean {
   const message =
     error instanceof Error
@@ -25,7 +24,6 @@ export function isFeatureNotReady(error: unknown): boolean {
   return message.startsWith(FEATURE_NOT_READY_PREFIX);
 }
 
-/** The plain-English part of a FEATURE_NOT_READY message, without the prefix. */
 export function featureNotReadyText(error: unknown): string {
   const message =
     error instanceof Error
@@ -59,7 +57,6 @@ export const generateMfaBackupCodes = createServerFn({ method: "POST" })
     );
   });
 
-/** How many unused backup codes the signed-in person has. */
 export const mfaBackupCodesRemaining = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -73,10 +70,8 @@ export const mfaBackupCodesRemaining = createServerFn({ method: "POST" })
   });
 
 /**
- * For a person signed in with their password who lost their authenticator app: spends one
- * backup code and removes their authenticator app. That signs them out everywhere; the screen
- * should sign out locally and send them to sign in and set up again. No two-step gate here:
- * it exists for people who can't pass one.
+ * Spends one backup code and removes the caller's TOTP factor. Intentionally skips
+ * the two-step gate because it exists for users locked out of their authenticator.
  */
 export const redeemMfaBackupCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

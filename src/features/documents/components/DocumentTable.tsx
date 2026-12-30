@@ -100,7 +100,6 @@ export function DocumentTable({
   );
 }
 
-/** The table from tablet width up; stacked cards on phones. */
 export function DocumentList(props: DocumentListProps) {
   const {
     documents,

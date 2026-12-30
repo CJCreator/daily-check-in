@@ -25,7 +25,7 @@
  * pay runs out: PF, ESI, PT, TDS, other. The stored PF, ESI, PT and TDS are what was actually
  * taken (see capDeductionsInOrder).
  *
- * One-Time Earnings (CONTEXT.md, migration 0122) sit outside Gross:
+ * One-Time Earnings (migration 0122) sit outside Gross:
  *   Net              = Gross + one-time credits - one-time deductions - Total Deductions
  *                      (+ reimbursements, added by the server)
  * Credits are taxable (they raise the TDS projection) but are NOT PF, ESI or PT wages, so the
@@ -174,7 +174,7 @@ export const DEFAULT_RULE: RuleParams = {
   rounding_threshold_minutes: 15,
 };
 
-/** F23: attendance-code Payroll Treatment, snapshotted at run creation. */
+/** Attendance-code Payroll Treatment, snapshotted at run creation. */
 type SnapshotCodeTreatment = {
   codeId: string;
   shortCode: string;
@@ -182,7 +182,7 @@ type SnapshotCodeTreatment = {
   weight: number | null;
 };
 
-/** F23: the `leave_rules` row shape needed to reproduce a run's leave math. */
+/** The `leave_rules` row shape needed to reproduce a run's leave math. */
 type SnapshotLeaveRule = {
   codeId: string;
   teamId: string | null;
@@ -192,7 +192,7 @@ type SnapshotLeaveRule = {
 };
 
 /**
- * F23: company profile fields the payslip PDF renders, snapshotted at run
+ * Company profile fields the payslip PDF renders, snapshotted at run
  * creation so a later Settings edit (e.g. a relabeled deduction) never
  * changes an already-created run's payslips.
  */
@@ -223,11 +223,11 @@ export type RuleSnapshot = {
    * Older snapshots leave it out, so their PF keeps the ceiling they were calculated with.
    */
   pfCeilingByDate?: boolean;
-  /** F23: attendance-code treatments as configured when the run was created. */
+  /** Attendance-code treatments as configured when the run was created. */
   codeTreatments?: SnapshotCodeTreatment[];
-  /** F23: leave rules (per code/team) as configured when the run was created. */
+  /** Leave rules (per code/team) as configured when the run was created. */
   leaveRules?: SnapshotLeaveRule[];
-  /** F23: company profile fields the payslip PDF uses, as of run creation. */
+  /** Company profile fields the payslip PDF uses, as of run creation. */
   companyProfile?: SnapshotCompanyProfile | null;
 };
 
@@ -374,14 +374,13 @@ export function buildSnapshot(rules: SalaryRule[]): RuleSnapshot {
   const teams: Record<string, RuleParams> = {};
   for (const rule of rules) {
     if (rule.team_id) {
-      // Team rules inherit missing fields from org!
       teams[rule.team_id] = toParams(rule, org);
     }
   }
   return { org, teams, pfCeilingByDate: true };
 }
 
-/** F23: build the code-treatments slice of `rule_snapshot` from `attendance_codes` rows. */
+/** Build the code-treatments slice of `rule_snapshot` from `attendance_codes` rows. */
 export function buildCodeTreatmentsSnapshot(
   rows: {
     id: string;
@@ -401,7 +400,7 @@ export function buildCodeTreatmentsSnapshot(
   }));
 }
 
-/** F23: build the leave-rules slice of `rule_snapshot` from `leave_rules` rows. */
+/** Build the leave-rules slice of `rule_snapshot` from `leave_rules` rows. */
 export function buildLeaveRulesSnapshot(
   rows: {
     code_id: string;
@@ -423,7 +422,7 @@ export function buildLeaveRulesSnapshot(
   }));
 }
 
-/** F23: build the company-profile slice of `rule_snapshot` from a `company_profile` row. */
+/** Build the company-profile slice of `rule_snapshot` from a `company_profile` row. */
 export function buildCompanyProfileSnapshot(
   row: Record<string, unknown> | null | undefined,
 ): SnapshotCompanyProfile | null {
@@ -659,9 +658,7 @@ export type PayslipBreakdown = {
   pt_needs_fixing_reason?: string | null | undefined;
 };
 
-/* ------------------------------------------------ one-time earnings */
-
-/** Kinds of One-Time Earning / Payroll Adjustment line (CONTEXT.md). */
+/** Kinds of One-Time Earning / Payroll Adjustment line. */
 export const ONE_TIME_LINE_KINDS = [
   "bonus",
   "arrears",
@@ -792,7 +789,6 @@ export function resolveSalarySubPeriods(args: {
     ];
   }
 
-  // Filter records that started on or before periodEnd
   const validRecords = salaryHistory
     .filter((r) => r.effective_from <= periodEnd)
     .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
@@ -807,7 +803,6 @@ export function resolveSalarySubPeriods(args: {
     ];
   }
 
-  // Find salary effective at periodStart (latest record with effective_from <= periodStart)
   const atStartRecords = validRecords.filter(
     (r) => r.effective_from <= periodStart,
   );
@@ -816,7 +811,6 @@ export function resolveSalarySubPeriods(args: {
     ? Number(lastAtStart.base_salary)
     : defaultBaseSalary;
 
-  // Mid-period revisions are strictly after periodStart and on/before periodEnd
   const midRevisions = validRecords.filter(
     (r) => r.effective_from > periodStart && r.effective_from <= periodEnd,
   );
@@ -831,7 +825,6 @@ export function resolveSalarySubPeriods(args: {
     ];
   }
 
-  // Helper to get previous day (YYYY-MM-DD) in UTC
   const prevDay = (isoDate: string): string => {
     const d = new Date(isoDate + "T00:00:00Z");
     d.setUTCDate(d.getUTCDate() - 1);
@@ -856,7 +849,6 @@ export function resolveSalarySubPeriods(args: {
     currentSalary = Number(rev.base_salary);
   }
 
-  // Final sub-period up to periodEnd
   if (currentStart <= periodEnd) {
     subPeriods.push({
       startDate: currentStart,
@@ -883,9 +875,8 @@ type DeductionsOverride = {
   itemized_deductions?: CustomDeductionItem[];
 };
 
-/** Casual-leave-category weight used per short code in the period (L1). */
 /**
- * Leave charged against the allowance per code, from the dated attendance slots (bug 6): a
+ * Leave charged against the allowance per code, from the dated attendance slots: a
  * half-day slot weighs at most 0.5, the same rule as leaveSlotWeight in leave-balance.server.ts
  * and the day-weight sums below. Entries that are not leave (present, PH, WO) weigh nothing.
  */
@@ -986,11 +977,11 @@ export function computePayslip(input: {
   scopedDays: number;
   baseSalary: number;
   rule: RuleParams;
-  /** Balance going into the period, used for codes without their own entry below (L1). */
+  /** Balance going into the period, used for codes without their own entry below. */
   availableLeaveBalance?: number;
   /**
    * Balance going into the period per leave code (short code). When given, each leave
-   * code is checked against its own balance (L1), not the Casual Leave pool.
+   * code is checked against its own balance, not the Casual Leave pool.
    */
   leaveAvailableByCode?: Record<string, number>;
   isPfEligible?: boolean;
@@ -1012,13 +1003,13 @@ export function computePayslip(input: {
   monthlyTds?: number;
   manualDeductions?: DeductionsOverride;
   deductions?: number;
-  /** Configured Payroll Treatment (category + day weight) per short code (F1). */
+  /** Configured Payroll Treatment (category + day weight) per short code. */
   codeTreatmentMap?: CodeTreatmentMap;
   /**
    * Whether the employee's scope covers the full calendar length of the
    * period (no mid-period join/exit). When true, a full-attendance month
    * always pays the full base salary regardless of the period's length
-   * (28–31 days) — decision D1. When omitted, inferred from scopedDays vs.
+   * (28–31 days). When omitted, inferred from scopedDays vs.
    * the configured standard days (kept for callers/tests that don't pass it).
    */
   fullPeriod?: boolean;
@@ -1088,7 +1079,7 @@ export function computePayslip(input: {
 }): PayslipBreakdown & { summary: Summary } {
   const rule = toParams(input.rule);
   const summary = summarize(input.approvedCodes, input.codeTreatmentMap);
-  // Bug 6: with dated slots, a half-day leave counts 0.5 against the allowance, not 1.
+  // With dated slots, a half-day leave counts 0.5 against the allowance, not 1.
   const hasDatedSlots = Boolean(
     input.datedAttendance && input.datedAttendance.length > 0,
   );
@@ -1117,7 +1108,7 @@ export function computePayslip(input: {
     divisor = Math.max(1, rule.standard_days_per_period);
   }
 
-  // Decision D1: a full calendar month always pays the full base salary,
+  // A full calendar month always pays the full base salary,
   // whatever its length (28–31 days). Proration only applies when the
   // employee's scope within the period is shorter than the period's own
   // calendar length — i.e. a mid-period joiner or leaver.
@@ -1137,7 +1128,6 @@ export function computePayslip(input: {
         ? input.calendarDaysInPeriod
         : Math.max(1, rule.standard_days_per_period);
 
-    // Calculate total weighted base salary for the month
     const weightedBaseSalary = round2(
       input.salarySubPeriods.reduce((acc, sp) => {
         const calDays = dayCount(sp.startDate, sp.endDate);
@@ -1145,7 +1135,6 @@ export function computePayslip(input: {
       }, 0),
     );
 
-    // Determine excess casual leave attribution across dates
     const clAllowance =
       input.availableLeaveBalance !== undefined
         ? input.availableLeaveBalance
@@ -1197,7 +1186,6 @@ export function computePayslip(input: {
       }
     }
 
-    // Determine late arrivals LOP attribution across dates
     const lateThreshold = Math.max(1, rule.late_arrivals_per_lop);
     const lateEntries = (input.datedAttendance ?? [])
       .filter((e) => summarize([e.code], input.codeTreatmentMap).late > 0)
@@ -1359,14 +1347,13 @@ export function computePayslip(input: {
       round2(input.scopedDays - markedWeight + otherWeight),
     );
 
-    // Use cumulative leave balance if available, otherwise monthly rule allowance
     const clAllowance =
       input.availableLeaveBalance !== undefined
         ? input.availableLeaveBalance
         : rule.cl_monthly_allowance;
     let casualExcess: number;
     if (input.leaveAvailableByCode) {
-      // L1: each leave code is charged only against its own balance.
+      // Each leave code is charged only against its own balance.
       let excess = 0;
       for (const [code, used] of casualUsedByCode) {
         const allowance = input.leaveAvailableByCode[code] ?? clAllowance;
@@ -1387,13 +1374,10 @@ export function computePayslip(input: {
     const perDay = baseSalary / Math.max(1, divisor);
 
     if (!isFullPeriod) {
-      // Mid-period join / exit proration:
       earnedBaseSalary = round2(perDay * payable);
     } else if (lossOfPay === 0) {
-      // Full period worked with zero loss of pay clamps exactly to base salary:
       earnedBaseSalary = baseSalary;
     } else {
-      // Full period with loss of pay: dock per-day rate per LOP day, floored at 0:
       earnedBaseSalary = Math.max(0, round2(baseSalary - perDay * lossOfPay));
     }
   }
@@ -1417,7 +1401,6 @@ export function computePayslip(input: {
       ? round2((baseSalary / 208) * otMultiplier * overtimeHours)
       : 0;
 
-  // Adds Overtime Allowance to Gross Pay
   const gross = round2(earnedBaseSalary + overtimeAllowance);
 
   // Statutory asymmetry: Overtime Allowance is excluded from Basic Wages for EPF calculations.
@@ -1573,7 +1556,7 @@ export function computePayslip(input: {
     }
   }
 
-  // F6: net pay may not go negative. Clamp total deductions to gross as a
+  // Net pay may not go negative. Clamp total deductions to gross as a
   // last line of defence; the primary guard rejects an over-gross deduction
   // at the point it is entered (setPayslipDeduction).
   // With One-Time Earnings the ceiling is gross plus credits (TDS on a large bonus can be above
@@ -1661,7 +1644,7 @@ export type Payslip = PayslipBreakdown & {
   pdf_url: string | null;
   created_at: string;
   manual_deductions?: Record<string, unknown> | null;
-  /** WP 6.7: approved claims paid on top of gross; already included in net_pay. */
+  /** Approved claims paid on top of gross; already included in net_pay. */
   reimbursements?: number;
   reimbursement_items?: Array<{
     claim_id: string;
@@ -1749,7 +1732,7 @@ export function formatMoney(value: number): string {
 }
 
 /**
- * F50: the Casual Leave balance a run should charge excess against is the
+ * The Casual Leave balance a run should charge excess against is the
  * balance "as of the run's period end" — opening + accrual, minus
  * consumption dated on or before `period_end` — never the employee's
  * whole-year `used_days` total, which also includes leave approved for a

@@ -38,11 +38,9 @@ import {
 import { BankDetailChangesPanel } from "./BankDetailChangesPanel";
 import { ASSIGNEE_ROLES, type Draft } from "./types";
 
-/** Plain dropdowns keep the form light; 44px tall on phones like every other input. */
 const SELECT_CLASS =
   "h-9 w-full rounded-md border bg-background px-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 max-md:h-11";
 
-/** A labelled group of fields, so a long form reads as a few short steps. */
 function FormSection({
   id,
   title,
@@ -357,7 +355,7 @@ export function EmployeeEditDialog({
                     <legend className="text-sm font-medium leading-none">
                       Roles
                     </legend>
-                    {/* D6: a person may hold several roles at once. Changes are
+                    {/* A person may hold several roles at once. Changes are
                     applied on Save through the guarded role-assignment path;
                     HR-level changes ask for a reason. Employee is the base
                     role everyone holds, so it always shows as held. */}

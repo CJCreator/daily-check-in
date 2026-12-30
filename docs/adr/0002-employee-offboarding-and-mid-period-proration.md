@@ -1,24 +1,25 @@
-# 0002: Employee Offboarding and Mid-Period Pro-ration
+# 0002: Employee offboarding and mid-period proration
 
-To accurately pay departing employees without creating ghost payroll blockers, we decided to record an `exit_date` on the `employees` record, bound payroll `scopedDays` between `max(join_date, period_start)` and `min(exit_date, period_end)`, settle final pay through the standard monthly payroll run, and automatically cancel or reject outstanding leave requests upon offboarding.
+We record `exit_date` on `employees`, bound `scopedDays` between `max(join_date, period_start)` and `min(exit_date, period_end)`, and cancel or reject pending leave requests when an employee exits.
 
 ## Status
 
-Accepted
+Accepted (partially superseded by ADR 0022)
 
 ## Context
 
-The system previously pro-rated payable days for joiners using `join_date`, but had no concept of an `exit_date` or employee departure. If an employee was marked inactive (`active = false`), they were completely omitted from payroll runs by `scopeEmployees`, forfeiting their earned wages for that month. If left active, all dates following departure were penalized as unapproved absence (Loss of Pay). Furthermore, unresolved leave requests left by departing employees blocked entire payroll runs.
+Previously, payroll prorated joiners using `join_date` but did not track `exit_date`. Marking a departing employee inactive (`active = false`) excluded them from `scopeEmployees` and dropped their earned wages for the month. Leaving them active turned post-exit days into unapproved Loss of Pay. Unresolved leave requests also blocked payroll runs.
 
-## Considered Options
+## Considered options
 
-1. **Dedicated Off-Cycle Final Settlement (FnF) runs**: A separate workflow and run type for single-employee settlements outside regular payroll. Rejected for phase 1 to avoid duplicating calculation engines and payroll approval states.
-2. **Manual HR overrides on standard runs**: Relying on HR to manually override Loss of Pay and pending leave blockers for leavers. Rejected because it is error-prone, risks wage compliance violations, and requires recurring manual intervention.
-3. **Formal `exit_date` bounded scoping with auto-cleanup**: Include leavers in the regular monthly payroll run scoped strictly up to their `exit_date`, while auto-clearing pending requests at offboarding time.
+1. **Dedicated off-cycle Final Settlement (FnF) runs**: Build a separate single-employee settlement workflow outside regular payroll. Rejected in phase 1 to avoid duplicating calculation engines and approval states.
+2. **Manual HR overrides on standard runs**: Rely on HR to adjust Loss of Pay and pending leave blockers by hand. Rejected because manual overrides are error-prone and create wage compliance risk.
+3. **Bounded `exit_date` scoping with request cleanup**: Include departing employees in the regular monthly run through `exit_date` and clear pending requests at offboarding.
 
 ## Consequences
 
-- `employees` table requires an `exit_date: string | null` column.
-- `scopeEmployees` will include active employees as well as inactive employees whose `exit_date >= run.period_start`.
-- `calculatePayrollRun` calculates `scopedDays` bounded by `exit_date`.
-- Offboarding an employee triggers an automated cleanup: withdrawing future leave requests and rejecting pending requests prior to exit.
+- `employees` includes `exit_date: string | null`.
+- `scopeEmployees` includes active employees and inactive employees whose `exit_date >= run.period_start`.
+- `calculatePayrollRun` bounds `scopedDays` by `exit_date`.
+- Offboarding withdraws future leave requests and rejects pending requests prior to exit.
+- ADR 0022 reversed the phase-1 rejection of off-cycle FnF runs. The system now supports dedicated settlements with `fnf_settlements` and `offboarding_status`.

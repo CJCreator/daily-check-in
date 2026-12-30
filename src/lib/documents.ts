@@ -1,5 +1,3 @@
-/** Pure rules for employee documents: file validation, storage paths and expiry windows. */
-
 import { addDaysIso } from "@/lib/timezone";
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
@@ -138,7 +136,6 @@ export function reminderWindowFor(
   return ascending.find((w) => daysLeft <= w) ?? null;
 }
 
-/** Last day (inclusive) a document can expire on and still be listed as expiring soon. */
 export function expiringUntil(today: string, days = EXPIRY_SOON_DAYS): string {
   return addDaysIso(today, days);
 }

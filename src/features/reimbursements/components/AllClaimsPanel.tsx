@@ -21,7 +21,6 @@ import { CLAIM_STATUS_LABEL, CLAIM_STATUSES } from "@/lib/reimbursements";
 
 const ALL = "all";
 
-/** HR view: every claim, filtered by status and employee name. */
 export function AllClaimsPanel() {
   const [status, setStatus] = useState(ALL);
   const [search, setSearch] = useState("");

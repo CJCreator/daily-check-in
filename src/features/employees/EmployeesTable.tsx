@@ -63,7 +63,7 @@ const PENDING_EXIT = new Set([
 const DEFAULT_ROW_HEIGHT = 48;
 
 /**
- * UIS-11: rows are read-only. Team and roles are edited in the Edit dialog
+ * Rows are read-only. Team and roles are edited in the Edit dialog
  * and applied on an explicit save; Offboard lives in the row's overflow menu
  * so a destructive link is not one click away on every row.
  */

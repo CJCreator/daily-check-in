@@ -1,5 +1,5 @@
 /**
- * UIS-11: pure count/format helpers for the People & Teams directory. The table,
+ * Pure count/format helpers for the People & Teams directory. The table,
  * the Edit dialog and the page header render these; nothing here touches React
  * or the network, so the unit tests can pin the exact strings and rules.
  */
@@ -10,11 +10,8 @@ import { hasRole, ROLE_LABEL, type Role } from "@/lib/roles";
 import { ASSIGNEE_ROLES } from "./types";
 
 type DirectorySummary = {
-  /** Active people in the directory. */
   members: number;
-  /** Distinct existing teams that at least one active person belongs to. */
   teams: number;
-  /** Active people with no team (or a team that no longer exists). */
   noTeam: number;
 };
 
@@ -50,7 +47,6 @@ export function formatDirectorySummary(summary: DirectorySummary): string {
   return summary.noTeam > 0 ? `${head} · ${summary.noTeam} with no team` : head;
 }
 
-/** Team cell text: the team's name, or "No team" when unset or unknown. */
 export function formatTeamName(
   teamId: string | null | undefined,
   teamById: ReadonlyMap<string, string>,
@@ -82,14 +78,12 @@ export function formatJoinDate(iso: string | null | undefined): string {
   return formatDateIst(iso) || iso;
 }
 
-/** Why the Notify action is disabled, or null when it is usable. */
 export function notifyDisabledReason(selectedCount: number): string | null {
   return selectedCount > 0
     ? null
     : "Select people in the table to notify them.";
 }
 
-/** Whether a role shows as held in the Edit dialog. Employee always does. */
 export function roleShownChecked(
   role: Role,
   roles: readonly Role[] | null | undefined,
@@ -136,7 +130,6 @@ export function roleToggleDisabledReason({
   role: Role;
   checked: boolean;
   hasUser: boolean;
-  /** True when this person is the only active HR Admin. */
   soleHrAdmin: boolean;
 }): string | null {
   if (role === "admin") return "Admin is granted from Roles & access.";

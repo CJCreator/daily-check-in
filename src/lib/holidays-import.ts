@@ -1,8 +1,6 @@
 /**
- * F20: pure row-mapping logic for the holidays bulk-import, pulled out of
- * the route component so the date-parsing fix (avoid a UTC round-trip that
- * shifts an Excel date cell by a day) is unit-testable without a DOM or a
- * spreadsheet harness. The rows come from parseHolidayUploadFile (REM-017).
+ * Pure row mapping for holiday bulk import. Dates come from `parseHolidayUploadFile`
+ * as `yyyy-mm-dd` strings to avoid UTC round-trips shifting Excel date cells by a day.
  */
 export type ParsedHolidayRow = {
   holiday_date: string;
@@ -35,14 +33,7 @@ export function parseHolidayImportRow(
 
   if (!nameVal || !dateVal) return null;
 
-  // A spreadsheet library can hand back Date objects at local midnight for
-  // the calendar date it read. Reading those back with .toISOString()
-  // (UTC) can shift the date by one day depending on the browser's/xlsx
-  // parse options' local timezone. Use the local calendar fields instead
-  // so the imported date matches what's in the file. The route calls
-  // the server reader (REM-017), which returns a date cell as its own
-  // "yyyy-mm-dd" string, so in practice dateVal already arrives as text — the
-  // Date branch here is defensive for any other caller.
+  // Spreadsheet parsers can yield Date objects at local midnight; use local fields so .toISOString() never shifts the day.
   let formattedDate = "";
   if (dateVal instanceof Date) {
     formattedDate = formatLocalDate(dateVal);

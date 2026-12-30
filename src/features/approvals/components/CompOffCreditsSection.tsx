@@ -13,7 +13,6 @@ interface CompOffCreditsSectionProps {
   approveCreditAct: ApprovalsActions["approveCreditAct"];
 }
 
-/** HR-only list of comp-off credits waiting for approval. */
 export function CompOffCreditsSection({
   creditsQuery,
   nameById,

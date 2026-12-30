@@ -24,7 +24,7 @@ import { employeesQuery, leaveBalancesQuery } from "@/lib/data";
 import { updateLeaveBalance } from "@/lib/leave-balance.functions";
 import { getCurrentYearInIst } from "@/lib/timezone";
 
-/** Leave balance adjustments (moved from System Health, behavior unchanged: a reason is required). */
+/** Leave balance adjustments (a reason is required). */
 export function LeaveBalancesPanel({
   onDirtyChange,
 }: {
@@ -229,7 +229,6 @@ export function LeaveBalancesPanel({
         </QueryState>
       </div>
 
-      {/* Edit Balance Dialog */}
       <Dialog
         open={!!editBalance}
         onOpenChange={(open) => !open && setEditBalance(null)}

@@ -97,7 +97,6 @@ export function HrWorkHoursDashboard() {
     "managed",
   );
 
-  // Build the complete grouped data model
   const dashboard = useMemo(() => {
     return buildDailyHoursDashboard({
       date,
@@ -163,7 +162,7 @@ export function HrWorkHoursDashboard() {
   }
 
   function stepDate(days: number) {
-    // F67: use IST-safe addDaysIso instead of d.toISOString().slice(0, 10)
+    // Use IST-safe addDaysIso instead of d.toISOString().slice(0, 10).
     const iso = addDaysIso(date, days);
     const today = getTodayInIst();
     if (iso <= today) {
@@ -201,7 +200,6 @@ export function HrWorkHoursDashboard() {
     }
   }
 
-  // Filtering employees
   const matchesFilter = useCallback(
     (rec: EmployeeDayRecord) => {
       if (departmentFilter !== "all" && rec.department !== departmentFilter) {
@@ -226,7 +224,6 @@ export function HrWorkHoursDashboard() {
     [departmentFilter, teamFilter, statusFilter, searchQuery],
   );
 
-  // Filtered department rollups
   const filteredDepartments = useMemo(() => {
     return dashboard.departments
       .map((dept) => {
@@ -248,7 +245,6 @@ export function HrWorkHoursDashboard() {
       .filter((dept) => dept.teams.length > 0);
   }, [dashboard, matchesFilter]);
 
-  // Flat employee list for flat mode
   const filteredFlatEmployees = useMemo(() => {
     return dashboard.allEmployees.filter(matchesFilter);
   }, [dashboard, matchesFilter]);

@@ -76,7 +76,6 @@ export async function creditCompOffForSession(
   });
 }
 
-/** Statuses that mean the person is expected at work today. */
 const PRESENT_CODES = new Set(["P", "WFH", "OD"]);
 
 /**
@@ -151,9 +150,8 @@ async function autoCheckOutSession(
   const breakTotal = derived.breakMinutes;
   const workedMinutes = derived.netMinutes;
 
-  // Unconfirmed Day (CONTEXT.md): the day is neither paid nor docked until the manager confirms
-  // it. It is no longer downgraded to INC (a silent half-day). The attendance
-  // entry is left as it is; payroll refuses to finalize while the flag is still set.
+  // Unconfirmed Day: the day is neither paid nor docked until the manager confirms it. The
+  // attendance entry is left as it is; payroll refuses to finalize while the flag is still set.
   // `is_missing_punch` exists since migration 0049, so this works before and after 0132.
   const { error: closeErr } = await db
     .from("work_sessions")
@@ -187,16 +185,14 @@ export type UnconfirmedDay = {
 type ConfirmUnconfirmedDayInput = {
   sessionId: string;
   outcome: UnconfirmedOutcome;
-  /** HH:MM in IST. Only for "worked"; defaults to the recorded check-in. */
+  /** Only for "worked"; defaults to the recorded check-in. */
   checkInTime: string | null;
-  /** HH:MM in IST. Required for "worked". */
   checkOutTime: string | null;
   note: string | null;
 };
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Checks the raw input from the browser. Throws a plain-English error. */
 export function parseConfirmUnconfirmedDayInput(
   input: unknown,
 ): ConfirmUnconfirmedDayInput {
@@ -260,8 +256,8 @@ export function confirmedTimes(params: {
 }
 
 /**
- * Who may confirm an Unconfirmed Day (CONTEXT.md: the manager confirms): only someone with
- * attendance.correct over the employee (their manager or HR). Never the employee themself.
+ * Who may confirm an Unconfirmed Day: only someone with attendance.correct over the employee
+ * (their manager or HR). Never the employee themself.
  */
 export function confirmUnconfirmedDayError(params: {
   found: boolean;
@@ -282,7 +278,6 @@ export function confirmUnconfirmedDayError(params: {
   return null;
 }
 
-/** "3 Nov 2026" for a calendar date (IST). */
 export function formatIstDay(date: string): string {
   return new Intl.DateTimeFormat("en-IN", {
     day: "numeric",
@@ -292,7 +287,6 @@ export function formatIstDay(date: string): string {
   }).format(new Date(`${date}T12:00:00+05:30`));
 }
 
-/** The payroll finalize refusal while Unconfirmed Days are still open in the period. */
 export function unconfirmedDaysFinalizeError(
   days: { employeeName: string; date: string }[],
 ): string | null {
@@ -310,7 +304,6 @@ export function unconfirmedDaysFinalizeError(
   return `${sorted.length} Unconfirmed ${noun} confirming in this period: ${shown.join(", ")}${more}. These people forgot to check out, so it is not yet known how the day counts. Ask each person's manager to confirm the day in Approvals, recalculate the run, then finalize.`;
 }
 
-/** Open Unconfirmed Days for these employees in the date range (inclusive). */
 export async function loadOpenUnconfirmedDays(
   db: Db,
   employeeIds: string[],
@@ -333,7 +326,6 @@ export async function loadOpenUnconfirmedDays(
   }));
 }
 
-/** The person's manager(s): the reporting manager, else the team's managers and lead. */
 async function managerUserIds(
   db: Db,
   person: {
@@ -429,8 +421,8 @@ async function callerEmployeeId(
 }
 
 /**
- * Open Unconfirmed Days the signed-in user may confirm: their own, and those of people whose
- * attendance they may correct (attendance.correct over the employee).
+ * Open Unconfirmed Days the signed-in user may confirm: those of people whose attendance they
+ * may correct (attendance.correct over the employee), excluding their own days.
  */
 export async function listUnconfirmedDaysCore(
   context: UnconfirmedContext,
@@ -740,7 +732,6 @@ export function planAttendanceOutcome(
   return { kind: "insert", codeId: absent.id };
 }
 
-/** Reads the day's entries and the codes, and plans the change. Writes nothing. */
 export async function loadAttendancePlan(
   db: Db,
   employeeId: string,
@@ -767,7 +758,6 @@ export async function loadAttendancePlan(
   );
 }
 
-/** Writes the plan. Throws when the write fails. */
 export async function applyAttendancePlan(
   db: Db,
   employeeId: string,
@@ -982,7 +972,7 @@ export async function sweepWorkSessions(
   sessionsTotal = closing.total;
   noticesUnsent = closing.noticesFailed;
 
-  // WP 6.8: a holiday for every location ends the run here; a location's own holiday
+  // A holiday for every location ends the run here; a location's own holiday
   // skips only the people at that location (below).
   const { data: holidayRows, error: holidayError } = await db
     .from("company_holidays")
@@ -1127,7 +1117,6 @@ export async function sweepWorkSessions(
 
     const session = sessionMap.get(key);
 
-    // Scheduled week-off and no session logged: skip reminders
     const empRule = ruleFor(snapshot, person.team_id ?? null);
     if (
       !session &&
@@ -1139,7 +1128,6 @@ export async function sweepWorkSessions(
     const start = istInstant(date, startShift);
     const end = shiftEndFor(date, startShift, endShift);
 
-    // On approved leave (anything that is not a present-at-work code) → skip entirely.
     const entry = entryByEmployee.get(person.id);
     const shortCode = entry ? codeById.get(entry.code_id) : undefined;
     const onLeave = !!shortCode && !PRESENT_CODES.has(shortCode);

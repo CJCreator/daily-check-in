@@ -1,5 +1,5 @@
 /**
- * Previous Employer Income (Form 12B, CONTEXT.md): the salary and TDS a mid-year joiner already
+ * Previous Employer Income (Form 12B): the salary and TDS a mid-year joiner already
  * had from earlier employers in the same financial year. HR only.
  *
  * Seeing a record needs salary.view and saving one needs salary.edit, both company-wide. The
@@ -28,10 +28,6 @@ export const PREVIOUS_EMPLOYER_EDIT_DENIED =
 
 type DbError = Parameters<typeof import("@/lib/user-message").dbError>[0];
 
-/**
- * The previous-employer table is not in the generated Database types until migration 0126 is
- * applied, so the production dependencies query it through this narrow shape.
- */
 type PostgrestResult<T> = { data: T | null; error: DbError };
 type FilterBuilder = {
   eq(column: string, value: string): FilterBuilder;
@@ -67,7 +63,6 @@ export type PreviousEmployerView = {
   employeeId: string;
   employeeName: string;
   financialYear: string;
-  /** False when HR has not recorded anything for this employee and year. */
   recorded: boolean;
   /** False before migration 0126: the card then says saving is not available yet. */
   available: boolean;
@@ -84,7 +79,6 @@ type SavePreviousEmployerInput = {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Checks the form values and returns them tidied, or throws a plain-English message. */
 export function validatePreviousEmployerInput(
   input: unknown,
 ): SavePreviousEmployerInput {

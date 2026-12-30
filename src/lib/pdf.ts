@@ -1,7 +1,3 @@
-/**
- * Shared PDF types (client and server).
- */
-
 export type PdfLine =
   | {
       kind: "text";

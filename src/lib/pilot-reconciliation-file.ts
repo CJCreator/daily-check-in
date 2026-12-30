@@ -1,7 +1,3 @@
-/**
- * Reads the current process's CSV for pilot reconciliation. Pure: text in, rows and problems out.
- */
-
 import { parseCsvText } from "@/lib/balances-import";
 
 export type ProcessFileRow = {
@@ -17,7 +13,6 @@ export type ProcessFileRow = {
 
 export type ProcessFileParse = {
   rows: ProcessFileRow[];
-  /** Problems that stop a row (or the whole file) from being used. */
   errors: string[];
 };
 
@@ -51,7 +46,7 @@ function parseNumber(raw: string): number | null | "invalid" {
   return Number(cleaned);
 }
 
-/** Reads the current process's CSV. Never throws; problems are returned in `errors`. */
+/** Never throws; problems are returned in `errors`. */
 export function parseProcessFile(text: string): ProcessFileParse {
   const records = parseCsvText(text);
   const errors: string[] = [];

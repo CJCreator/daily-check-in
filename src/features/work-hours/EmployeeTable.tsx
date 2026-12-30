@@ -11,10 +11,6 @@ import type {
 } from "@/lib/departments";
 import { formatMinutes, istClock, shortTime } from "@/lib/worktime";
 
-// -----------------------------------------------------------------------------
-// Helper Table Component for Employees
-// -----------------------------------------------------------------------------
-
 const DEFAULT_ROW_HEIGHT = 44;
 
 export function EmployeeTable({

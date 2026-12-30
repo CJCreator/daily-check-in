@@ -1,5 +1,5 @@
 /**
- * Server functions for One-Time Earnings and Payroll Adjustments (CONTEXT.md). The bodies live in
+ * Server functions for One-Time Earnings and Payroll Adjustments. The bodies live in
  * src/lib/payroll-lines.server.ts; these wrappers only check the input shape and pass the
  * production dependencies (service role, critical audit). Payroll permission is checked there.
  */

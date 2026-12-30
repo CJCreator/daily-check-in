@@ -39,10 +39,6 @@ type DailyWorkSummary = {
   minutesByDate?: Record<string, number> | undefined;
 };
 
-/**
- * Derives aggregate daily work across split sessions.
- * Accurately aggregates gross minutes, break minutes, and net minutes capped at daily max.
- */
 export function deriveDailyWorkSessions(
   sessions: WorkSession[],
   breaks: WorkBreak[] = [],
@@ -126,10 +122,6 @@ export function deriveDailyWorkSessions(
   };
 }
 
-/**
- * Checks whether starting day collides with an approved leave request for today.
- * Requires explicit user confirmation if an approved leave is present.
- */
 export function checkLeaveCollision(
   activeLeave: {
     id?: string;
@@ -158,9 +150,6 @@ export function checkLeaveCollision(
   };
 }
 
-/**
- * Resolves whether starting day in WFH mode requires manager approval based on attendance code configuration.
- */
 export function resolveStartDayMode(
   code: {
     id?: string;
@@ -188,9 +177,6 @@ export function resolveStartDayMode(
   };
 }
 
-/**
- * Determines whether auto-checkout notification banner should be shown.
- */
 export function shouldShowAutoCheckoutNotice(
   sessions: { auto_checked_out?: boolean }[] = [],
 ): boolean {
@@ -198,11 +184,8 @@ export function shouldShowAutoCheckoutNotice(
 }
 
 /**
- * The "Me" part of Home in one read (migration 0156, `home_bootstrap`).
- *
- * The function returns the same rows the individual reads return, and they are seeded into the
- * cache under those reads' own query keys. It must change whenever one of those reads selects
- * different columns, or sorts or filters differently; keep the SQL and the reads in step.
+ * Single-read Home "Me" payload (`home_bootstrap`, migration 0156). Must stay in step
+ * with the individual Home queries' selected columns, filters, and sort orders.
  */
 type HomeBootstrap = {
   employee_id: string | null;
@@ -216,7 +199,6 @@ type HomeBootstrap = {
   codes: AttendanceCode[];
 };
 
-/** The one RPC call, the part of the Supabase client this module uses. */
 export type HomeBootstrapClient = {
   rpc(
     fn: "home_bootstrap",
@@ -233,11 +215,8 @@ const homeBootstrapKey = (employeeId: string, today: string) =>
   ["home-bootstrap", employeeId, today] as const;
 
 /**
- * Loads the bootstrap and seeds the cache under the individual reads' keys. Each key that already
- * has data is kept: a check-in may have written it while this was in flight.
- *
- * Returns false, seeding nothing, when the function is not deployed yet, answers for another
- * employee, or was invalidated by a write while in flight (its rows may be older). The page then runs its own reads as it did before. Any other error is thrown.
+ * Seeds individual Home query keys from `home_bootstrap`, preserving keys that already have data.
+ * Returns false (seeding nothing) if undeployed, mismatched viewer, or invalidated mid-flight.
  */
 export async function loadHomeBootstrap(
   client: HomeBootstrapClient,
@@ -303,14 +282,7 @@ export function homeBootstrapQuery(
 ) {
   return queryOptions({
     queryKey: homeBootstrapKey(employeeId, today),
-    queryFn: () =>
-      loadHomeBootstrap(
-        // The function is not in the generated database types yet (migration 0156).
-        supabase as unknown as HomeBootstrapClient,
-        queryClient,
-        employeeId,
-        today,
-      ),
+    queryFn: () => loadHomeBootstrap(supabase, queryClient, employeeId, today),
     staleTime: Infinity,
     retry: false,
   });

@@ -139,7 +139,7 @@ export function useEmployeeMutations({
 
   const saveEmployee = useMutation({
     mutationFn: async (d: Draft) => {
-      // UIS-11: a team move goes through the guarded assignTeam path (audited,
+      // A team move goes through the guarded assignTeam path (audited,
       // and it clears the lead of a team the person leaves), so the profile
       // write keeps the stored team and the move follows it.
       const teamChange = pendingTeamChange(d);
@@ -180,7 +180,7 @@ export function useEmployeeMutations({
       };
       const saved = await saveEmployeeServer({ data: payload });
       if (teamChange) await assignTeamServer({ data: teamChange });
-      // UIS-11: roles are edited in the same dialog and applied on explicit
+      // Roles are edited in the same dialog and applied on explicit
       // save, after the profile write succeeds.
       const warnings = await applyRoleChanges(d);
       return { saved, warnings };
@@ -262,11 +262,8 @@ export function useEmployeeMutations({
     onError: (e: unknown) => toastError(e, "Could not update the department."),
   });
 
-  // F93/F18: team lead (here) and team reassignment (in saveEmployee) go
-  // through HR-checked, audited server functions — this used to be a raw
-  // `teams`/`employees` write straight from the browser with no validation at
-  // all (any employee could be named lead of any team; team reassignment had
-  // no server-side check).
+  // Team lead (here) and team reassignment (in saveEmployee) go through HR-checked, audited
+  // server functions.
   const setTeamLead = useMutation({
     mutationFn: async ({
       teamId,

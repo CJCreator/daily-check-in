@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 /**
- * Secure Document Link (CONTEXT.md). Public: a former employee has no sign-in.
+ * Secure Document Link. Public: a former employee has no sign-in.
  *
  * GET  shows a confirm page. The token sits in the URL fragment, which browsers never send to the
  *      server, so it never reaches request logs. GET never uses the link, so mail scanners that

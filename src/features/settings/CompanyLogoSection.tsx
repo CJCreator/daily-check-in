@@ -18,7 +18,6 @@ export function CompanyLogoSection({
   handleRemoveLogo,
 }: { profileDraft: CompanyProfile; isHr: boolean } & LogoState) {
   return (
-    // F104: Company Logo Management (HR Only)
     <div className="border-t pt-4 space-y-3">
       <div>
         <h3 className="text-xs font-semibold text-foreground">Company Logo</h3>
@@ -31,7 +30,6 @@ export function CompanyLogoSection({
 
       {isHr ? (
         <div className="space-y-4">
-          {/* Upload / Drag & Drop area */}
           <div
             onDragOver={(e) => {
               e.preventDefault();

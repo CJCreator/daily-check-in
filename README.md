@@ -1,146 +1,92 @@
 # CheckInDaily
 
-Enterprise-grade Human Resource Management System (HRMS), granular timekeeping platform, configurable multi-stage leave approval engine, and statutory Indian payroll processing system.
+CheckInDaily manages employee attendance, leave approvals, offboarding, and statutory Indian payroll. It uses TanStack Start (React 19, Vite 8) and Supabase Postgres.
 
-Built on **TanStack Start v1 (React 19, Vite)** and **Supabase PostgreSQL**, CheckInDaily guarantees mathematical determinism, verifiability, and zero unauthenticated data leaks.
+If you are a coding agent, read [AGENTS.md](AGENTS.md) first.
 
----
+## Architecture
 
-## Key Architecture & Features
+- **Timekeeping and attendance**: clock-in and clock-out punches, break tracking, configurable attendance codes, lockouts, and loss-of-pay deductions.
+- **Leave approvals**: multi-stage workflows, configurable leave types, monthly accrual, calendar year rollover, and comp-off expiry.
+- **Statutory Indian payroll**: EPF, ESI, Professional Tax (PT), and TDS calculations across old and new tax regimes, with immutable published runs and payslips.
+- **Offboarding and Full and Final settlement**: departmental exit checkpoints, gratuity, leave encashment, settlement payslips, and Alumni Vault access.
+- **Database-enforced security**: Postgres Row-Level Security (RLS), column grants, `SECURITY DEFINER` functions, and deterministic TypeScript and SQL calculations.
 
-### 1. Granular Timekeeping & Attendance
+## Prerequisites
 
-- Deterministic work sessions, granular clock-in / clock-out punches, and break tracking.
-- Configurable attendance codes (Present, Week Off, Paid Holiday, Comp Leave, On Duty, WFH, Late Arrival).
-- Attendance lockouts, loss-of-pay (LOP) deductions, and monthly attendance reconciliation.
+- [Bun](https://bun.sh) 1.3.8
+- Node.js 20 or later
+- A Supabase project (local CLI or hosted cloud)
 
-### 2. Multi-Stage Leave & Approval Engine
+## Setup
 
-- Hierarchical approvals (Direct Manager -> Department Head -> HR Admin).
-- Configurable leave types (Earned Leave, Sick Leave, Casual Leave, Comp Off).
-- Cumulative leave accrual, calendar year rollover rules, and earned comp-off validity tracking.
-
-### 3. Statutory Indian Payroll & Tax Engine
-
-- Compliant calculations for EPF, ESI, Professional Tax (PT), and Tax Deducted at Source (TDS).
-- Dual tax regimes (Old vs. New Regime) with declaration forms and verification workflows.
-- Post-publish immutability: payroll runs freeze salary rules into immutable snapshots.
-- Automated payslip generation with customizable letterhead and organization profile.
-
-### 4. Employee Offboarding & Full & Final (FnF) Settlement
-
-- Complete exit lifecycle: resignation/termination, multi-departmental clearance checkpoints.
-- Statutory gratuity calculations, leave encashment, and synthesized settlement payslips.
-- Post-exit Alumni Vault for secure, immutable access to service certificates and tax forms.
-
-### 5. Enterprise Security & Determinism
-
-- **Zero-AI Determinism**: All business logic, wage math, and statutory withholdings run as pure, deterministic TypeScript and SQL functions.
-- **Database-Enforced Security**: PostgreSQL Row-Level Security (RLS), column-level access controls, and `SECURITY DEFINER` stored procedures ensure zero data leaks.
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- [Bun](https://bun.sh) (v1.3.8 pinned runtime)
-- Node.js 20+ (for tooling compatibility)
-- A Supabase project (local CLI or hosted cloud instance)
-
-### Installation & Environment Setup
-
-1. **Clone the repository:**
+1. Clone the repository and enter the folder:
 
    ```sh
    git clone <this-repository-url>
    cd daily-check-in
    ```
 
-2. **Install dependencies:**
+2. Install dependencies:
 
    ```sh
    bun install --frozen-lockfile
    ```
 
-3. **Configure environment variables:**
-   Copy `.env.example` to `.env` and fill in your Supabase credentials:
+3. Copy `.env.example` to `.env`:
 
    ```sh
    cp .env.example .env
    ```
 
-   Ensure the following key variables are configured in `.env`:
-   - `SUPABASE_URL` and `VITE_SUPABASE_URL`: Your Supabase API URL.
-   - `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY`: Anon/public API key.
-   - `SUPABASE_SERVICE_ROLE_KEY`: Service role secret key (server-only).
-   - `DATABASE_URL`: Direct PostgreSQL connection string for migrations and seeding.
-   - `CRON_SECRET`: Secret token for invoking automated cron routes.
+4. Set these variables in `.env`:
 
-4. **Start the development server:**
+   - `SUPABASE_URL` and `VITE_SUPABASE_URL`: Supabase API URL
+   - `SUPABASE_PUBLISHABLE_KEY` and `VITE_SUPABASE_PUBLISHABLE_KEY`: public publishable key
+   - `SUPABASE_SERVICE_ROLE_KEY`: server-only service role key
+   - `DATABASE_URL`: direct Postgres connection string for migrations and seeding
+   - `CRON_SECRET`: secret token for `/api/public/cron/*` routes
+
+5. Start the development server:
+
    ```sh
    bun run dev
    ```
 
----
+## Core commands
 
-## Testing & Verification
+| Task                                         | Command                   |
+| -------------------------------------------- | ------------------------- |
+| Start development server                     | `bun run dev`             |
+| Build for production                         | `bun run build`           |
+| Lint code                                    | `bun run lint`            |
+| Type-check app                               | `bun run typecheck`       |
+| Type-check tests                             | `bun run typecheck:tests` |
+| Format code                                  | `bun run format`          |
+| Run unit tests                               | `bun run test:unit`       |
+| Run performance tests                        | `bun run test:perf`       |
+| Run unit, integration, and performance tests | `bun run test`            |
+| Check bundle budgets                         | `bun run test:budgets`    |
 
-```sh
-# Run unit test suite
-bun test tests/unit
+## Seed commands
 
-# Run full test suite (unit, integration, perf)
-bun run test
-
-# Type checking
-bun run typecheck
-bun run typecheck:tests
-
-# Linting & Formatting
-bun run lint
-bun run format
-
-# Asset budgets verification
-bun run test:budgets
-```
-
----
-
-## Enterprise Demonstration & Seed Data
-
-To populate the application with a realistic 26-member organization hierarchy, Indian-market salary structures, leave rules, and 2026 holiday calendars:
+Populate a database with sample organization data, salary structures, leave rules, and holidays:
 
 ```sh
-# Run the seed engine
 bun run seed
-
-# Run verification suite (11 automated integrity checks)
 bun run seed:verify
-
-# Rollback demo data safely
 bun run seed:rollback
 ```
 
-For complete documentation on credentials, personas, statutory salary breakdown, leave workflows, and guided demo walkthroughs, see [SEEDED-ONBOARDING-GUIDE.md](docs/SEEDED-ONBOARDING-GUIDE.md).
-
-For comprehensive product architecture and domain specifications, see [docs/PRODUCT-GUIDE.md](docs/PRODUCT-GUIDE.md) and [docs/PROJECT-DOCUMENTATION.md](docs/PROJECT-DOCUMENTATION.md).
-
----
-
 ## Deployment
 
-- **App:** Vercel. Every push to `main` deploys to production; other branches get preview URLs.
-  Server functions run in `sin1` (Singapore), next to the database (`vite.config.ts`).
-  Production environment variables live in the Vercel project settings (`vercel env ls`).
-- **Database:** Supabase (ap-southeast-1). Schema changes are SQL files in `drizzle/migrations`.
-  Apply them to production from your machine, after checking what will run:
+- **Application**: Vercel deploys every push to `main` to production and creates preview URLs for other branches. Server functions run in `sin1` (configured in `vite.config.ts`).
+- **Database**: Supabase runs in `ap-southeast-1`. Apply migrations in `drizzle/migrations/` by hand with `bun run db:migrate:prod`. The script reads `DATABASE_URL` from `.env.production` and records SHA-256 hashes in `drizzle.__drizzle_migrations`.
+- **Scheduled jobs**: Supabase `pg_cron` calls 11 `/api/public/cron/*` routes using `public.app_config` (`app_base_url`). Keep `app_base_url` set to the production URL.
 
-  ```sh
-  bun run db:migrate:prod   # reads DATABASE_URL from .env.production
-  ```
+## Documentation
 
-  The script records each applied file in `drizzle.__drizzle_migrations` and skips the
-  historical sync duplicates listed in `scripts/migrate-supabase.ts`.
-- **Scheduled jobs:** Supabase `pg_cron` calls `/api/public/cron/*` on the app. It reads the app
-  address from `public.app_config` (`app_base_url`), so keep that set to the production URL.
+- [AGENTS.md](AGENTS.md): rules and verification workflow for coding agents
+- [docs/onboarding/ONBOARDING.md](docs/onboarding/ONBOARDING.md): repository onboarding guide
+- [docs/adr/README.md](docs/adr/README.md): architecture decision record index
+- [docs/runbooks/local-e2e.md](docs/runbooks/local-e2e.md): local end-to-end test setup

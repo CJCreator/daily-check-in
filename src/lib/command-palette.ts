@@ -48,17 +48,11 @@ export const DESTRUCTIVE_KEYWORDS = [
   "remove employee",
 ];
 
-/**
- * Checks whether an action name constitutes a forbidden destructive action.
- */
 export function isDestructiveAction(label: string): boolean {
   const lower = label.toLowerCase();
   return DESTRUCTIVE_KEYWORDS.some((kw) => lower.includes(kw));
 }
 
-/**
- * Strips compensation fields from employee search results for non-HR viewers.
- */
 export function sanitizePersonForViewer(
   person: ScopedPerson,
   isHr: boolean,
@@ -138,7 +132,6 @@ export function getAllowedActionsForRoles(
 
   const actions: PaletteAction[] = [];
 
-  // Safe daily actions
   if (holdsAtLeast(roles, "attendance.mark", "self")) {
     actions.push({
       id: "start-day",
@@ -203,7 +196,6 @@ export function getAllowedActionsForRoles(
     });
   }
 
-  // Safety filter: double check no destructive actions exist
   return actions.filter((act) => !isDestructiveAction(act.label));
 }
 
@@ -216,9 +208,6 @@ type ScopedSearchParams = {
   payrollRuns?: Array<{ id: string; month: string; status: string }>;
 };
 
-/**
- * Searches across people (sanitized), personal requests, payslips, and HR payroll runs.
- */
 export function executeScopedSearch({
   query,
   roles,

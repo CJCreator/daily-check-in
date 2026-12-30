@@ -9,18 +9,10 @@ import type { Database, Json } from "@/integrations/supabase/types";
  */
 
 export const MIN_PASSWORD_LENGTH = 8;
-export const HR_ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes (NFR-3.2)
+export const HR_ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 export const PRIVILEGED_IDLE_TIMEOUT_MS = HR_ADMIN_IDLE_TIMEOUT_MS; // backward-compat alias
-export const MANAGER_IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes for Manager / Team Lead
+export const MANAGER_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 
-/**
- * Validates password against enterprise complexity requirements:
- * - At least 8 characters
- * - At least 1 uppercase letter
- * - At least 1 lowercase letter
- * - At least 1 number
- * - At least 1 special character
- */
 export function validatePasswordComplexity(password: string): {
   valid: boolean;
   error?: string;
@@ -59,14 +51,6 @@ export function validatePasswordComplexity(password: string): {
   return { valid: true };
 }
 
-// F5: logPiiAccess/getRecentPiiAccessLogs used to buffer PII-access records
-// in a plain in-memory array. On a serverless/edge runtime that array is
-// discarded between invocations (or never shared across instances), and
-// nothing in the codebase actually called either function — PII access was
-// effectively never logged. PII access is now recorded through
-// recordAuditLog directly (see listStatutoryDetails, listBaseSalaries),
-// which durably writes to public.audit_logs.
-
 export type AuditLogInput = {
   actorUserId: string;
   action: string;
@@ -80,12 +64,9 @@ export type AuditLogInput = {
 /**
  * Persists an audit log entry to public.audit_logs for statutory compliance and forensic tracking.
  *
- * F5: the Supabase client resolves a failed insert as `{ error }` — it does
- * not throw. The previous version only wrapped the call in try/catch and
- * never looked at `error`, so a failed audit write (e.g. refused by RLS)
- * vanished silently instead of surfacing anywhere. Pass `critical: true`
- * for a write whose own audit trail must exist (statutory PII reads,
- * privileged writes) to make a failed log write fail the request itself.
+ * The Supabase client resolves a failed insert as `{ error }` rather than throwing, so callers
+ * whose audit trail must exist (statutory PII reads, privileged writes) pass `critical: true`
+ * to fail the request when the log write fails.
  */
 export async function recordAuditLog(
   db: SupabaseClient<Database>,
@@ -106,7 +87,7 @@ export async function recordAuditLog(
     if (error) {
       console.error("Failed to persist audit log:", error.message);
       if (options?.critical) {
-        throw new Error(`Could not record audit log: ${error.message}`);
+        throw new Error("Could not record audit log.");
       }
     }
   } catch (err) {
@@ -172,10 +153,8 @@ export function sanitizeRedirectUrl(
     );
   }
 
-  // F4: this throw used to live *inside* the try/catch below, so its own
-  // catch {} swallowed it — an evil origin with APP_URL correctly set
-  // still passed sanitization. Parsing APP_URL stays wrapped (it's
-  // attacker-independent env input); the actual security decision never is.
+  // Keep the origin check throw outside try/catch so it can never be swallowed;
+  // only parsing APP_URL is wrapped.
   const appUrl = process.env["APP_URL"];
   const isProduction = process.env["NODE_ENV"] === "production";
   let allowedOrigin: string | null = null;
@@ -196,10 +175,7 @@ export function sanitizeRedirectUrl(
     return parsed.toString();
   }
 
-  // F4: in production, APP_URL must be configured — failing open onto
-  // whatever Host header (or no header at all) the caller supplied let any
-  // origin through (and a literal "Host: localhost" header bypassed the
-  // check entirely, trivial for an attacker to send).
+  // In production APP_URL is mandatory so callers cannot spoof origins via the Host header.
   if (isProduction) {
     throw new Error(
       "APP_URL must be configured to validate redirect destinations.",

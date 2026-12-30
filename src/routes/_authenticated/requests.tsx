@@ -101,7 +101,7 @@ function RequestsPage() {
     [userId],
   );
   const { data: codes = [] } = useQuery(codesQuery);
-  // UIS-03: "Your leave balance" is the signed-in employee's rows only, not every row HR can read.
+  // "Your leave balance" is the signed-in employee's rows only, not every row HR can read.
   const { data: balances = [] } = useQuery(myLeaveBalancesQuery(employeeId));
   const { data: employees = [] } = useQuery(employeesQuery);
   const { data: compOffCredits = [] } = useQuery({
@@ -259,7 +259,6 @@ function RequestsPage() {
 
   const today = getTodayInIst();
 
-  /** History, withdraw, undo and cancel buttons for one grouped application. */
   const renderActions = (
     group: LeaveRequestGroup<RequestWithEvents>,
     range: string,
@@ -324,7 +323,7 @@ function RequestsPage() {
     );
   };
 
-  // Latest handlers for the mount-only effect below.
+  // Latest handlers for the replay/beforeunload effect below.
   const lifecycleRef = useRef({
     replay: () => {},
     flush: () => {},
@@ -602,7 +601,6 @@ function RequestsPage() {
         }
       />
 
-      {/* Audit History Modal */}
       <Dialog
         open={!!activeHistory}
         onOpenChange={(open) => !open && setActiveHistory(null)}

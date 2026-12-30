@@ -170,7 +170,6 @@ function checkFitsOnePage(text: string) {
     );
 }
 
-/** Renders the filled text for the preview. */
 export async function previewLetterText(
   db: AdminClient,
   input: LetterInput,
@@ -185,7 +184,6 @@ export async function previewLetterText(
   };
 }
 
-/** Draws the letter on the company letterhead (logo, name, address), one A4 page. */
 export async function buildLetterPdf(args: {
   type: LetterType;
   letterNumber: string;
@@ -319,9 +317,9 @@ export async function issueLetter(
       .select("id")
       .single();
     if (error || !row)
-      throw new Error(
-        `Could not record the letter: ${error?.message ?? "unknown error"}`,
-      );
+      throw error
+        ? dbError(error, "Could not record the letter.")
+        : new Error("Could not record the letter.");
     letterId = row.id;
 
     const { recordAuditLog } = await import("@/lib/security");

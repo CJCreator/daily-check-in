@@ -1,9 +1,4 @@
-/**
- * What an employee has left of each leave type this year, for the advisory line on the request screen.
- *
- * A request beyond the balance is still accepted; payroll converts the excess to loss of pay. So this only
- * informs, it never blocks.
- */
+/** Advisory balance summary only; payroll converts any excess to loss of pay. */
 
 type BalanceRow = {
   employee_id?: string | null;
@@ -20,7 +15,6 @@ export type LeaveBalanceLine = {
   codeId: string;
   label: string;
   daysLeft: number;
-  /** Days taken beyond what was earned; payroll treats these as loss of pay. */
   overBy: number;
   state: "available" | "used_up" | "over";
 };
@@ -56,9 +50,8 @@ export function summarizeLeaveBalances(
 }
 
 /**
- * The viewer's own net days (carried forward plus accrued minus used) for one leave type in one year.
- * Rows belonging to other employees are ignored, since HR can read everyone's balances under RLS.
- * Returns 0 when the viewer has no row for that type. Negative means over-drawn.
+ * Viewer's own net days for one code/year. Filters by employee id because HR
+ * can read everyone's balances under RLS. Negative means over-drawn.
  */
 export function ownLeaveBalanceDays(
   balances: BalanceRow[],

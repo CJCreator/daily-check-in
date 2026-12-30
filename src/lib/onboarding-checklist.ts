@@ -1,5 +1,5 @@
 /**
- * Pure rules for the onboarding checklist and probation (WP 6.5). All dates are calendar dates
+ * Pure rules for the onboarding checklist and probation. All dates are calendar dates
  * (YYYY-MM-DD, India Standard Time): they are computed from the parts, never through a local-time
  * Date, so the answer does not depend on the machine's timezone. "Today" comes from getTodayInIst().
  */
@@ -110,7 +110,6 @@ export function probationReminderMessage(
   return `${who} probation ends on ${endDate}. Please plan the review and confirm or extend it.`;
 }
 
-/** Whether a pending task is past its due date. */
 export function isTaskOverdue(
   task: { status: TaskStatus; due_on: string },
   today: string,
@@ -132,7 +131,6 @@ export function pickReviewerUserIds(input: {
   return input.hrUserIds;
 }
 
-/** Narrows an unknown value to a task status. */
 export function isTaskStatus(value: unknown): value is TaskStatus {
   return (TASK_STATUSES as readonly string[]).includes(value as string);
 }

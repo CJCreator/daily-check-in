@@ -17,7 +17,6 @@ const MONTH_NAMES = [
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
-/** A month key in YYYY-MM form. */
 export function monthKey(date: Date): string {
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}`;
 }
@@ -28,7 +27,6 @@ export function currentMonthKey(): string {
 
 const MONTH_KEY_PATTERN = /^(\d{4})-(\d{2})$/;
 
-/** True only for a real YYYY-MM month (01-12). */
 export function isValidMonthKey(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = MONTH_KEY_PATTERN.exec(value);
@@ -37,12 +35,11 @@ export function isValidMonthKey(value: unknown): value is string {
   return month >= 1 && month <= 12;
 }
 
-/** Route search helper: a valid month key, or undefined so the caller falls back to the current month. */
 export function sanitizeMonthParam(value: unknown): string | undefined {
   return isValidMonthKey(value) ? value : undefined;
 }
 
-/** F65: the last *completed* month — the sensible default for a payroll run picker. */
+/** The last *completed* month — the sensible default for a payroll run picker. */
 export function previousMonthKey(): string {
   return shiftMonth(currentMonthKey(), -1);
 }
@@ -53,7 +50,6 @@ export function monthStart(key: string): Date {
   return new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1);
 }
 
-/** The last millisecond of the month. */
 export function monthEnd(key: string): Date {
   const start = monthStart(key);
   return new Date(

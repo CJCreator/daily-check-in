@@ -4,7 +4,7 @@ import { cronRoute } from "@/lib/cron-job.server";
 
 /**
  * Daily offboarding sweep: moves people whose last working day has arrived from `notice_period`
- * to `clearance_pending` (audit B9). The date is IST, not server UTC (ADR-0009).
+ * to `clearance_pending`. The date is IST, not server UTC (ADR-0009).
  */
 export const Route = createFileRoute("/api/public/cron/offboarding-advance")({
   server: {

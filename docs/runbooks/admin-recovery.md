@@ -1,76 +1,80 @@
-# Runbook: First Admin, Emergency Admin Recovery & Zero-Admin Break-Glass
+# First admin, emergency admin recovery, and break-glass access
 
-## Overview
+This runbook covers three operational procedures:
 
-This runbook covers two procedures that both end with `scripts/grant-admin.ts`:
+1. Create the first admin in a fresh environment where `user_roles` is empty.
+2. Restore admin access when all active HR admins are locked out, deactivated, or removed.
+3. Reset Two-Step Sign-In when an HR admin or admin loses their authenticator app.
 
-1. **Creating the first admin of a fresh environment** (empty `user_roles`).
-2. **Emergency recovery** when all active HR Administrators have been deactivated, locked out, or removed from the organization.
+CheckInDaily enforces a zero-admin guardrail in the application and API layers. You cannot deactivate or downgrade the last active HR admin through the app. Use `scripts/grant-admin.ts` only during initial environment setup or break-glass incidents.
 
-The CheckInDaily enforces a **Zero-Admin Guardrail** at the application and API layers, forbidding the deactivation or role downgrading of the last active HR Administrator. However, in break-glass incidents or disaster recovery scenarios, direct CLI intervention may be needed.
+There is no self-service sign-up and no first-user bootstrap (migration `0115_remove_signup_bootstrap.sql`). `/auth` provides only sign-in and password reset. `signup_open()` always returns `false`.
 
-There is **no self-service sign-up** and **no first-user bootstrap** (migration `0115_remove_signup_bootstrap.sql`, ISS-17). `/auth` offers only sign-in and password reset. The `handle_new_user()` trigger on `auth.users` never grants a role: it links a new auth account to the employee record with the same email (case-insensitive) and refuses any account without one ("Sign-ups are closed"). `signup_open()` always returns `false`. So the first person to reach `/auth` on a fresh environment can no longer make themselves HR admin; the first admin is created deliberately, with the steps below.
+The `handle_new_user()` trigger on `auth.users` (`drizzle/migrations/0115_remove_signup_bootstrap.sql:36-59`) never grants a role. It allows a new auth user only when one of these conditions holds:
 
----
+- A `pending`, unlinked (`user_id IS NULL`) row exists in `public.employees` with the same email (case-insensitive). The trigger links that row to `NEW.id` and never re-points a row linked to another auth user.
+- A row in `public.employees` already carries `user_id = NEW.id` (for a seeded or administratively provisioned account).
+
+Any other sign-up fails with `Sign-ups are closed. Ask your administrator to create your account.`
 
 ## Prerequisites
 
-1. Access to the production host or server terminal with [Bun](https://bun.sh) installed.
-2. Production credentials with `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` available in `.env` or system environment.
-3. For a fresh environment only: access to the Supabase project as its owner (Dashboard SQL editor and Authentication, or `psql` as the database owner).
+- Terminal access with [Bun](https://bun.sh) installed.
+- `SUPABASE_URL` (or `VITE_SUPABASE_URL`) and `SUPABASE_SERVICE_ROLE_KEY` exported in your shell or `.env`.
+- For fresh environment setup and authenticator resets: owner access to the Supabase project (Dashboard SQL Editor and Authentication, or `psql` as the database owner).
 
----
+## Create the first admin of a fresh environment
 
-## Creating the First Admin of a Fresh Environment
+Use this procedure when `public.user_roles` is empty, such as immediately after applying migrations to a new project.
 
-Use this when the environment has no roles at all (for example right after the migrations are applied to a new project). Nobody can sign in to onboard anyone yet, so the first admin is provisioned by the operator.
+### 1. Create the employee record
 
-### 1. Create the person's employee record
-
-As the database owner (Supabase Dashboard > SQL editor, or `psql`), insert a pending employee record with the person's work email:
+Run this SQL as the database owner in Supabase Dashboard > **SQL Editor**, or with `psql`:
 
 ```sql
 INSERT INTO public.employees (name, email, status)
 VALUES ('<Full name>', '<work-email>', 'pending');
 ```
 
-The record must exist **before** the auth account: without it the `auth.users` trigger refuses the account with "Sign-ups are closed".
+Create the employee record before the auth account. Without a `pending`, unlinked row matching the email, `handle_new_user()` rejects the new auth user.
 
-### 2. Create the auth account for that email
+### 2. Create the auth account
 
-In Supabase Dashboard > Authentication > Users, use **Invite user** (preferred: the person sets their own password through the invitation link at `/set-password`) or **Add user** with the same email. The trigger links the new account to the employee record by email. It grants no role.
+Open Supabase Dashboard > **Authentication** > **Users**. Select **Invite user** (preferred, because the person sets a password at `/set-password`) or **Add user** with the same email.
 
-### 3. Grant the admin role
+The trigger claims the `pending`, unlinked employee record by email. It grants no role.
+
+### 3. Grant admin roles
+
+Run the grant script:
 
 ```bash
 bun scripts/grant-admin.ts <work-email>
 ```
 
-The script finds the auth account, assigns `hr_admin` and confirms the linked employee record is active (see "Verify Execution Output" below). `hr_admin` holds `roles.assign`, so this person can grant every further role (including `admin`) from the Roles and access screen; every other employee is then onboarded through the app, which creates their record, sends the invitation and assigns their role.
+The script always grants both `admin` and `hr_admin` (`BREAK_GLASS_ROLES`), using `ON CONFLICT DO NOTHING`. It also verifies whether the linked employee record is active. Because `hr_admin` holds `roles.assign`, this user can assign further roles from the Roles and access screen at `/access`. Onboard all other employees through the app.
 
-For the local Docker stack, run it under the guarded local environment so it can only reach `127.0.0.1`:
+For the local Docker stack, run the script inside the guarded local environment so it only reaches `127.0.0.1`:
 
 ```bash
 bun --no-env-file scripts/e2e/with-local-env.ts bun --no-env-file scripts/grant-admin.ts <work-email>
 ```
 
-### 4. First sign-in
+### 4. Complete first sign-in
 
-The person signs in at `/auth` (or completes the invitation at `/set-password`). On the first sign-in the app calls `mark_first_login()`, which flips the record from `pending` to `active`.
+Have the person sign in at `/auth` or complete their invite at `/set-password`. The app calls `mark_first_login()` from `src/routes/set-password.tsx:222` and `src/lib/employees.queries.ts:106` to change the employee status from `pending` to `active`.
 
-Because the person now holds `hr_admin`, the app sends them straight to `/mfa` to set up Two-Step Sign-In before any other page opens: they scan the QR code with an authenticator app and enter the 6-digit code. Then continue with "Verification & Audit Check" below.
+Because the account holds `admin` and `hr_admin`, the app redirects to `/mfa` before opening any other page. The user scans the QR code with an authenticator app and enters the 6-digit code. Continue to [Verify and audit the grant](#verify-and-audit-the-grant).
 
----
+## Restore admin access during an incident
 
-## Recovery Steps
+### 1. Confirm the target email
 
-### 1. Identify Target Email
+Verify the work email address of the employee or administrator who needs admin access restored.
 
-Obtain the verified email address of the employee or administrator who needs HR Admin access restored (e.g. `it-admin@company.com`).
+### 2. Run the recovery script
 
-### 2. Execute Recovery Script
-
-Run the break-glass recovery CLI script:
+Execute `scripts/grant-admin.ts`:
 
 ```bash
 bun scripts/grant-admin.ts <user-email>
@@ -82,22 +86,26 @@ Example:
 bun scripts/grant-admin.ts alice@example.com
 ```
 
-### 3. Verify Execution Output
+### 3. Check what the script did
 
-The script performs the following operations:
+The script performs these actions in order:
 
-1. Finds the auth account for the email. It pages through every auth user, so accounts beyond the first 1000 are found.
-2. Adds the `admin` and `hr_admin` roles to the user's existing roles, using `ON CONFLICT DO NOTHING`. Existing roles such as `manager` and `team_lead` are kept. The script never deletes a role.
-3. If an `employees` record is linked to this account and is inactive (`active = false`) while its offboarding state is `active`, it clears `exit_date` and sets `active = true`. It does not reactivate anyone in another offboarding state.
-4. Writes one `audit_logs` row with action `break_glass_admin_grant`, entity type `user_roles`, the target user id, the roles newly granted, the prior roles, and the operator (OS user and host). The actor is the system id `00000000-0000-0000-0000-000000000000`.
+1. Pages through all auth users (`AUTH_PAGE_SIZE = 1000`) to find the account by case-insensitive email.
+2. Upserts `admin` and `hr_admin` into `public.user_roles` with `ON CONFLICT DO NOTHING`. Existing roles such as `manager` or `team_lead` stay intact. The script never deletes roles.
+3. If an `employees` row is linked to the user and has `active = false` while `offboarding_status = 'active'`, clears `exit_date` and sets `active = true`. It refuses to reactivate anyone in another offboarding state.
+4. Inserts one `audit_logs` row with `action = 'break_glass_admin_grant'`, `entity_type = 'user_roles'`, the target user ID, `previousRoles`, `rolesGranted`, and the operator (`user@host`). The actor ID is `00000000-0000-0000-0000-000000000000`.
 
-Exit codes: `0` success; `1` a technical error (no auth user, a failed query, or a failed write); `2` refused because the employee is in an offboarding state other than `active`, or is archived or deleted. Exit `2` makes no changes.
+Exit codes:
 
-If step 3 (reactivation) fails, the script still writes the audit row, then exits `1`. The roles are granted and the output says the employee record must be reactivated in the app.
+- `0`: Success.
+- `1`: Technical error (missing auth user, failed query, failed reactivation, or failed audit write).
+- `2`: Refused because the employee is archived, deleted, or in an offboarding state other than `active`. No changes were written.
 
-If step 4 fails, the script exits `1` and says the roles were granted. If the employee record was reactivated, the message says so. Nothing is removed. Record the grant in the audit log by hand before closing the incident.
+If step 3 (reactivation) fails, the script still writes the audit row and exits `1`. The roles remain granted. Reactivate the employee record in the app.
 
-Expected output:
+If step 4 (audit write) fails, the script exits `1` and reports that the roles were granted (and whether reactivation succeeded). Nothing is rolled back. Insert the audit record manually before closing the incident.
+
+Expected output when granting new roles:
 
 ```text
 [Admin Recovery] Searching for user: alice@example.com...
@@ -108,34 +116,55 @@ Expected output:
 Log in as "alice@example.com" to access HR Admin capabilities.
 ```
 
-If the employee is in notice period, clearance, settlement, alumni or archived, the script prints the offboarding state and exits `2`. Do not work around this by editing `employees` by hand. Resolve the offboarding case through HR, then rerun the script.
+Expected output when the user already holds both roles:
 
-### 4. Verification & Audit Check
+```text
+[Admin Recovery] "alice@example.com" already holds "admin" and "hr_admin". Nothing new granted.
+```
 
-1. Have the user log in at `/auth` (or `/set-password` if an invite was not completed).
-2. Confirm the user can access `/employees`, `/payroll-runs`, `/salary-rules`, and the role assignment screen (`roles.assign`).
-3. Verify that the admin roster shows at least one active HR Admin.
-4. Confirm the audit row exists: `select created_at, metadata from audit_logs where action = 'break_glass_admin_grant' order by created_at desc limit 5;`. Check the target, the operator, and the `rolesGranted` list.
-5. Document the incident in internal audit logs noting timestamp, operator, and reason for break-glass usage. The script does not take a reason argument, so record the reason in the incident record.
+Warning printed when no `employees` row is linked to the auth account:
 
----
+```text
+[Admin Recovery] Warning: No employee record is linked to this account. Roles were granted to the auth account only.
+```
+
+If the employee is in notice period, clearance, settlement, alumni, or archived state, the script prints the offboarding state and exits `2`. Do not edit `employees` manually to bypass this check. Resolve the offboarding case through HR, then rerun the script.
+
+### Verify and audit the grant
+
+1. Have the user sign in at `/auth` (or finish the invite at `/set-password`).
+2. Confirm access to `/employees`, `/payroll-runs`, `/salary-rules`, and `/access` (Roles and access).
+3. Verify the roster lists at least one active HR admin.
+4. Confirm the audit row exists:
+
+   ```sql
+   SELECT created_at, metadata
+   FROM audit_logs
+   WHERE action = 'break_glass_admin_grant'
+   ORDER BY created_at DESC
+   LIMIT 5;
+   ```
+
+   Check the target email, operator, and `rolesGranted` list.
+
+5. Record the timestamp, operator, and reason in your internal incident log. The script does not accept a reason argument.
 
 ## Two-Step Sign-In: Lost Authenticator App
 
-HR and Admin accounts must use Two-Step Sign-In (a password plus a 6-digit code from an authenticator app). The app will not open any page for them until the code is entered. If an HR admin or admin loses their phone or deletes the app, they cannot get in, and **the fix is to remove their authenticator in Supabase so they can set up a new one**. Never switch the check off in the code to let someone in.
+HR and Admin accounts require Two-Step Sign-In (a password plus a 6-digit code from an authenticator app). If an HR admin or admin loses their phone or deletes the app, remove their authenticator factor in Supabase so they can enroll a new one. Never switch the check off in the code to let someone in.
 
-Removing the authenticator does not remove any role, and a password alone still cannot open the app: the person is sent to set up a new authenticator at their next sign-in.
+Removing the factor keeps all roles intact. A password alone still cannot open the app; the next sign-in redirects the user to `/mfa` to set up a new authenticator.
 
-### Before you start
+### Before you reset
 
-1. Confirm it really is the person asking. Call them on the phone number in their employee record, or ask in person. Do not act on an email or chat message alone: someone who has stolen a password would ask for exactly this.
-2. Note the person's work email, the date and time (IST), and who asked.
+1. Verify the requester's identity by calling the phone number in their employee record or asking in person. Do not act on an email or chat message alone.
+2. Record the requester's work email, the date and time in IST, and who made the request.
 
-### Reset it in the Supabase dashboard
+### Reset the authenticator in Supabase
 
 1. Sign in to the Supabase dashboard as the project owner and open the CheckInDaily project.
-2. Go to **SQL Editor** and open a new query.
-3. Paste this, replacing the email with the person's work email:
+2. Open **SQL Editor** and create a new query.
+3. Run this query with the person's work email:
 
    ```sql
    delete from auth.mfa_factors
@@ -144,8 +173,8 @@ Removing the authenticator does not remove any role, and a password alone still 
    );
    ```
 
-4. Click **Run**. It should say one row (or more) was deleted. "0 rows" means the email is wrong or the person has no authenticator; check the email and stop.
-5. Optional but recommended: also sign the person out everywhere, so an old signed-in browser cannot keep using the account:
+4. Confirm one or more rows were deleted. Zero rows means the email is wrong or the user has no enrolled factor; verify the email and stop.
+5. Optionally revoke all active sessions so an existing browser cannot remain signed in:
 
    ```sql
    delete from auth.sessions
@@ -154,17 +183,17 @@ Removing the authenticator does not remove any role, and a password alone still 
    );
    ```
 
-6. Tell the person to sign in at `/auth` with their password. They will land on the Two-Step Sign-In page with a new QR code. They scan it with the authenticator app on their new phone and enter the 6-digit code.
-7. Record the reset in the incident record: who asked, who confirmed their identity and how, who ran the reset, and the time (IST).
+6. Tell the user to sign in at `/auth` with their password. They are redirected to `/mfa` to scan a new QR code and enter the 6-digit code.
+7. Log the reset in the incident record: requester, verifier and method, operator, and time in IST.
 
-The Supabase dashboard can also show a user's authenticators under **Authentication > Users** (open the user). Screen labels there change from time to time, so the SQL above is the reliable route.
+You can also view authenticators under **Authentication** > **Users** in the Supabase dashboard, but screen labels change. Use the SQL query above as the reliable method.
 
-### If the person is the only admin
+### Reset the only admin
 
-The steps above work even when nobody else can sign in to the app, because they run in the Supabase dashboard, not in CheckInDaily. Only the Supabase project owner can do them, so keep at least two people with owner access to the Supabase project, and at least two active HR admins in the app (see ADR 0005).
+The SQL steps run in the Supabase dashboard, not inside CheckInDaily. They work even when nobody can sign in to the app. Keep at least two people with Supabase project owner access and at least two active HR admins in the app (see `docs/adr/0005-admin-recovery-and-zero-admin-guardrails.md`).
 
-If the person also forgot their password, they use **Forgot password** on `/auth` first, then follow step 6.
+If the person also forgot their password, have them use **Forgot password** on `/auth` before step 6.
 
-### Turning Two-Step Sign-In on in Supabase
+### Verify TOTP is enabled in Supabase
 
-TOTP (authenticator app) sign-in must be enabled in the Supabase project: Dashboard > **Authentication** > **Multi-Factor** (or **Sign In / Providers > Multi-Factor**), with **TOTP (App Authenticator)** set to enabled. It is on by default for hosted projects. If it is off, HR and Admin cannot finish setting up and cannot get in; turn it back on rather than changing the code.
+In the Supabase dashboard, open **Authentication** > **Multi-Factor** (or **Sign In / Providers** > **Multi-Factor**). Confirm **TOTP (App Authenticator)** is enabled. It is enabled by default on hosted projects. If it is disabled, re-enable it in Supabase rather than changing application code.

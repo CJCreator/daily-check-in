@@ -33,10 +33,10 @@ type LeavePools = Map<
 >;
 
 /**
- * L1 / F50: each leave code's pool for the year, with the days used counted from approved leave
- * requests dated on or before `asOf` (not leave_balances.used_days, a whole-year total that also
- * holds leave approved for later months). Codes are the ones that draw on casual-leave-category
- * days. `employeeIds` narrows the read; leave it out to read everyone (a payroll run).
+ * Each leave code's pool for the year, with the days used counted from approved leave requests
+ * dated on or before `asOf` (not leave_balances.used_days, a whole-year total that also holds
+ * leave approved for later months). Codes are the ones that draw on casual-leave-category days.
+ * `employeeIds` narrows the read; leave it out to read everyone (a payroll run).
  */
 export async function loadLeavePools(
   db: AdminClient,
@@ -118,7 +118,6 @@ export async function loadLeavePools(
     for (const row of approvedLeaveRows) {
       const bal = pools.get(row.employee_id)?.get(row.code_id);
       if (!bal) continue;
-      // Bug 6: a half-day request uses 0.5 (leaveSlotWeight), the same as the period's slots.
       const weight = leaveSlotWeight(
         codeWeightById.get(row.code_id) ?? 1.0,
         row.slot,
@@ -131,9 +130,9 @@ export async function loadLeavePools(
 }
 
 /**
- * L1: available balance per leave code (short code) for one employee, after the leave this
- * period's attendance uses. A code with no balance row is left out, so computePayslip falls back
- * to the rule's monthly allowance for it.
+ * Available balance per leave code (short code) for one employee, after the leave this period's
+ * attendance uses. A code with no balance row is left out, so computePayslip falls back to the
+ * rule's monthly allowance for it.
  */
 export function leaveAvailableForEmployee(args: {
   pools: LeavePools;
@@ -141,8 +140,8 @@ export function leaveAvailableForEmployee(args: {
   /** The period's approved and implicit codes for this employee. */
   codes: readonly string[];
   /**
-   * Bug 6: the same period as dated slots. When given, a half-day leave slot counts 0.5 against
-   * the pool (the weighting computePayslip charges); `codes` is then ignored for the count.
+   * The same period as dated slots. When given, a half-day leave slot counts 0.5 against the pool
+   * (the weighting computePayslip charges); `codes` is then ignored for the count.
    */
   datedAttendance?: readonly { code: string; slot?: string | null }[];
   codeTreatmentMap: CodeTreatmentMap;

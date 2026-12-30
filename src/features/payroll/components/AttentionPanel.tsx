@@ -5,7 +5,6 @@ import { AlertTriangle } from "lucide-react";
 import { plural } from "@/lib/format";
 import { type PayrollRun } from "@/lib/payroll";
 
-/** "has" for one, "have" for any other count. */
 function verb(count: number): string {
   return count === 1 ? "has" : "have";
 }

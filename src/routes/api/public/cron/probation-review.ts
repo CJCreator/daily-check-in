@@ -4,7 +4,7 @@ import { cronRoute } from "@/lib/cron-job.server";
 import { getTodayInIst } from "@/lib/timezone";
 
 /**
- * Daily onboarding reminders (WP 6.5): probation review reminders to the reporting manager (else
+ * Daily onboarding reminders: probation review reminders to the reporting manager (else
  * team lead, else HR) and HR before and on the end date, and a reminder to whoever owns an overdue
  * onboarding task.
  */

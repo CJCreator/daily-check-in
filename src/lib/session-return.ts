@@ -24,7 +24,6 @@ function browserStorage(): StorageLike | null {
   }
 }
 
-/** Returns the path (with query and hash) when it is a safe in-app path, otherwise null. */
 export function safeReturnPath(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const value = raw.trim();
@@ -58,7 +57,6 @@ export function rememberReturnPath(
   }
 }
 
-/** Read and clear the remembered page. Returns null when nothing safe is stored. */
 export function takeReturnPath(
   storage: StorageLike | null = browserStorage(),
 ): string | null {
@@ -72,7 +70,6 @@ export function takeReturnPath(
   }
 }
 
-/** Flag that the next screen should tell the person a page was closed to them. */
 export function flagAccessDenied(
   storage: StorageLike | null = browserStorage(),
 ): void {
@@ -83,7 +80,6 @@ export function flagAccessDenied(
   }
 }
 
-/** True once per flag: reading it clears it. */
 export function takeAccessDeniedNotice(
   storage: StorageLike | null = browserStorage(),
 ): boolean {

@@ -1,6 +1,6 @@
-# 0007: In-App Broadcast Announcements for Prototype Phase
+# 0007: In-app broadcast announcements
 
-To eliminate the dependency on a verified corporate email sending domain during the prototype phase, we decided to pivot General Announcements to native In-App Broadcast Notifications, disabling external email delivery while ensuring notices reliably reach all targeted employees directly within the application.
+We deliver general announcements as in-app notifications in `notifications` paired with an optional fixed-string Zoho Cliq ping. Announcements do not send arbitrary free-text email.
 
 ## Status
 
@@ -8,17 +8,17 @@ Accepted
 
 ## Context
 
-The General Announcement feature was originally designed to dispatch mass emails to employees. However, arbitrary free-text email delivery requires a verified sending domain with configured SPF, DKIM, and DMARC DNS records. Because the project is currently in the prototype stage without an official corporate domain, the email sending function was hardcoded to fail with an error.
+General announcements originally targeted mass email delivery. Sending arbitrary free-text email requires a verified corporate sending domain with SPF, DKIM, and DMARC records. Without that domain configured, the email path failed unconditionally.
 
-## Considered Options
+## Considered options
 
-1. **Free sandbox domain (e.g. Resend onboarding@resend.dev)**: Rejected because sandbox domains restrict recipient delivery strictly to the account owner's single verified email address, preventing broadcasts to other employees.
-2. **Personal SMTP/Gmail integration**: Rejected due to rate-limiting risks, security credential leakage risks, and Google account policy violations.
-3. **In-App Broadcast Notifications**: Deliver announcements directly via the existing `notifications` table and UI notification center. Targeted employees receive in-app alerts with zero domain dependencies or DNS setup.
+1. **Email sandbox domain (for example, `onboarding@resend.dev`)**: Rejected because sandbox domains restrict delivery to the single verified account owner address.
+2. **Personal SMTP or Gmail relay**: Rejected due to rate limits, credential exposure, and provider policy violations.
+3. **In-app notifications with fixed-string chat ping**: Insert announcement rows into `notifications` for targeted employees and optionally send a fixed, sanitized alert to Zoho Cliq.
 
 ## Consequences
 
-- The announcement workflow inserts records into `notifications` for each targeted employee.
-- The UI clarifies that announcements are published as in-app notifications.
-- The hardcoded email failure error is replaced with successful in-app broadcast dispatch.
-- External email delivery can be seamlessly re-enabled once a verified production corporate domain is acquired.
+- Announcements insert rows into `notifications` for each targeted employee.
+- `src/lib/email-templates.ts` and `src/lib/notify.server.ts` support announcements as in-app delivery and a fixed-string Zoho Cliq ping (`announcement`) with no free text, names, or PII.
+- The UI notes that announcements are published as in-app notifications.
+- External email broadcast can be enabled later once a verified corporate domain is configured.

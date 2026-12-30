@@ -16,7 +16,7 @@ export type Employee = {
   name: string;
   email: string;
   team_id: string | null;
-  /** Office the person works from (WP 6.8); selects their holiday calendar. */
+  /** Office the person works from; selects their holiday calendar. */
   location_id?: string | null;
   join_date: string;
   exit_date?: string | null;
@@ -84,7 +84,7 @@ export const meQuery = queryOptions({
     const user = userData.user;
     if (!user) return null;
 
-    // FE-15: a transient failure must throw, not look like "no employee record"
+    // A transient failure must throw, not look like "no employee record"
     // (which would strip navigation and show the account as unlinked).
     const [
       { data: employeeInitial, error: employeeError },
@@ -126,10 +126,9 @@ export const meQuery = queryOptions({
 export const companyProfileQuery = queryOptions({
   queryKey: queryKeys.companyProfile(),
   queryFn: async () => {
-    // Statutory identifiers (GSTIN, PAN, CIN) are not readable from the browser role, so a
+    // Statutory identifiers (GSTIN, PAN, CIN) are revoked from the browser role, so
     // `select("*")` would fail — HR reads the full row through the company server function.
-    // UIS-01: a failed read must surface as a query error (so screens can show it), never as a
-    // silent `null` that blanks the brand name, logo and display aliases app-wide.
+    // A failed read must throw rather than returning null and blanking branding app-wide.
     const { data, error } = await supabase
       .from("company_profile")
       .select(
@@ -168,7 +167,7 @@ export const teamsQuery = queryOptions({
 export const employeesQuery = queryOptions({
   queryKey: queryKeys.employees(),
   queryFn: async (): Promise<Employee[]> => {
-    // FE-16: page past PostgREST's 1,000-row cap.
+    // Paginate past PostgREST's 1,000-row default cap.
     return fetchAll<Employee>((rangeFrom, rangeTo) => {
       const q = supabase
         .from("employees")
@@ -202,7 +201,7 @@ export const isSkipLevelOverriderQuery = (employeeId?: string | null) =>
 export const rolesQuery = queryOptions({
   queryKey: queryKeys.roles(),
   queryFn: async (): Promise<{ user_id: string; role: Role }[]> => {
-    // FE-16: page past PostgREST's 1,000-row cap.
+    // Paginate past PostgREST's 1,000-row default cap.
     return fetchAll<{ user_id: string; role: Role }>((rangeFrom, rangeTo) => {
       const q = supabase
         .from("user_roles")
@@ -218,7 +217,6 @@ export const rolesQuery = queryOptions({
   },
 });
 
-/** Teams one manager covers. */
 export function managedTeamsQuery(employeeId?: string | null) {
   return queryOptions({
     queryKey: queryKeys.managedTeams(employeeId),

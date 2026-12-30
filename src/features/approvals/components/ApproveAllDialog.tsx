@@ -23,7 +23,6 @@ interface ApproveAllDialogProps {
   batchAct: ApprovalsActions["batchAct"];
 }
 
-/** Guarded Approve All confirmation dialog. */
 export function ApproveAllDialog({
   approveAllDialogOpen,
   setApproveAllDialogOpen,

@@ -50,7 +50,6 @@ function GroupToggle({
   );
 }
 
-/** Main Grouped Content Area: hierarchy, team-only and flat list views. */
 export function DashboardGroups({
   viewMode,
   filteredDepartments,

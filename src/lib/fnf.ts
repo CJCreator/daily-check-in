@@ -4,14 +4,13 @@
  */
 
 /**
- * Employees past their final settlement. `alumni` is the 90-day self-service
- * window (D6); `settled_and_archived` is the state after that window closes.
+ * Employees past their final settlement: `alumni` is the 90-day self-service
+ * window; `settled_and_archived` is the state after it closes.
  */
 export function isArchivedStatus(status: string | null | undefined): boolean {
   return status === "alumni" || status === "settled_and_archived";
 }
 
-/** The end of the alumni window: settlement time plus the configured days. */
 export function alumniAccessUntil(
   settledAtIso: string,
   allowedDays: number = DEFAULT_FNF_SETTINGS.alumni_portal_days,
@@ -32,10 +31,7 @@ export type FnfSettings = {
   id: number;
   encashment_wage_basis: EncashmentWageBasis;
   encashment_divisor: EncashmentDivisor;
-  /**
-   * Divisor for the notice-pay recovery, a setting of its own (migration 0128). Absent or null
-   * (before 0128, or never set) means "same as encashment_divisor", the behaviour until now.
-   */
+  /** Notice-pay recovery divisor (migration 0128); absent/null falls back to `encashment_divisor`. */
   notice_divisor?: EncashmentDivisor | null;
   default_notice_days: number;
   gratuity_min_years: number;
@@ -97,7 +93,7 @@ export type FnfSettlement = {
   notice_recovery_amount: number;
   notice_waived: boolean;
   notice_waiver_reason: string | null;
-  /** Notice Buyout approval line (wave 4 item 6, migration 0131). */
+  /** Notice Buyout approval line (migration 0131). */
   notice_buyout_approved_by?: string | null;
   notice_buyout_approved_at?: string | null;
   notice_buyout_reason?: string | null;
@@ -111,11 +107,11 @@ export type FnfSettlement = {
   gratuity_amount: number;
   gratuity_years: number;
   gratuity_waived: boolean;
-  /** Wave 4 item 3 (migration 0129): why the tenure rule was waived. */
+  /** Why the tenure rule was waived (migration 0129). */
   gratuity_waiver_reason?: string | null;
   /** Death or Disability Exit (0129). Null for every other exit. */
   exit_cause?: ExitCause | null;
-  /** Who receives the gratuity on a Death or Disability Exit (0129). */
+  /** Who receives gratuity on a Death or Disability Exit (0129). */
   nominee_name?: string | null;
   nominee_relationship?: string | null;
   /** Reason given when the preparer confirmed their own settlement as payroll owner (0129). */
@@ -137,15 +133,10 @@ export function round2(v: number): number {
 }
 
 /**
- * F32 (Decision D11): Gratuity tenure calculation.
- *
- * Returns both the raw completed years (used for eligibility, never rounded
- * up — 4 years 7 months is 4.something, not 5) and the rounded years (used
- * for the amount calculation, where the Gratuity Act rounds up a remainder
- * of > 6 months / 180 days to the next full year).
- *
- * Use `completedYears` to check eligibility (>= minYears).
- * Use `roundedYears` to compute the monetary amount.
+ * Gratuity tenure calculation.
+ * - `completedYears`: exact unrounded tenure for eligibility (>= minYears).
+ * - `roundedYears`: rounds a remainder >= 182 days up to the next full year for the amount
+ *   (owner policy, pinned by tests/unit/gratuity-rules.test.ts).
  */
 export function computeCompletedYears(
   joinDateStr: string,
@@ -177,18 +168,14 @@ export function computeCompletedYears(
   const remainingDays = Math.round((end - yearStart) / DAY);
   const yearLength = Math.round((anniversary(fullYears + 1) - yearStart) / DAY);
   const completedYears = fullYears + remainingDays / yearLength;
-  // roundedYears: a final part-year of 182 days (6 months) or more counts as a full year, for the
-  // amount. Owner's company policy (wave 4 item 3), more generous than the Act; pinned by
-  // tests/unit/gratuity-rules.test.ts. Do not change without the owner. The part-year is counted
-  // inclusively, the same as eligibility.
+  // roundedYears: >= 182 days counts as a full year (owner policy; pinned by tests/unit/gratuity-rules.test.ts).
   const roundedYears = remainingDays >= 182 ? fullYears + 1 : fullYears;
 
   return { completedYears, roundedYears };
 }
 
 /**
- * Calculates statutory gratuity.
- * Formula: (daysMultiplier * lastBasic * completedYears) / monthDivisor
+ * Statutory gratuity: (daysMultiplier * basicWage * roundedYears) / monthDivisor.
  */
 export function computeGratuity({
   basicWage,
@@ -202,16 +189,15 @@ export function computeGratuity({
   exitCause = null,
 }: {
   basicWage: number;
-  /** F32/D11: exact, unrounded tenure — decides eligibility (>= minYears). */
+  /** Exact, unrounded tenure for eligibility (>= minYears). */
   completedYears: number;
-  /** F32/D11: Gratuity Act-rounded tenure — used for the amount only. */
+  /** Rounded tenure for the monetary amount only. */
   roundedYears: number;
   minYears?: number;
   statutoryCap?: number;
   daysMultiplier?: number;
   monthDivisor?: number;
   forceWaiveTenure?: boolean;
-  /** Death or Disability Exit: gratuity is payable whatever the tenure. */
   exitCause?: ExitCause | null;
 }): number {
   if (
@@ -225,12 +211,9 @@ export function computeGratuity({
   return Math.min(statutoryCap, round2(raw));
 }
 
-/* ------------------------------------------------ gratuity rules (wave 4 item 3) */
-
-/** CONTEXT.md: Death or Disability Exit. Every other exit has no cause recorded (null). */
+/** Death or Disability Exit; null for every other exit. */
 export type ExitCause = "death" | "disability";
 
-/** Reads the recorded exit cause; anything else (including before migration 0129) is null. */
 export function exitCauseOf(value: unknown): ExitCause | null {
   return value === "death" || value === "disability" ? value : null;
 }
@@ -263,10 +246,8 @@ export function gratuityPaidUnderAct(args: {
   );
 }
 
-/** Shortest reason accepted for a waiver or an owner self-confirm. */
 const MIN_REASON_LENGTH = 5;
 
-/** A trimmed reason, or null when it is blank or too short to explain anything. */
 export function cleanReason(value: unknown): string | null {
   const text = typeof value === "string" ? value.trim() : "";
   if (text.length < MIN_REASON_LENGTH) return null;
@@ -283,9 +264,8 @@ export const OWNER_CONFIRM_REASON_REQUIRED =
   "You prepared this settlement. To confirm it yourself as the payroll owner, give a reason (at least 5 characters).";
 
 /**
- * Checks the waiver and nominee inputs of a settlement draft and returns them cleaned.
- * Throws the plain-English problem when a waiver has no reason or a Death or Disability Exit has
- * no nominee. A Death or Disability Exit needs no gratuity waiver: the tenure rule never applies.
+ * Validates and cleans waiver/nominee inputs. A Death or Disability Exit needs a nominee
+ * and no waiver (the tenure rule never applies).
  */
 export function validateGratuityInputs(input: {
   notice_waived?: unknown;
@@ -336,9 +316,6 @@ export function validateGratuityInputs(input: {
   };
 }
 
-/**
- * Resolves the effective day divisor for leave encashment and notice period recovery.
- */
 export function resolveDivisor({
   divisorType,
   standardDays = 30,
@@ -353,7 +330,6 @@ export function resolveDivisor({
   return standardDays || 30;
 }
 
-/** The divisor type used for notice pay: its own setting, else the encashment divisor. */
 export function noticeDivisorType(settings: {
   encashment_divisor: EncashmentDivisor | string;
   notice_divisor?: EncashmentDivisor | string | null;
@@ -369,11 +345,9 @@ export function noticeDivisorType(settings: {
 }
 
 /**
- * Whether a leave balance is paid out at exit (CONTEXT.md: Encashable Leave Type).
- *
- * After migration 0128 every attendance code carries is_encashable (true or false) and only true
- * is paid. A code without the flag at all (before 0128) keeps the old rule: every leave balance
- * except Comp-Off is paid. Comp-Off is never paid, whatever the flag says.
+ * Whether a leave balance is paid out at exit. After migration 0128 only codes with
+ * `is_encashable` true are paid; absent the flag (pre-0128), everything except Comp-Off is paid.
+ * Comp-Off is never paid regardless of the flag.
  */
 export function isEncashableCode(code: {
   short_code?: string | null;
@@ -441,9 +415,7 @@ export function addDaysIso(iso: string, days: number): string {
 }
 
 /**
- * Final Dues Deadline (CONTEXT.md): the Exit Date plus two working days. Holidays and week-offs
- * are skipped; the caller says which dates are not working days for this employee. Dates are IST
- * calendar dates (YYYY-MM-DD), so no time zone conversion happens here.
+ * Exit Date plus `workingDays` working days (IST calendar dates), skipping holidays and week-offs.
  */
 export function finalDuesDeadline(
   exitDate: string,
@@ -452,7 +424,6 @@ export function finalDuesDeadline(
 ): string {
   let date = exitDate;
   let counted = 0;
-  // A year of non-working days in a row is impossible; the cap only guards a bad calendar.
   for (let guard = 0; counted < workingDays && guard < 366; guard += 1) {
     date = addDaysIso(date, 1);
     if (!isNonWorkingDay(date)) counted += 1;
@@ -460,10 +431,6 @@ export function finalDuesDeadline(
   return date;
 }
 
-/**
- * Overdue: today (IST) is after the Final Dues Deadline and the settlement is not finalised yet.
- * Nothing is blocked by this; it only flags the settlement and alerts HR.
- */
 export function isFinalDuesOverdue(
   deadline: string | null | undefined,
   todayIst: string,
@@ -473,9 +440,6 @@ export function isFinalDuesOverdue(
   return todayIst > deadline;
 }
 
-/**
- * Calculates leave encashment payout.
- */
 export function computeLeaveEncashment({
   encashedDays,
   wageBasisAmount,
@@ -490,9 +454,6 @@ export function computeLeaveEncashment({
   return round2(encashedDays * perDay);
 }
 
-/**
- * Computes notice shortfall days.
- */
 export function computeNoticeShortfall(
   requiredDays: number,
   servedDays: number,
@@ -500,9 +461,6 @@ export function computeNoticeShortfall(
   return Math.max(0, requiredDays - servedDays);
 }
 
-/**
- * Computes notice shortfall recovery amount.
- */
 export function computeNoticeRecovery({
   grossSalary,
   shortfallDays,
@@ -520,19 +478,11 @@ export function computeNoticeRecovery({
 }
 
 /**
- * Comprehensive F&F Settlement calculation reconciling earnings, recoveries, taxes, and deficit.
- *
- * Order in which amounts are taken from the earnings (wave 4 item 2):
- *   1. the exit month's statutory deductions (employee PF, ESI, PT), the same figures the
- *      Synthesized Separation Payslip and the ECR show;
- *   2. TDS, so a TDS shortfall is never dropped;
- *   3. recoveries: notice, then assets, then one-time deduction lines.
- * Whatever cannot be taken (normally only recoveries) becomes the Recovery Demand. A part of TDS or
- * statutory deductions that could not be withheld is reported as tdsShortfall/statutoryShortfall
- * and is also added to the Recovery Demand, so it is never lost.
- *
- * With no statutory deductions and no one-time lines (all default to 0) the results are the same
- * as before whenever TDS fits in the payout.
+ * Deduction order from earnings:
+ *   1. exit-month statutory deductions (employee PF, ESI, PT)
+ *   2. TDS
+ *   3. recoveries (notice, assets, one-time deductions)
+ * Any shortfall becomes (or adds to) Recovery Demand.
  */
 export function computeFnfSettlement({
   proratedSalary,
@@ -597,7 +547,6 @@ export function computeFnfSettlement({
   return {
     totalEarnings,
     totalRecoveries,
-    // Earnings less recoveries, before statutory deductions and TDS (floors at 0).
     grossSettlement: Math.max(0, round2(totalEarnings - totalRecoveries)),
     netSettlement: netSettlement + 0,
     recoveryDemandAmount: recoveryDemandAmount + 0,
@@ -609,10 +558,6 @@ export function computeFnfSettlement({
   };
 }
 
-/**
- * Validates whether an employee's alumni portal access window is active.
- * Defaults to 90 days from last_working_day.
- */
 export function isAlumniAccessActive(
   lastWorkingDay: string | null | undefined,
   allowedDays: number = DEFAULT_FNF_SETTINGS.alumni_portal_days,

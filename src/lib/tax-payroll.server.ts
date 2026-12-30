@@ -35,21 +35,18 @@ import {
 import type { SalaryRule } from "@/lib/payroll";
 
 /**
- * The part of the service-role client this module uses. Several tables read here (for example
- * reimbursement_claims and employee_previous_employer_income) are not in the generated types, so
- * each query is typed by hand through `table`.
+ * The part of the service-role client this module uses. Each query is typed by hand through `table`
+ * (including tables whose columns may differ before migrations 0126/0127/0136 are applied).
  */
 interface Db {
   from(table: string): unknown;
 }
 
-/** A PostgREST error as the client returns it. */
 interface DbError {
   code?: string | null;
   message: string;
 }
 
-/** The query builder calls used here, resolving to rows of type T. */
 interface DbQuery<T = unknown> extends PromiseLike<{
   data: T[] | null;
   error: DbError | null;
@@ -66,12 +63,10 @@ interface DbQuery<T = unknown> extends PromiseLike<{
   maybeSingle(): PromiseLike<{ data: T | null; error: DbError | null }>;
 }
 
-/** Starts a query on a table, typed as rows of T. */
 function table<T = unknown>(db: Db, name: string): DbQuery<T> {
   return db.from(name) as DbQuery<T>;
 }
 
-/** A payslips row as the separation and year-to-date reads select it. */
 interface SlipRow extends SeparationSlipFields {
   id: string;
   employee_id: string;
@@ -86,7 +81,6 @@ interface SlipRow extends SeparationSlipFields {
   deduction_tds: number | string | null;
 }
 
-/** A slip or payslip row being folded into, written with the same fields as SlipRow. */
 interface MoneyRow {
   id?: unknown;
   employee_id?: unknown;
@@ -129,7 +123,6 @@ interface PreviousIncomeRow {
   updated_at: string | null;
 }
 
-/** An employee_tax_declarations row. Numeric columns are read with Number(), so they stay unknown. */
 interface DeclarationRow {
   employee_id: string;
   updated_at?: string | null;
@@ -170,12 +163,9 @@ type EmployeeTaxInput = {
 type RunTaxInputs = {
   financialYear: string;
   byEmployee: Map<string, EmployeeTaxInput>;
-  /** Employees taxed under the new regime only because they have no declaration. */
   missingDeclaration: { employeeId: string; employeeName: string }[];
   fingerprint: string;
 };
-
-/* ------------------------------------------------- Settlement lump sums (separation payslips) */
 
 /** disbursement_channel of the Synthesized Separation Payslip. */
 const SEPARATION_CHANNEL = "off_cycle_settlement";
@@ -191,7 +181,7 @@ const SLIP_MONEY_FIELDS = [
 ] as const;
 
 /**
- * Bug 5: the separation payslip keeps leave encashment and gratuity (migration 0127) outside
+ * The separation payslip keeps leave encashment and gratuity (migration 0127) outside
  * gross_pay, while its deduction_tds includes the tax on them. The taxable part (the same
  * exemptions the settlement TDS used: settlementTaxableLumpSums in fnf.ts) belongs in the year's
  * income, Form 16 and 24Q. Pure, so it can be tested on its own.
@@ -327,7 +317,7 @@ export async function loadSeparationSlips(
 }
 
 /**
- * Folds settlement income into the year's payslip rows (bug 5):
+ * Folds settlement income into the year's payslip rows:
  *  - a separation slip tied to one of `runIds` is already in `rows` (matched by id): its taxable
  *    lump sums are added to its gross_pay;
  *  - an off-cycle separation slip with no run (payroll_run_id NULL) is added, with its taxable
@@ -387,8 +377,6 @@ export async function withSeparationIncome<
   return out;
 }
 
-/* ------------------------------------------------- Taxable reimbursement claims */
-
 /** Before migration 0136 `reimbursement_claims.taxable` does not exist. */
 function isClaimTaxableColumnMissing(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -441,8 +429,6 @@ export async function taxableClaimsByRunAndEmployee(
   return out;
 }
 
-/* ------------------------------------------------- Employer NPS (section 80CCD(2)) */
-
 /**
  * Employer NPS contribution per month for an employee, fed to the TDS engine (employerNpsMonthly)
  * by payroll and, times the months paid, to Form 16. No salary set-up field holds it today (owner,
@@ -452,8 +438,6 @@ export async function taxableClaimsByRunAndEmployee(
 export function employerNpsMonthlyFor(_employee: { id: string }): number {
   return 0;
 }
-
-/* ------------------------------------------------- Previous Employer Income (Form 12B) */
 
 export const PREVIOUS_EMPLOYER_TABLE = "employee_previous_employer_income";
 
@@ -567,7 +551,6 @@ function declarationFromRow(row: DeclarationRow): DeclarationFields {
   };
 }
 
-/** Payslips (one per month) already counted for these employees before `beforePeriodEnd`. */
 async function priorPayslips(
   db: Db,
   employeeIds: string[],
@@ -617,9 +600,9 @@ async function priorPayslips(
   const credits = creditsByRunAndEmployee(
     runIds.length ? await supabaseOneTimeLineStore(db).listForRuns(runIds) : [],
   );
-  // Taxable reimbursement claims paid by those runs (0136), counted the same way (bug 8).
+  // Taxable reimbursement claims paid by those runs (0136), counted the same way.
   const claims = await taxableClaimsByRunAndEmployee(db, runIds, employeeIds);
-  // Settlement income (bug 5): taxable leave encashment and gratuity on separation slips, and
+  // Settlement income: taxable leave encashment and gratuity on separation slips, and
   // off-cycle separation slips that belong to no run.
   const rows = await withSeparationIncome(
     db,

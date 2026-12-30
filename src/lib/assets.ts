@@ -38,17 +38,14 @@ type AssignmentLike = {
   recovered_on: string | null;
 };
 
-/** An assignment is open until the asset is returned or recorded as recovered. */
 export function isOpenAssignment(a: AssignmentLike): boolean {
   return a.returned_on == null && a.recovered_on == null;
 }
 
-/** Only an available asset can be assigned. */
 export function canAssign(status: AssetStatus): boolean {
   return status === "available";
 }
 
-/** Why an asset cannot be assigned, or null when it can. */
 export function assignBlockedReason(status: AssetStatus): string | null {
   if (status === "available") return null;
   if (status === "assigned") return "Already assigned. Return it first.";
@@ -63,7 +60,6 @@ export function manualStatusOptions(current: AssetStatus): AssetStatus[] {
   );
 }
 
-/** Name of the F&F checkpoint for an unreturned asset. */
 export function returnCheckpointName(assetName: string): string {
   return `Return ${assetName}`;
 }

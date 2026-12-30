@@ -10,7 +10,6 @@ import {
 import { formatDateIst } from "@/lib/format";
 import { getTodayInIst } from "@/lib/timezone";
 
-/** The signed-in employee's own onboarding tasks. Hidden when there are none. */
 export function MyOnboardingSection() {
   const query = useQuery(myOnboardingTasksQuery);
   const { updateTask } = useOnboardingMutations();

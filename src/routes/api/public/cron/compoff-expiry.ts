@@ -4,7 +4,7 @@ import { cronRoute } from "@/lib/cron-job.server";
 import { getTodayInIst } from "@/lib/timezone";
 
 /**
- * Nightly scheduled sweep for rolling comp-off token validity (Ticket 09 / ADR-0031):
+ * Nightly scheduled sweep for rolling comp-off token validity (ADR-0031):
  * Inspects comp_off_credits and expires unavailed tokens older than 90 days.
  */
 export const Route = createFileRoute("/api/public/cron/compoff-expiry")({

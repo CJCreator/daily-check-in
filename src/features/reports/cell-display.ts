@@ -5,7 +5,6 @@ import type { Cell } from "./types";
 
 const EMPTY_HALF = "–";
 
-/** Each day's rows as cells, first half before second half. */
 export function cellsByDate(
   entries: readonly AttendanceEntry[],
 ): Map<string, Cell[]> {
@@ -70,10 +69,6 @@ export function dayLabel(
   return `First half: ${label(first)}. Second half: ${label(second)}.`;
 }
 
-/**
- * The state a day shows: the first row that is not approved (for example "applied"), otherwise
- * "approved".
- */
 export function dayState(cells: readonly Cell[]): Cell["state"] {
   return cells.find((c) => c.state !== "approved")?.state ?? "approved";
 }

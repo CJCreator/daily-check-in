@@ -50,7 +50,6 @@ export const noEnvFileArgs = ["--no-env-file"] as const;
 export class LocalEnvError extends Error {
   constructor(
     message: string,
-    /** The variable that caused the refusal, when there is one. */
     public readonly variable?: string,
   ) {
     super(message);
@@ -94,7 +93,6 @@ export function hostOf(url: string): string | null {
   }
 }
 
-/** Host and port, safe to log. */
 export function hostPortOf(url: string): string {
   try {
     const u = new URL(url);
@@ -138,7 +136,6 @@ export function buildLocalEnv(
     assertLocal(variable, base[variable]);
   }
 
-  // 2. The local stack's own endpoints.
   const apiUrl = status["API_URL"];
   const dbUrl = status["DB_URL"];
   const publishableKey = status["PUBLISHABLE_KEY"] || status["ANON_KEY"];
@@ -166,7 +163,6 @@ export function buildLocalEnv(
   assertLocal("API_URL", apiUrl);
   assertLocal("DB_URL", dbUrl);
 
-  // 3. Compose.
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v !== undefined) env[k] = v;
@@ -187,7 +183,6 @@ export function buildLocalEnv(
   };
 }
 
-/** One line for the log. Contains hosts only. */
 export function formatSummary(summary: LocalEnv["summary"]): string {
   return `[local-env] Supabase API ${summary.apiHost}, Postgres ${summary.dbHost} (DATABASE_URL and LOVABLE_DB_MIGRATION_URL unset, outbound webhooks blanked)`;
 }

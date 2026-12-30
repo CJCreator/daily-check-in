@@ -1,8 +1,3 @@
-/**
- * Salary Revision dialog: new monthly base salary, effective date and reason, with the
- * employee's past revisions. Drop-in for SalaryDialog: same draft props, plus `reviseSalary`
- * from useEmployeeMutations.
- */
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -57,7 +52,6 @@ export function SalaryRevisionDialog({
   const [effectiveFrom, setEffectiveFrom] = useState(getTodayInIst());
   const [reason, setReason] = useState("");
 
-  // A fresh form each time the dialog opens for someone.
   useEffect(() => {
     if (employeeId) {
       setEffectiveFrom(getTodayInIst());

@@ -39,8 +39,6 @@
  *                          two-person payroll publish and F&F settle steps).
  *   --allow-remote         Required to target anything other than a local stack. The seed
  *                          prints the target host and refuses non-local hosts otherwise.
- *
- * The demo password is a constant in this file and is never printed.
  */
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -68,10 +66,6 @@ type SeedRow = Record<string, unknown>;
 interface SeedDbStandIn {
   tables: Record<string, SeedRow[]>;
 }
-
-// =============================================================================
-// 0. SAFETY GUARDS & PASSWORD GENERATION
-// =============================================================================
 
 /** Hosts the seed may write to without an explicit ALLOW_SEED=1 override. */
 export const SEED_LOCAL_HOSTS: ReadonlySet<string> = new Set([
@@ -161,7 +155,6 @@ export const SEED_IDS = {
     product: "10000000-0000-4000-8000-000000000004",
   },
 
-  // Auth Users (auth.users)
   users: {
     hrAdmin: "30000000-0000-4000-8000-000000000001",
     manager: "30000000-0000-4000-8000-000000000002",
@@ -201,7 +194,6 @@ export const SEED_IDS = {
     ],
   },
 
-  // Employees (public.employees)
   employees: {
     hrAdmin: "20000000-0000-4000-8000-000000000001",
     manager: "20000000-0000-4000-8000-000000000002",
@@ -341,10 +333,6 @@ export const SEED_IDS = {
     },
   },
 };
-
-// =============================================================================
-// 2. DATA DEFINITION: COMPANY PROFILE & POLICIES
-// =============================================================================
 
 export function getCompanyProfileData() {
   return {
@@ -521,10 +509,6 @@ export function getAttendanceCodesData() {
   ];
 }
 
-// =============================================================================
-// 3. INDIAN-MARKET SALARY STRUCTURE SPECIFICATION
-// =============================================================================
-
 export interface EmployeeSeedSpec {
   id: string;
   userId: string;
@@ -573,9 +557,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
   const tlPd = SEED_IDS.employees.tlProduct;
 
   return [
-    // -------------------------------------------------------------------------
-    // 1. ADMIN / HR (1 User)
-    // -------------------------------------------------------------------------
     {
       id: hrId,
       userId: SEED_IDS.users.hrAdmin,
@@ -600,9 +581,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       designation: "Director - People & Culture",
     },
 
-    // -------------------------------------------------------------------------
-    // 2. MANAGER (1 User - Oversees all 4 teams)
-    // -------------------------------------------------------------------------
     {
       id: mgrId,
       userId: SEED_IDS.users.manager,
@@ -627,9 +605,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       designation: "VP of Engineering & Technology",
     },
 
-    // -------------------------------------------------------------------------
-    // 3. TEAM LEADS (4 Users)
-    // -------------------------------------------------------------------------
     {
       id: tlFe,
       userId: SEED_IDS.users.tlFrontend,
@@ -725,9 +700,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       firstLoginAt: null,
     },
 
-    // -------------------------------------------------------------------------
-    // 4. MEMBERS - FRONTEND PLATFORM (5 Users)
-    // -------------------------------------------------------------------------
     {
       id: SEED_IDS.employees.feMembers[0],
       userId: SEED_IDS.users.feMembers[0],
@@ -844,9 +816,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       designation: "Graduate Frontend Intern",
     },
 
-    // -------------------------------------------------------------------------
-    // 5. MEMBERS - BACKEND INFRASTRUCTURE (5 Users)
-    // -------------------------------------------------------------------------
     {
       id: SEED_IDS.employees.beMembers[0],
       userId: SEED_IDS.users.beMembers[0],
@@ -963,9 +932,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       designation: "Graduate Systems Trainee",
     },
 
-    // -------------------------------------------------------------------------
-    // 6. MEMBERS - DEVOPS & QA (5 Users)
-    // -------------------------------------------------------------------------
     {
       id: SEED_IDS.employees.doMembers[0],
       userId: SEED_IDS.users.doMembers[0],
@@ -1090,9 +1056,6 @@ export function getEmployeesSeedSpecs(): EmployeeSeedSpec[] {
       designation: "Junior Site Reliability Trainee",
     },
 
-    // -------------------------------------------------------------------------
-    // 7. MEMBERS - PRODUCT & DESIGN (5 Users)
-    // -------------------------------------------------------------------------
     {
       id: SEED_IDS.employees.pdMembers[0],
       userId: SEED_IDS.users.pdMembers[0],
@@ -1302,10 +1265,6 @@ export function getAllPersonaSpecs(
     : getEmployeesSeedSpecs();
 }
 
-// =============================================================================
-// 4. SALARY RULES & LEAVE RULES SPECIFICATION
-// =============================================================================
-
 export function getSalaryRulesData() {
   return [
     // 1. Organization-Wide Statutory Default
@@ -1506,10 +1465,6 @@ export function getApprovalChainStagesData() {
   ];
 }
 
-// =============================================================================
-// 5. CENTRAL INDIAN HOLIDAY CALENDAR (2026)
-// =============================================================================
-
 export function getCompanyHolidaysData() {
   return [
     {
@@ -1592,10 +1547,6 @@ export function getCompanyHolidaysData() {
   ];
 }
 
-// =============================================================================
-// 6. INITIAL LEAVE BALANCES FOR 2026 (ALL 26 EMPLOYEES)
-// =============================================================================
-
 export function getLeaveBalancesData(employees: EmployeeSeedSpec[]) {
   return employees.map((emp, idx) => {
     // Stagger realistic opening and accrued leave balances for demo
@@ -1614,10 +1565,6 @@ export function getLeaveBalancesData(employees: EmployeeSeedSpec[]) {
     };
   });
 }
-
-// =============================================================================
-// 7. INTERACTIVE SAMPLE ATTENDANCE & LEAVE REQUESTS (LIVE UI DEMO)
-// =============================================================================
 
 export function getDemoAttendanceAndRequests(todayStr?: string) {
   const currentToday =
@@ -1679,7 +1626,7 @@ export function getDemoAttendanceAndRequests(todayStr?: string) {
       stage_entered_at: `${dMinus1}T11:00:00Z`,
     },
 
-    // 3. Rejected with a reason (Kabir Rao - Frontend)
+    // 3. Rejected with a reason (Karthik Nair - Frontend)
     {
       id: reqRejected,
       employee_id: SEED_IDS.employees.feMembers[2],
@@ -2077,7 +2024,7 @@ export function getFnfSettlementsData() {
       settled_at: null,
     },
 
-    // 3. Clearance Pending Case (Tanya Sen: Product & Design Member 3)
+    // 3. Clearance Pending Case (Tanya Kapoor: Product & Design Member 3)
     {
       id: SEED_IDS.fnf.settlementClearance,
       employee_id: SEED_IDS.employees.pdMembers[2],
@@ -2107,31 +2054,31 @@ export function getFnfSettlementsData() {
       settled_at: null,
     },
 
-    // 4. Notice Period Case (Gaurav Nair: DevOps & QA Member 5)
+    // 4. Notice Period Case (Gaurav Tiwari, doMembers[3], offboardingStatus: notice_period, baseSalary ₹30,000)
     {
       id: SEED_IDS.fnf.settlementNotice,
-      employee_id: SEED_IDS.employees.doMembers[4],
+      employee_id: SEED_IDS.employees.doMembers[3],
       status: "draft",
       resignation_date: "2026-08-15",
       last_working_day: "2026-10-15",
-      exit_reason: "New venture / start-up opportunity",
+      exit_reason: "Career growth opportunity",
       notice_required_days: 60,
       notice_served_days: 35,
       notice_shortfall_days: 0,
       notice_recovery_amount: 0.0,
       notice_waived: false,
       notice_waiver_reason: null,
-      prorated_payable_days: 30,
-      prorated_salary_amount: 48000.0,
+      prorated_payable_days: 15,
+      prorated_salary_amount: 15000.0,
       encashed_days: 4,
-      leave_encashment_amount: 3200.0,
-      gratuity_years: 2.0,
+      leave_encashment_amount: 2000.0,
+      gratuity_years: 2.5,
       gratuity_amount: 0.0,
       gratuity_waived: false,
       asset_recovery_amount: 0.0,
-      settlement_tds: 3000.0,
-      gross_settlement: 51200.0,
-      net_settlement: 48200.0,
+      settlement_tds: 0.0,
+      gross_settlement: 17000.0,
+      net_settlement: 17000.0,
       recovery_demand_amount: 0.0,
       notes:
         "Serving notice period. Clearances will initiate 1 week prior to LWD.",
@@ -2178,7 +2125,7 @@ export function getFnfClearancesData() {
     });
   }
 
-  // 3. Clearances for Tanya Sen: IT, Engineering, Operations cleared; Finance & Security pending
+  // 3. Clearances for Tanya Kapoor: IT, Engineering, Operations cleared; Finance & Security pending
   for (let i = 0; i < checkpoints.length; i++) {
     const isPending =
       checkpoints[i].department === "Finance" ||
@@ -2196,7 +2143,7 @@ export function getFnfClearancesData() {
     });
   }
 
-  // 4. Clearances for Gaurav Nair: all pending (serving notice)
+  // 4. Clearances for notice settlement: all pending (serving notice)
   for (let i = 0; i < checkpoints.length; i++) {
     rows.push({
       id: `f0000000-0000-4000-8000-${String(i + 31).padStart(12, "0")}`,
@@ -2336,11 +2283,7 @@ export function getDemoPayrollTargetStatus(options: {
   return transitions[transitions.length - 1]!.to;
 }
 
-// =============================================================================
-// 7b. PHASE 6 DATA (ISS-07): documents, assets, letters, claims, tax declarations,
-//     onboarding and probation, work sessions, notifications, salary history,
-//     a second location with its holiday calendar
-// =============================================================================
+// Phase 6 data (ISS-07)
 
 /** Private bucket of migration 0090; objects live at <employee_id>/<uuid>-<filename>. */
 export const DOCUMENT_BUCKET = "employee-documents";
@@ -3268,10 +3211,6 @@ export function phase6Counts(data: Phase6SeedData) {
   };
 }
 
-// =============================================================================
-// 8. SQL SCRIPT GENERATOR (FOR DIRECT PSQL OR SUPABASE SQL EDITOR)
-// =============================================================================
-
 export function generateSqlScript(
   options: { withTestPersonas?: boolean } = {},
 ): string {
@@ -3852,10 +3791,6 @@ export function generatePhase6Sql(data: Phase6SeedData): string[] {
   return out;
 }
 
-// =============================================================================
-// 9. EXECUTION HANDLERS (SUPABASE / POSTGRES / IN-MEMORY)
-// =============================================================================
-
 export interface SeedResult {
   success: boolean;
   employeesCreated: number;
@@ -4000,9 +3935,7 @@ export function applyPhase6InMemory(
   return data;
 }
 
-// -----------------------------------------------------------------------------
 // Target guard (ISS-09): print where we are about to write and refuse remote hosts.
-// -----------------------------------------------------------------------------
 
 const LOCAL_HOSTS = new Set([
   "localhost",
@@ -4081,10 +4014,8 @@ function readEnvTargets() {
   };
 }
 
-// -----------------------------------------------------------------------------
 // Upsert conflict targets (REQ-029 AC-2). Every client-mode upsert goes through
 // upsertRows() and so always carries the table's real unique key.
-// -----------------------------------------------------------------------------
 
 export const UPSERT_CONFLICT_TARGETS: Record<string, string> = {
   company_profile: "id",
@@ -4610,7 +4541,6 @@ export async function seedWithSupabaseClient(
   const withTestPersonas = options.withTestPersonas;
   const assertOk = assertOkResult;
   {
-    // 1. Upsert company profile
     await upsertRows(supabase, "company_profile", getCompanyProfileData());
 
     // 2. Attendance codes: short_code is unique, so any pre-existing code wins its id.
@@ -4650,7 +4580,6 @@ export async function seedWithSupabaseClient(
           : r,
       );
 
-    // 3. Teams with null leads initially
     const initialTeams = getTeamsData().map((t) => ({
       ...t,
       lead_employee_id: null,
@@ -4743,7 +4672,6 @@ export async function seedWithSupabaseClient(
     }));
     await upsertRows(supabase, "employees", employeeRows);
 
-    // 7. Link leads to teams
     for (const t of getTeamsData()) {
       assertOk(
         `update team lead ${t.name}`,
@@ -4754,7 +4682,6 @@ export async function seedWithSupabaseClient(
       );
     }
 
-    // 8. Manager coverage
     const managerTeams = getTeamsData().map((t) => ({
       manager_employee_id: SEED_IDS.employees.manager,
       team_id: t.id,
@@ -5260,10 +5187,6 @@ export async function seedPhase6WithSupabaseClient(
   return data;
 }
 
-// =============================================================================
-// 10. VALIDATION & VERIFICATION CHECKS (--verify)
-// =============================================================================
-
 export interface VerificationResult {
   passed: boolean;
   checks: { name: string; passed: boolean; details?: string }[];
@@ -5378,7 +5301,6 @@ export async function verifyCompanyData(
     );
   }
 
-  // 1. Check Company Profile
   const compRows = await readTable("company_profile");
   const comp = compRows.find((c: SeedRow) => c.id === 1);
   checks.push({
@@ -5391,7 +5313,6 @@ export async function verifyCompanyData(
     details: comp ? `${comp.legal_name} (CIN: ${comp.cin})` : "Missing",
   });
 
-  // 2. Check Teams
   const teams = await readTable("teams");
   checks.push({
     name: "4 Operational Departments Created",
@@ -5399,7 +5320,6 @@ export async function verifyCompanyData(
     details: teams.map((t: SeedRow) => t.name).join(", "),
   });
 
-  // 3. Check Employee Count (Exactly 26 base personas, by deterministic id)
   const empRows = await readTable("employees");
   const baseIds = new Set<unknown>(baseEmployees.map((e) => e.id));
   const testIds = new Set<unknown>(testPersonaSpecs.map((e) => e.id));
@@ -5539,7 +5459,6 @@ export async function verifyCompanyData(
     details: `Found ${seededBalances.length} active employee balances for 2026`,
   });
 
-  // 11. Check Company Holidays
   const holidays = await readTable("company_holidays");
   checks.push({
     name: "Company Holiday Calendar (2026 National & State Gazetted)",
@@ -6036,10 +5955,6 @@ export async function verifyPhase6Data(
   return { passed: checks.every((c) => c.passed), checks };
 }
 
-// =============================================================================
-// 11. ROLLBACK & CLEANUP HANDLER (--rollback)
-// =============================================================================
-
 /**
  * SQL rollback for a direct (local) Postgres connection. Runs with triggers suppressed so the
  * locked demo rows (finalized/published payroll run, settled F&F record) can go too, and
@@ -6410,10 +6325,6 @@ export async function rollbackCompanyData(
   );
   return false;
 }
-
-// =============================================================================
-// 12. CLI ENTRYPOINT
-// =============================================================================
 
 export function parseCliArgs(args: string[]) {
   return {
