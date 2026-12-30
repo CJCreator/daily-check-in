@@ -305,3 +305,55 @@ describe("SRV-41: Zoho Cliq webhook call is bounded by a timeout", () => {
     );
   }, 10_000);
 });
+
+describe("one Zoho Cliq post for each event (item 68)", () => {
+  const originalFetch = globalThis.fetch;
+  let posts = 0;
+  let saved: unknown[] = [];
+
+  beforeEach(() => {
+    posts = 0;
+    saved = [];
+    process.env["ZOHO_CLIQ_WEBHOOK_URL"] = WEBHOOK;
+    globalThis.fetch = (async () => {
+      posts += 1;
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    delete process.env["ZOHO_CLIQ_WEBHOOK_URL"];
+  });
+
+  const db = {
+    from: () => ({
+      insert: (rows: unknown[]) => {
+        saved.push(...rows);
+        return Promise.resolve({ error: null });
+      },
+    }),
+  };
+  const waiting = (userId: string, entityId: string) => ({
+    userId,
+    type: "approval_waiting",
+    entityType: "leave_request",
+    entityId,
+    message: `A leave request is waiting (${entityId}).`,
+  });
+
+  it("posts once however many approvers, and each still gets a notice", async () => {
+    await notify(db, [
+      waiting("a-1", "req-1"),
+      waiting("a-2", "req-1"),
+      waiting("a-3", "req-1"),
+    ]);
+    expect(posts).toBe(1);
+    expect(saved).toHaveLength(3);
+  });
+
+  it("does not merge two different events", async () => {
+    await notify(db, [waiting("a-1", "req-1"), waiting("a-1", "req-2")]);
+    expect(posts).toBe(2);
+  });
+});

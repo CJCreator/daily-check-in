@@ -200,9 +200,19 @@ export async function notify(db: Db, rows: NotifyRow[]): Promise<boolean> {
     }
   }
 
-  const cliqAlerts = rows.filter(
-    (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
-  );
+  // The channel is shared, so one post for each event, however many people must act on it.
+  const cliqAlerts = [
+    ...new Map(
+      rows
+        .filter(
+          (r) => r.type === "approval_waiting" || r.type === "payroll_ready",
+        )
+        .map((r) => [
+          JSON.stringify([r.type, r.entityType, r.entityId, r.message]),
+          r,
+        ]),
+    ).values(),
+  ];
   // Dispatch concurrently so N hanging webhooks cost about one timeout, not N.
   // Still awaited (not fire-and-forget) so Workers runtime does not abort
   // the fetches. allSettled keeps a failed alert from rejecting notify().
