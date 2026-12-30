@@ -1164,6 +1164,25 @@ async function markMonthsCredited(
   }
 }
 
+type Days = { carried_forward_days?: unknown; accrued_days?: unknown };
+
+/**
+ * Whether an adjustment counts as typing the balance: an import always does; on the balance
+ * screen only a change to the earned or carried days does, not one to the used days alone.
+ */
+function typedTheBalance(change: {
+  source?: unknown;
+  before?: Days;
+  after?: Days;
+}): boolean {
+  if (change.source === "opening_balance_import") return true;
+  const { before, after } = change;
+  return (
+    Number(before?.accrued_days) !== Number(after?.accrued_days) ||
+    Number(before?.carried_forward_days) !== Number(after?.carried_forward_days)
+  );
+}
+
 /** For a balance HR imports that already holds the number: nothing changes, its month counts. */
 export async function markTypedBalance(
   db: Db,
@@ -1193,8 +1212,9 @@ async function typedBalancesSince(
       .range(from, to),
   );
   return rows.flatMap((row) => {
-    const m = (row.metadata ?? {}) as Partial<TypedBalance>;
-    return m.employee_id && m.code_id && m.year
+    const m = (row.metadata ?? {}) as Partial<TypedBalance> &
+      Parameters<typeof typedTheBalance>[0];
+    return m.employee_id && m.code_id && m.year && typedTheBalance(m)
       ? [
           {
             employee_id: m.employee_id,
@@ -1737,7 +1757,7 @@ export async function adjustLeaveBalance(
     throw err;
   }
 
-  if (params.accruedDays !== undefined) {
+  if (typedTheBalance({ source: params.metadata?.["source"], before, after })) {
     try {
       await markMonthsCredited(db, [
         {

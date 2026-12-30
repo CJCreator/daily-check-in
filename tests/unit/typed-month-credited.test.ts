@@ -8,7 +8,10 @@ import {
   type ValidationContext,
 } from "@/lib/balances-import";
 import { commitBalancesChunk } from "@/lib/balances-import.server";
-import { accrueMonthlyLeaveBalances } from "@/lib/leave-balance.server";
+import {
+  accrueMonthlyLeaveBalances,
+  adjustLeaveBalance,
+} from "@/lib/leave-balance.server";
 import { fakeDb, type Row } from "./job-fakes";
 
 const { setSystemTime } = bunTest as typeof bunTest & {
@@ -45,6 +48,8 @@ function world(accrued: number) {
     },
     {
       rpc: async (args) => {
+        if ("_employee_id" in args)
+          return { data: { ...balance }, error: null };
         const done = log.some(
           (r) => r["year"] === args["p_year"] && r["month"] === args["p_month"],
         );
@@ -145,5 +150,66 @@ describe("an imported row the import skips as no change", () => {
     expect(balance["accrued_days"]).toBe(0);
     await night("2027-02-01");
     expect(balance["accrued_days"]).toBe(1);
+  });
+});
+
+describe("a correction on the balance screen", () => {
+  /** 1 February's credit failed; HR saves a correction on the 2nd, then that night's job runs. */
+  async function correctedOnSecondFebruary(change: {
+    accruedDays: number;
+    usedDays: number;
+    carriedForwardDays: number;
+  }) {
+    const w = world(1);
+    w.fake.tables["leave_accrual_log"]!.push({
+      employee_id: "emp-1",
+      code_id: "cl",
+      year: 2027,
+      month: 1,
+    });
+    setSystemTime(new Date("2027-02-02T06:00:00Z"));
+    await adjustLeaveBalance(w.fake.client as never, {
+      employeeId: "emp-1",
+      codeId: "cl",
+      year: 2027,
+      actorUserId: "hr",
+      reason: "Correction",
+      ...change,
+    });
+    for (const audit of w.fake.tables["audit_logs"]!) {
+      audit["created_at"] = "2027-02-02T06:00:00.000Z";
+    }
+    await w.night("2027-02-02");
+    return Number(w.balance["accrued_days"]);
+  }
+
+  test("of the used days alone still gets February's day", async () => {
+    expect(
+      await correctedOnSecondFebruary({
+        accruedDays: 1,
+        usedDays: 1,
+        carriedForwardDays: 0,
+      }),
+    ).toBe(2);
+  });
+
+  test("of the earned days already includes February", async () => {
+    expect(
+      await correctedOnSecondFebruary({
+        accruedDays: 5,
+        usedDays: 0,
+        carriedForwardDays: 0,
+      }),
+    ).toBe(5);
+  });
+
+  test("of the carried days already includes February", async () => {
+    expect(
+      await correctedOnSecondFebruary({
+        accruedDays: 1,
+        usedDays: 0,
+        carriedForwardDays: 2,
+      }),
+    ).toBe(1);
   });
 });
