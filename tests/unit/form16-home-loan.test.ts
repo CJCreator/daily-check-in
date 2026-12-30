@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { buildForm16, form16Lines, type Form16Input } from "@/lib/form16";
+import { buildPdf } from "@/lib/pdf.server";
 import type { TaxDeclarations } from "@/lib/tax";
 
 const payslips = Array.from({ length: 12 }, (_, i) => {
@@ -91,9 +92,45 @@ describe("old-regime Form 16 figures add up", () => {
       },
       { payslips },
     );
-    expect(form.amount("Chapter VI-A allowed")).toBe(90000);
-    expect(form.amount("Less: home loan interest")).toBe(0);
+    expect(form.amount("Chapter VI-A allowed")).toBe(0);
+    expect(form.amount("Less: home loan interest")).toBe(90000);
     expectFiguresToAddUp(form);
+  });
+
+  it("prints the approved home loan and other exemptions apart from Chapter VI-A", () => {
+    const form = printed(
+      {
+        section_80c: 150000,
+        section_80c_verified: 100000,
+        section_24b: 250000,
+        section_24b_verified: 250000,
+        other_exemptions: 10000,
+        other_exemptions_verified: 4000,
+      },
+      { payslips },
+    );
+    expect(form.amount("Chapter VI-A allowed")).toBe(100000);
+    expect(form.amount("Less: home loan interest")).toBe(200000);
+    expect(form.amount("Less: other exemptions")).toBe(4000);
+    expectFiguresToAddUp(form);
+  });
+
+  it("keeps a full year with a logo and a home loan inside the page", () => {
+    const { lines } = printed(
+      { section_24b: 200000, section_24b_verified: 200000 },
+      { payslips },
+    );
+    const pdf = buildPdf([
+      // What a 36 pt logo takes up.
+      { kind: "gap", height: 50 },
+      ...lines.map((text) => ({ kind: "text" as const, text })),
+    ]);
+    const heights = [
+      ...Buffer.from(pdf)
+        .toString("latin1")
+        .matchAll(/([\d.-]+) Td/g),
+    ].map((m) => Number(m[1]));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(56);
   });
 
   it("prints no such line under the new regime", () => {

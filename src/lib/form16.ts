@@ -219,12 +219,21 @@ export function buildForm16(input: Form16Input): Form16Result {
       section80E: 0,
       section80G: 0,
       section80TTA: 0,
-      totalChapterVIA: tax.chapterViADeductions + tax.employerNpsDeduction,
+      totalChapterVIA: 0,
     };
-    // The verified total above already holds them.
+    // Only approved amounts count here. The engine's total holds these two, so print them
+    // on their own lines and take them out of it.
+    const homeLoan = Math.round(
+      Math.min(200000, Number(input.declarations?.section_24b_verified ?? 0)),
+    );
+    const other = Math.round(
+      Number(input.declarations?.other_exemptions_verified ?? 0),
+    );
+    b.deductionsUnderChapterVIA.totalChapterVIA =
+      tax.chapterViADeductions - homeLoan - other + tax.employerNpsDeduction;
     b.otherDeductions = {
-      homeLoanInterestSection24b: 0,
-      otherExemptions: 0,
+      homeLoanInterestSection24b: homeLoan,
+      otherExemptions: other,
     };
   }
   b.totalTaxableIncome = tax.netTaxableIncome;
