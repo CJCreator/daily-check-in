@@ -126,6 +126,20 @@ export const AUTH_FIXTURES: Record<
       "aal2",
     ),
   },
+  admin: {
+    userId: TEST_IDS.users.hrAdmin,
+    employeeId: TEST_IDS.employees.hrAdmin,
+    role: "admin",
+    name: "Kiran Deshmukh",
+    email: "kiran.hr@company.test",
+    teamId: null,
+    token: createMockJwt(
+      TEST_IDS.users.hrAdmin,
+      "admin",
+      "kiran.hr@company.test",
+      "aal2",
+    ),
+  },
   dualRole: {
     userId: TEST_IDS.users.dualRole,
     employeeId: TEST_IDS.employees.dualRole,

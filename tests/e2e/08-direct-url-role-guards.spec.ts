@@ -1,5 +1,8 @@
 import { test, expect } from "../fixtures/playwright-fixtures";
-import { authenticateAs } from "../fixtures/playwright-fixtures";
+import {
+  authenticateAs,
+  mockServerFunctions,
+} from "../fixtures/playwright-fixtures";
 
 test.describe("E2E Flow 8: Role Navigation Route Guards & Direct URL Blocking", () => {
   test("Direct URL attempt to reach privileged HR screens by standard Employee is redirected to /home", async ({
@@ -35,5 +38,19 @@ test.describe("E2E Flow 8: Role Navigation Route Guards & Direct URL Blocking", 
     // 2. Attempt direct URL to /payroll-runs
     await page.goto("/payroll-runs");
     await expect(page).toHaveURL(/\/home/);
+  });
+
+  test("An Admin offered Organization settings can use it", async ({
+    page,
+  }) => {
+    await authenticateAs(page, "admin");
+    await mockServerFunctions(page, {
+      getCompanyProfile: { company_name: "Test Company" },
+    });
+
+    await page.goto("/settings/organization");
+    await expect(
+      page.getByRole("tab", { name: "Company Profile" }),
+    ).toBeVisible();
   });
 });
