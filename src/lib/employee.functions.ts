@@ -21,6 +21,7 @@ import {
 import { roleGrantsAtLeast } from "@/lib/permissions";
 import { authErrorMessage, dbError } from "@/lib/user-message";
 import { escapeLike } from "@/lib/audit-log";
+import { GENDERS } from "@/lib/bulk-employees";
 import { isArchivedStatus, round2 } from "@/lib/fnf";
 import { dayCount } from "@/lib/payroll";
 
@@ -171,6 +172,12 @@ export function parseSaveEmployeeInput(input: SaveEmployeeInput) {
   });
   const firstStatutoryError = Object.values(statutoryErrors)[0];
   if (firstStatutoryError) throw new Error(firstStatutoryError);
+
+  const gender = String(input?.gender ?? "")
+    .trim()
+    .toLowerCase();
+  if (gender && !(GENDERS as readonly string[]).includes(gender))
+    throw new Error("Pick a gender from the list, or leave it blank.");
 
   const allowedClassifications = [
     "full_time",
