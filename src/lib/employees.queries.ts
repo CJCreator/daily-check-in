@@ -3,6 +3,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
 import { queryKeys, REFERENCE_DATA_TTL_MS } from "@/lib/queryKeys";
+import { ConnectionError, isTransientAuthError } from "@/lib/retry";
 import type { Role } from "@/lib/roles";
 import { holdsAtLeast, roleGrantsAtLeast } from "@/lib/permissions";
 import { dbError } from "@/lib/user-message";
@@ -80,7 +81,11 @@ export function isHrAdmin(roles: Role[]) {
 export const meQuery = queryOptions({
   queryKey: queryKeys.me(),
   queryFn: async (): Promise<Me | null> => {
-    const { data: userData } = await supabase.auth.getUser();
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    // Unreachable is not signed out: a refused or missing session goes to sign-in, a failed
+    // connection to the retry screen.
+    if (userError && isTransientAuthError(userError))
+      throw new ConnectionError();
     const user = userData.user;
     if (!user) return null;
 

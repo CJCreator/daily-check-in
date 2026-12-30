@@ -211,17 +211,32 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
       ]);
     });
 
-    test("the only non-SELECT policy left is the owner's own-notifications update", async () => {
+    test("the only permissive non-SELECT policy is the owner's own-notifications update", async () => {
       const policies = await asRole<Row[]>(
         "owner",
         (tx) => tx`
         SELECT tablename, policyname FROM pg_policies
-        WHERE schemaname = 'public' AND cmd <> 'SELECT'
+        WHERE schemaname = 'public' AND cmd <> 'SELECT' AND permissive = 'PERMISSIVE'
         ORDER BY 1, 2`,
       );
       expect(
         policies.map((p: Row) => `${p.tablename}: ${p.policyname}`),
       ).toEqual(["notifications: own notifications updatable"]);
+    });
+
+    // A restrictive policy can only narrow access. Which tables carry it is pinned in
+    // real-db-two-step.test.ts.
+    test("the only restrictive policy is the two-step rule", async () => {
+      const policies = await asRole<Row[]>(
+        "owner",
+        (tx) => tx`
+        SELECT DISTINCT policyname FROM pg_policies
+        WHERE schemaname = 'public' AND permissive = 'RESTRICTIVE'
+        ORDER BY 1`,
+      );
+      expect(policies.map((p: Row) => p["policyname"])).toEqual([
+        "two-step sign-in required",
+      ]);
     });
   },
 );

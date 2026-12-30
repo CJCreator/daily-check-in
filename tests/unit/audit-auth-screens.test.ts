@@ -118,12 +118,12 @@ describe("/mfa", () => {
     expect(mfa).toContain("<form onSubmit={onRedeemSubmit}");
   });
 
-  it("AUTH-08: after a backup code, signs out locally and goes to /auth", () => {
+  it("AUTH-08: after a backup code, signs out everywhere and goes to /auth", () => {
     const redeem = mfa.slice(
       mfa.indexOf("async function onRedeem"),
       mfa.indexOf("async function loadRemaining"),
     );
-    expect(redeem).toContain('supabase.auth.signOut({ scope: "local" })');
+    expect(redeem).toContain("endEverySession(supabase.auth)");
     expect(redeem).toContain("queryClient.clear()");
     expect(redeem).toContain('navigate({ to: "/auth", replace: true })');
     expect(redeem.indexOf("isFeatureNotReady(err)")).toBeLessThan(

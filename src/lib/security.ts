@@ -12,6 +12,7 @@ export const MIN_PASSWORD_LENGTH = 8;
 export const HR_ADMIN_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 export const PRIVILEGED_IDLE_TIMEOUT_MS = HR_ADMIN_IDLE_TIMEOUT_MS; // backward-compat alias
 export const MANAGER_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+export const EMPLOYEE_IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000;
 
 export function validatePasswordComplexity(password: string): {
   valid: boolean;

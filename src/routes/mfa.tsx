@@ -13,7 +13,9 @@ import { Label } from "@/components/ui/label";
 import { LoadingState } from "@/components/ui/loading-state";
 import { supabase } from "@/integrations/supabase/client";
 import { meQuery } from "@/lib/data";
-import { requiresTwoStep } from "@/lib/mfa";
+import { clearActivity } from "@/lib/idle";
+import { endSessionIfIdle } from "@/lib/idle-session";
+import { endEverySession, requiresTwoStep } from "@/lib/mfa";
 import {
   featureNotReadyText,
   generateMfaBackupCodes,
@@ -29,6 +31,9 @@ import { toUserMessage } from "@/lib/user-message";
 // sends anyone without a session back to /auth.
 export const Route = createFileRoute("/mfa")({
   ssr: false,
+  // `reset` marks a visit from the password reset page, which still needs a new password.
+  validateSearch: (search: Record<string, unknown>): { reset?: boolean } =>
+    search["reset"] ? { reset: true } : {},
   head: () => ({
     meta: [
       { title: "Two-step sign-in — CheckInDaily" },
@@ -37,7 +42,8 @@ export const Route = createFileRoute("/mfa")({
   }),
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery);
-    if (!me) throw redirect({ to: "/auth" });
+    if (!me || (await endSessionIfIdle(me.userId)))
+      throw redirect({ to: "/auth" });
     return { mustUseTwoStep: requiresTwoStep(me.roles) };
   },
   component: MfaPage,
@@ -85,6 +91,7 @@ export function backupCodesFileText(codes: readonly string[]): string {
 
 function MfaPage() {
   const { mustUseTwoStep } = Route.useRouteContext();
+  const { reset } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const makeBackupCodes = useServerFn(generateMfaBackupCodes);
@@ -109,6 +116,12 @@ function MfaPage() {
 
   function goHome() {
     navigate({ to: "/home", replace: true });
+  }
+
+  // A visit from the password reset page still has a password to choose.
+  function goOn() {
+    if (!reset) return goHome();
+    navigate({ to: "/set-password", hash: "type=recovery", replace: true });
   }
 
   async function startEnrolment() {
@@ -243,7 +256,7 @@ function MfaPage() {
           ? "Two-step sign-in is on for your account."
           : "Code accepted.",
       );
-      goHome();
+      goOn();
     } catch (err) {
       // Keep the code, explain inline and put focus back to retype.
       const message = toUserMessage(
@@ -288,17 +301,26 @@ function MfaPage() {
       throw new Error(message);
     }
     setBackupCode("");
+    let othersEnded = false;
     try {
-      // Sign this browser out so the person starts again from the sign-in page.
-      await supabase.auth.signOut({ scope: "local" });
+      // The lost phone is signed out too.
+      othersEnded = await endEverySession(supabase.auth);
     } catch {
-      // Already signed out on the server; nothing more to do.
+      // Reported below: the other devices may still be signed in.
     }
+    clearActivity();
     queryClient.clear();
+    if (!othersEnded) {
+      toast.warning(
+        "We could not sign out your other devices. After you sign in, use 'Sign out everywhere' from the menu.",
+      );
+    }
     toast.success(
-      mustUseTwoStep
-        ? "Backup code accepted and your old authenticator app is removed. Sign in again, then set up two-step sign-in on your new phone."
-        : "Backup code accepted and your old authenticator app is removed. Sign in again. To turn two-step sign-in back on, open Two-step sign-in from the menu.",
+      reset
+        ? "Backup code accepted and your old authenticator app is removed. Choose 'Forgot password' again to set your new password."
+        : mustUseTwoStep
+          ? "Backup code accepted and your old authenticator app is removed. Sign in again, then set up two-step sign-in on your new phone."
+          : "Backup code accepted and your old authenticator app is removed. Sign in again. To turn two-step sign-in back on, open Two-step sign-in from the menu.",
     );
     navigate({ to: "/auth", replace: true });
   }
@@ -330,7 +352,7 @@ function MfaPage() {
   }
 
   async function onSignOut() {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     queryClient.clear();
     navigate({ to: "/auth", replace: true });
   }
@@ -552,7 +574,7 @@ function MfaPage() {
           open={confirmRedeem}
           onOpenChange={setConfirmRedeem}
           title="Remove your old authenticator app?"
-          description="Using this backup code removes your authenticator app from your account and signs you out on every device. Then sign in again and set up two-step sign-in on your new phone."
+          description="Using this backup code removes your authenticator app from your account and signs you out on every device (others within about an hour). Then sign in again and set up two-step sign-in on your new phone."
           irreversible
           confirmLabel="Use backup code"
           onConfirm={onRedeem}

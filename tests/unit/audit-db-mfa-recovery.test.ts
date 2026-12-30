@@ -565,10 +565,13 @@ describe("server-function guards", () => {
     for (const name of [
       "generateMfaBackupCodes",
       "mfaBackupCodesRemaining",
-      "redeemMfaBackupCode",
       "resetEmployeeMfa",
     ])
       expect(fn(name)).toContain(".middleware([requireSupabaseAuth])");
+    // Signed in but before the code: the person has no authenticator app to give one from.
+    expect(fn("redeemMfaBackupCode")).toContain(
+      ".middleware([requireSignedIn])",
+    );
   });
 
   it("generate passes the verified claims, so the core can require aal2", () => {

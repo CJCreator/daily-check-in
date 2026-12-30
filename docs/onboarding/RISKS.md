@@ -44,15 +44,15 @@ For the last recorded full local run at `1fb19ab` (2026-12-09), see git history.
 
 ## Low
 
-| #   | Risk                                                                                                                                 | Evidence                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| 16  | Content Security Policy runs in report-only mode and allows `'unsafe-inline'`.                                                       | `src/server.ts:95-97,105`                                                 |
-| 17  | If `CRON_SECRET` is unset, cron routes fall back to per-job database token lookups. Keep `CRON_SECRET` set in Vercel.                | `src/lib/cron-job.server.ts:287`                                          |
-| 18  | `postgres` is listed as a dev dependency even though `db:migrate:prod` requires it. A production-only install cannot run migrations. | `package.json:91`, `scripts/migrate-supabase.ts:16`                       |
-| 19  | Duplicate INR and IST date formatters exist across payroll helpers and shared formatting helpers.                                    | `src/features/payroll/helpers.ts:234,247`, `src/lib/format.ts:48,102,127` |
-| 20  | Two error-toast patterns coexist: `toastError(` (52 files) and `toast.error(` (22 files).                                            | `src/lib/friendly-error.ts:86`                                            |
-| 22  | `skills-lock.json` and `.kilo/kilo.jsonc` reference tooling no longer used in the repo.                                              | `skills-lock.json`                                                        |
-| 23  | Secure document links expire and are single-use, but have no rate limit.                                                             | `src/lib/secure-document-link.server.ts:61-68`                            |
+| #   | Risk                                                                                                                                                                                              | Evidence                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 16  | The enforced Content Security Policy allows only the app's own, nonced and hashed scripts. A new third-party script, font or embed is blocked until it is added. Inline styles are still allowed. | `src/lib/csp.ts`, `src/server.ts`                                         |
+| 17  | If `CRON_SECRET` is unset, cron routes fall back to per-job database token lookups. Keep `CRON_SECRET` set in Vercel.                                                                             | `src/lib/cron-job.server.ts:287`                                          |
+| 18  | `postgres` is listed as a dev dependency even though `db:migrate:prod` requires it. A production-only install cannot run migrations.                                                              | `package.json:91`, `scripts/migrate-supabase.ts:16`                       |
+| 19  | Duplicate INR and IST date formatters exist across payroll helpers and shared formatting helpers.                                                                                                 | `src/features/payroll/helpers.ts:234,247`, `src/lib/format.ts:48,102,127` |
+| 20  | Two error-toast patterns coexist: `toastError(` (52 files) and `toast.error(` (22 files).                                                                                                         | `src/lib/friendly-error.ts:86`                                            |
+| 22  | `skills-lock.json` and `.kilo/kilo.jsonc` reference tooling no longer used in the repo.                                                                                                           | `skills-lock.json`                                                        |
+| 23  | Secure document links expire and are single-use; attempts to open them are limited per caller (migration `0166`).                                                                                 | `src/lib/attempt-limit.server.ts`                                         |
 
 ## Resolved since 2026-12-09
 

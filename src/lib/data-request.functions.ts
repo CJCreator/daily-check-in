@@ -22,6 +22,7 @@ import {
   type AnonymisationCandidate,
   type DataRequest,
   type DataRequestStatus,
+  type KeptProofCandidate,
 } from "@/features/retention/pii-retention";
 
 const DENIED = "Only HR can manage data requests and personal-data retention.";
@@ -31,6 +32,14 @@ const DOCUMENTS_BUCKET = "employee-documents";
 const PAYSLIPS_BUCKET = "payslips";
 const PAYSLIP_UPDATE_NEEDED =
   "Their stored payslips can't be removed until the admin applies the database update (0142). Nothing was changed.";
+
+const PROOF_UPDATE_NEEDED =
+  "Their tax proofs and audit details can't be cleared until the admin applies the database update (0165). Nothing was changed.";
+
+function isMissingProofFilesFunction(error: unknown): boolean {
+  const e = error as { code?: unknown } | null;
+  return e?.code === "PGRST202" || e?.code === "42883";
+}
 
 /** True when an error says pii_payslip_files_to_remove (migration 0142) does not exist yet. */
 function isMissingPayslipFilesFunction(error: unknown): boolean {
@@ -95,6 +104,7 @@ export type DataRequestsOverview =
       retentionYears: number;
       requests: DataRequest[];
       candidates: AnonymisationCandidate[];
+      keptProofs: KeptProofCandidate[];
       employees: { id: string; name: string; employee_code: string | null }[];
     };
 
@@ -131,6 +141,10 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
       );
     if (employees.error)
       throw dbError(employees.error, "Could not load employees.");
+    // Before 0165 nothing has been kept back, so there is nothing to list.
+    const past = await db.rpc("pii_kept_proof_candidates");
+    if (past.error && !isMissingProofFilesFunction(past.error))
+      throw dbError(past.error, "Could not load the kept tax proofs.");
     const listed = (candidates.data ?? []) as AnonymisationCandidate[];
     const pdfCounts = await countPayslipPdfs(
       db,
@@ -146,6 +160,7 @@ export const getDataRequestsOverview = createServerFn({ method: "GET" })
         ...c,
         payslip_pdfs: pdfCounts.get(c.employee_id) ?? 0,
       })),
+      keptProofs: (past.data ?? []) as KeptProofCandidate[],
       employees: (employees.data ?? []) as {
         id: string;
         name: string;
@@ -328,6 +343,23 @@ type AnonymiseResult = {
   failed: { employeeId: string; reason: string }[];
 };
 
+/** The people HR ticked, once HR has typed the confirmation word. */
+function confirmedPeople(input: {
+  employeeIds: string[];
+  confirmation: string;
+}) {
+  const ids = Array.isArray(input?.employeeIds)
+    ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
+    : [];
+  if (ids.length === 0) throw new Error("Choose at least one person.");
+  if (ids.length > 200)
+    throw new Error("Anonymise at most 200 people at a time.");
+  if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
+    throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
+  }
+  return { employeeIds: ids };
+}
+
 /**
  * Anonymises the former employees HR saw on the list and ticked. Each person is re-checked by the
  * database. Their stored files are removed first; if that fails, their database record is left
@@ -335,18 +367,7 @@ type AnonymiseResult = {
  */
 export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { employeeIds: string[]; confirmation: string }) => {
-    const ids = Array.isArray(input?.employeeIds)
-      ? [...new Set(input.employeeIds.map(String).filter(Boolean))]
-      : [];
-    if (ids.length === 0) throw new Error("Choose at least one person.");
-    if (ids.length > 200)
-      throw new Error("Anonymise at most 200 people at a time.");
-    if (String(input?.confirmation ?? "") !== ANONYMISE_CONFIRMATION_WORD) {
-      throw new Error(`Type ${ANONYMISE_CONFIRMATION_WORD} to confirm.`);
-    }
-    return { employeeIds: ids };
-  })
+  .validator(confirmedPeople)
   .handler(async ({ data, context }): Promise<AnonymiseResult> => {
     await requireOrgPermission(context.supabase, "people.edit", DENIED);
     const db = await admin();
@@ -412,6 +433,31 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
         });
         continue;
       }
+      const { data: proofFiles, error: proofFilesError } = await db.rpc(
+        "pii_proof_files_to_remove",
+        { _employee_id: employeeId },
+      );
+      if (proofFilesError) {
+        if (isMissingProofFilesFunction(proofFilesError)) {
+          result.failed.push({ employeeId, reason: PROOF_UPDATE_NEEDED });
+          continue;
+        }
+        console.error(
+          "[pii-retention] list proof files failed",
+          employeeId,
+          proofFilesError.message,
+        );
+        result.failed.push({
+          employeeId,
+          reason: "Could not list their stored tax proofs.",
+        });
+        continue;
+      }
+      paths.push(
+        ...((proofFiles ?? []) as { storage_path: string }[]).map(
+          (f) => f.storage_path,
+        ),
+      );
       const slipPaths = [
         ...new Set(
           ((slipFiles ?? []) as { storage_path: string | null }[])
@@ -455,6 +501,22 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
           continue;
         }
       }
+      try {
+        const { closeSignIn } = await import("@/lib/pii-identity.server");
+        await closeSignIn(db, employeeId);
+      } catch (signInError) {
+        console.error(
+          "[pii-retention] close sign-in failed",
+          employeeId,
+          signInError instanceof Error ? signInError.message : signInError,
+        );
+        result.failed.push({
+          employeeId,
+          reason:
+            "Their files were removed but the sign-in email could not be. Try again.",
+        });
+        continue;
+      }
       const { error: anonError } = await db.rpc("pii_anonymise_employee", {
         _employee_id: employeeId,
         _actor: context.userId,
@@ -474,6 +536,23 @@ export const anonymiseFormerEmployees = createServerFn({ method: "POST" })
       }
       // pii_anonymise_employee writes the critical audit row in the same transaction.
       result.done.push(employeeId);
+    }
+    return result;
+  });
+
+/** Removes the kept tax proofs HR ticked. The database re-checks each person's period has ended. */
+export const removeKeptTaxProofs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(confirmedPeople)
+  .handler(async ({ data, context }): Promise<AnonymiseResult> => {
+    await requireOrgPermission(context.supabase, "people.edit", DENIED);
+    const db = await admin();
+    const { removeKeptProofs } = await import("@/lib/tax-proof-removal.server");
+    const result: AnonymiseResult = { done: [], failed: [] };
+    for (const employeeId of data.employeeIds) {
+      const reason = await removeKeptProofs(db, employeeId, context.userId);
+      if (reason) result.failed.push({ employeeId, reason });
+      else result.done.push(employeeId);
     }
     return result;
   });

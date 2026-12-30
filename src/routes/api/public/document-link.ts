@@ -67,6 +67,17 @@ export const Route = createFileRoute("/api/public/document-link")({
         let result;
         try {
           const { admin } = await import("@/lib/server-utils.server");
+          const { attemptRefusal } = await import("@/lib/attempt-limit.server");
+          const refusal = await attemptRefusal(admin, request, {
+            action: "document-link",
+            max: 20,
+            windowSeconds: 15 * 60,
+          });
+          if (refusal)
+            return new Response(renderRefusedPage(refusal.message), {
+              status: refusal.status,
+              headers: HTML_HEADERS,
+            });
           result = await redeemSecureDocumentLink(await admin(), token);
         } catch {
           return refused();

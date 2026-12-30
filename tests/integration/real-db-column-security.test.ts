@@ -105,15 +105,14 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
 );
 
 describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: audit_logs", () => {
-  test("a signed-in employee sees no audit rows", async () => {
-    const rows = await asRole("authenticated", async (tx) => {
-      // Write the entry as the connection owner, then read it back as the employee.
-      await tx.unsafe("RESET ROLE");
-      await tx`INSERT INTO public.audit_logs (actor_user_id, action, entity_type) VALUES (gen_random_uuid(), 'fixture.entry', 'fixture')`;
-      await tx.unsafe("SET LOCAL ROLE authenticated");
-      return tx`SELECT id FROM public.audit_logs`;
-    });
-    expect(rows.length).toBe(0);
+  test("no signed-in user reads audit rows from the browser, HR included", async () => {
+    for (const persona of ["employee", "hr_admin"] as const) {
+      await expect(
+        asRole("authenticated", (tx) => tx`SELECT id FROM public.audit_logs`, {
+          persona,
+        }),
+      ).rejects.toThrow(/permission denied/i);
+    }
   });
 
   test("a signed-in employee cannot forge an audit entry", async () => {
@@ -126,17 +125,11 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))("real Postgres: audit_logs", () => {
     ).rejects.toThrow(/row-level security|permission denied/i);
   });
 
-  test("an HR admin can read audit rows", async () => {
-    const rows = await asRole(
-      "authenticated",
-      async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await tx`INSERT INTO public.audit_logs (actor_user_id, action, entity_type) VALUES (gen_random_uuid(), 'fixture.entry', 'fixture')`;
-        await tx.unsafe("SET LOCAL ROLE authenticated");
-        return tx`SELECT id FROM public.audit_logs`;
-      },
-      { hrAdmin: true },
-    );
+  test("the server still reads audit rows", async () => {
+    const rows = await asRole("service_role", async (tx) => {
+      await tx`INSERT INTO public.audit_logs (actor_user_id, action, entity_type) VALUES (gen_random_uuid(), 'fixture.entry', 'fixture')`;
+      return tx`SELECT id FROM public.audit_logs`;
+    });
     expect(rows.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -1,8 +1,10 @@
 import "./lib/error-capture";
 
+import { buildContentSecurityPolicy, inlineScriptHashes } from "./lib/csp";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { envelopeUrl } from "./lib/error-report";
+import { retryable } from "./lib/retryable";
 
 type ServerEntry = {
   fetch: (
@@ -12,16 +14,10 @@ type ServerEntry = {
   ) => Promise<Response> | Response;
 };
 
-let serverEntryPromise: Promise<ServerEntry> | undefined;
-
-async function getServerEntry(): Promise<ServerEntry> {
-  if (!serverEntryPromise) {
-    serverEntryPromise = import("@tanstack/react-start/server-entry").then(
-      (m) => (m.default ?? m) as ServerEntry,
-    );
-  }
-  return serverEntryPromise;
-}
+const getServerEntry = retryable(async () => {
+  const m = await import("@tanstack/react-start/server-entry");
+  return (m.default ?? m) as ServerEntry;
+});
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
@@ -56,13 +52,17 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// The one inline script outside the framework: the secure document link page reads its token
+// from the address. It is fixed text, so it is allowed by hash.
+const fixedScriptHashes = retryable(async () => {
+  const m = await import("./lib/secure-document-link.server");
+  return inlineScriptHashes(m.renderConfirmPage());
+});
+
 // This app handles payroll and PII, so security headers are applied here
 // (every response passes through this fetch handler) rather than per-route so
-// nothing can forget them. CSP starts in report-only mode — the inline theme
-// script (__root.tsx) still needs 'unsafe-inline' or a nonce plumbed
-// through SSR before it can be enforced; the other headers carry no such
-// risk and are enforced immediately.
-function securityHeaders(): Headers {
+// nothing can forget them.
+async function securityHeaders(nonce: string | null): Promise<Headers> {
   const headers = new Headers();
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
@@ -71,47 +71,43 @@ function securityHeaders(): Headers {
     "Strict-Transport-Security",
     "max-age=31536000; includeSubDomains",
   );
-
-  const supabaseUrl = process.env["SUPABASE_URL"] ?? "";
-  let supabaseOrigin = "";
-  let supabaseWsOrigin = "";
-  try {
-    if (supabaseUrl) {
-      const u = new URL(supabaseUrl);
-      supabaseOrigin = u.origin;
-      supabaseWsOrigin = `wss://${u.host}`;
-    }
-  } catch {
-    // Ignore an invalid SUPABASE_URL; the CSP just omits it.
-  }
-
-  const reportUrl = envelopeUrl(process.env["VITE_SENTRY_DSN"]);
-  const reportOrigin = reportUrl ? new URL(reportUrl).origin : "";
-
-  const csp = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    "font-src 'self'",
-    `img-src 'self' data: ${supabaseOrigin}`.trim(),
-    `connect-src 'self' ${supabaseOrigin} ${supabaseWsOrigin} ${reportOrigin}`.trim(),
-    "frame-ancestors 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-  ].join("; ");
-  headers.set("Content-Security-Policy-Report-Only", csp);
-
+  // Without the nonce on the request the policy would block the app's own scripts.
+  if (!nonce) return headers;
+  // The dev server injects its own scripts for live reload, so it only reports.
+  headers.set(
+    import.meta.env?.DEV
+      ? "Content-Security-Policy-Report-Only"
+      : "Content-Security-Policy",
+    buildContentSecurityPolicy({
+      nonce,
+      supabaseUrl: process.env["SUPABASE_URL"],
+      sentryReportUrl: envelopeUrl(process.env["VITE_SENTRY_DSN"]),
+      // A failed load blocks only that page's script, for this response.
+      scriptHashes: await fixedScriptHashes().catch((error: unknown) => {
+        console.error(error);
+        return [];
+      }),
+    }),
+  );
   return headers;
 }
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    let nonce: string | null = crypto.randomUUID().replaceAll("-", "");
+    try {
+      // Always overwritten, so a caller cannot choose the nonce. See src/router.tsx.
+      request.headers.set("x-csp-nonce", nonce);
+    } catch (error) {
+      console.error(error);
+      nonce = null;
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       const normalized = await normalizeCatastrophicSsrResponse(response);
       const withSecurityHeaders = new Response(normalized.body, normalized);
-      securityHeaders().forEach((value, key) => {
+      (await securityHeaders(nonce)).forEach((value, key) => {
         withSecurityHeaders.headers.set(key, value);
       });
       return withSecurityHeaders;
@@ -121,7 +117,7 @@ export default {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },
       });
-      securityHeaders().forEach((value, key) => {
+      (await securityHeaders(nonce)).forEach((value, key) => {
         errorResponse.headers.set(key, value);
       });
       return errorResponse;

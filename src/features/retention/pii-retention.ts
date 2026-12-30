@@ -9,6 +9,11 @@ export const DEFAULT_RETENTION_YEARS = 8;
 /** Mirrors the CHECK on pii_retention_settings.retention_years. */
 export const MIN_RETENTION_YEARS = 3;
 export const MAX_RETENTION_YEARS = 30;
+/**
+ * Tax proofs are kept at least this long after the exit date, whatever HR sets. The accountant
+ * confirms the figure; pii_tax_proof_min_years() in 0165 is the same number.
+ */
+export const TAX_PROOF_MIN_YEARS = 8;
 
 /**
  * Default days to answer a Data Request. A company target, editable per request. The owner should
@@ -61,6 +66,14 @@ export type DataRequest = {
   closed_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type KeptProofCandidate = {
+  employee_id: string;
+  employee_code: string | null;
+  name: string;
+  exit_date: string;
+  files: number;
 };
 
 export type AnonymisationCandidate = {

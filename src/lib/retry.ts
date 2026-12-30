@@ -17,6 +17,13 @@ export function isTransientAuthError(error: unknown): boolean {
   return status === 0 || status === 429 || status >= 500;
 }
 
+export class ConnectionError extends Error {
+  override name = "ConnectionError";
+  constructor() {
+    super("Could not reach CheckInDaily. Check your internet connection.");
+  }
+}
+
 type RetryOptions = {
   attempts?: number;
   baseDelayMs?: number;

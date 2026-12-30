@@ -117,13 +117,9 @@ describe.skipIf(skipWithoutDb(!!testDbUrl))(
     });
 
     test("an employee cannot read or insert audit rows, and anon cannot read", async () => {
-      const seen = await asRole("authenticated", async (tx) => {
-        await tx.unsafe("RESET ROLE");
-        await planted(tx);
-        await tx.unsafe("SET LOCAL ROLE authenticated");
-        return tx`SELECT id FROM public.audit_logs`;
-      });
-      expect(seen).toHaveLength(0);
+      await expect(
+        asRole("authenticated", (tx) => tx`SELECT id FROM public.audit_logs`),
+      ).rejects.toThrow(/permission denied/i);
       await expect(
         asRole(
           "authenticated",
