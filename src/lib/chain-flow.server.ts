@@ -702,6 +702,73 @@ async function handleStalledStage(
   return null;
 }
 
+type WaitingRequest = {
+  id: string;
+  employee_id: string;
+  date: string;
+  chain_id: string | null;
+};
+
+/**
+ * Anyone still here who could act on a stage of the request's chain may decide the cancellation.
+ * When there is nobody (no manager, or the only one has left), HR and Admin are told instead.
+ */
+async function cancellationReminderUserIds(
+  db: Db,
+  request: WaitingRequest,
+): Promise<string[]> {
+  const { hrEscalationUserIds } = await import("@/lib/notify.server");
+  const stages = request.chain_id ? await loadStages(db, request.chain_id) : [];
+  const userIds = new Set<string>();
+  for (const stage of stages) {
+    for (const id of await activeApproverUserIds(
+      db,
+      stage,
+      request.employee_id,
+    )) {
+      userIds.add(id);
+    }
+  }
+  if (userIds.size > 0) {
+    const { data: gone, error } = await db
+      .from("employees")
+      .select("user_id")
+      .in("user_id", [...userIds])
+      .eq("active", false);
+    if (error) throw dbError(error, "Could not load the approvers.");
+    for (const row of gone ?? []) userIds.delete(row.user_id);
+  }
+  return userIds.size > 0
+    ? [...userIds]
+    : hrEscalationUserIds(db, request.employee_id);
+}
+
+/** True when the payroll covering this person's date is already finalized or published. */
+async function payrollAlreadyClosed(
+  db: Db,
+  request: WaitingRequest,
+): Promise<boolean> {
+  const { data: runs, error } = await db
+    .from("payroll_runs")
+    .select("team_id")
+    .in("status", ["finalized", "published"])
+    .lte("period_start", request.date)
+    .gte("period_end", request.date);
+  if (error) throw dbError(error, "Could not load payroll runs.");
+  if (!runs?.length) return false;
+  if (runs.some((r: { team_id: string | null }) => !r.team_id)) return true;
+  const { data: employee, error: employeeError } = await db
+    .from("employees")
+    .select("team_id")
+    .eq("id", request.employee_id)
+    .maybeSingle();
+  if (employeeError)
+    throw dbError(employeeError, "Could not load the employee.");
+  return runs.some(
+    (r: { team_id: string | null }) => r.team_id === employee?.team_id,
+  );
+}
+
 /**
  * A cancellation of approved leave that nobody has decided holds payroll for that month, so its
  * approvers are told again every FINAL_STAGE_ESCALATION_DAYS days until it is decided. The notice
@@ -724,8 +791,7 @@ export async function remindWaitingCancellations(db: Db): Promise<void> {
     const since = new Date(
       Date.now() - FINAL_STAGE_ESCALATION_DAYS * DAY_MS,
     ).toISOString();
-    const { notify, stageApproverUserIds, usersWithRole } =
-      await import("@/lib/notify.server");
+    const { notify } = await import("@/lib/notify.server");
 
     for (const request of waiting) {
       try {
@@ -739,30 +805,18 @@ export async function remindWaitingCancellations(db: Db): Promise<void> {
         if (error) throw dbError(error, "Could not load notifications.");
         if (told && told.length > 0) continue;
 
-        // Anyone who could act on a stage of the request's chain may decide the cancellation.
-        const stages = request.chain_id
-          ? await loadStages(db, request.chain_id)
-          : [];
-        const userIds = new Set<string>(
-          stages.length === 0 ? await usersWithRole(db, "hr_admin") : [],
-        );
-        for (const stage of stages) {
-          for (const id of await stageApproverUserIds(
-            db,
-            stage,
-            request.employee_id,
-          )) {
-            userIds.add(id);
-          }
-        }
+        const userIds = await cancellationReminderUserIds(db, request);
+        const held = (await payrollAlreadyClosed(db, request))
+          ? ""
+          : " Payroll for that month can't be finalized until it is decided.";
         const sent = await notify(
           db,
-          [...userIds].map((userId) => ({
+          userIds.map((userId) => ({
             userId,
             type: "cancellation_requested",
             entityType: "leave_request",
             entityId: request.id,
-            message: `A cancellation of the approved leave on ${request.date} is still waiting. Review it in Approvals. Payroll for that month can't be finalized until it is decided.`,
+            message: `A cancellation of the approved leave on ${request.date} is still waiting. Review it in Approvals.${held}`,
           })),
         );
         if (!sent) throw new Error("A cancellation reminder was not saved.");
